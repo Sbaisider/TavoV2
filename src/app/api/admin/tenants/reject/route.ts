@@ -1,55 +1,87 @@
 // src/app/api/admin/tenants/reject/route.ts
-import { NextResponse } from "next/server";
-import { Pool } from "pg";
-import { sendMail } from "@/lib/mail";
+import { NextRequest, NextResponse } from "next/server";
+import { db } from "@/lib/db";
+import { tenants, auditLogs } from "@/db/schema";
+import { eq } from "drizzle-orm";
+import { decodeSessionToken, SESSION_COOKIE } from "@/lib/auth";
 
-const pool = new Pool({ connectionString: process.env.DATABASE_URL });
-
-export async function POST(req: Request) {
-  const body = await req.json().catch(() => null);
-  const tenantId = String(body?.tenantId || "").trim();
-  const reason = String(body?.reason || "").trim();
-
-  if (!tenantId) return NextResponse.json({ ok: false, error: "MISSING" }, { status: 400 });
-
-  const client = await pool.connect();
-  try {
-    await client.query("BEGIN");
-    const r = await client.query(
-      `UPDATE tenants
-       SET status='rejected'
-       WHERE id=$1
-       RETURNING id, name, contact_email`,
-      [tenantId]
-    );
-    if (r.rows.length === 0) {
-      await client.query("ROLLBACK");
-      return NextResponse.json({ ok: false, error: "NOT_FOUND" }, { status: 404 });
-    }
-    const t = r.rows[0];
-    await client.query("COMMIT");
-
-    // mail rifiuto
-    try {
-      await sendMail({
-        to: t.contact_email,
-        subject: `[Tavò] ${t.name} non approvata`,
-        html: `
-          <h2>Richiesta non approvata</h2>
-          <p>${reason ? `Motivo: ${reason}` : "La richiesta non soddisfa i requisiti."}</p>
-          <p>Per supporto: info@tavoclub.it</p>
-        `,
-      });
-    } catch (e) {
-      console.warn("MAIL tenant reject failed:", e);
-    }
-
-    return NextResponse.json({ ok: true });
-  } catch (e) {
-    await client.query("ROLLBACK");
-    console.error("ADMIN TENANTS REJECT ERROR:", e);
-    return NextResponse.json({ ok: false, error: "SERVER_ERROR" }, { status: 500 });
-  } finally {
-    client.release();
+function getClientIp(req: NextRequest): string {
+  const xfwd = req.headers.get("x-forwarded-for");
+  if (xfwd) {
+    const first = xfwd.split(",")[0]?.trim();
+    if (first) return first;
   }
+  const xreal = req.headers.get("x-real-ip");
+  if (xreal) return xreal;
+  // @ts-ignore
+  if ((req as any).ip) return String((req as any).ip);
+  return "unknown";
+}
+
+export async function POST(req: NextRequest) {
+  let body: any;
+
+  try {
+    body = await req.json();
+  } catch {
+    return NextResponse.json(
+      { ok: false, error: "INVALID_JSON" },
+      { status: 400 }
+    );
+  }
+
+  const rawId = body?.tenantId;
+  const tenantId = typeof rawId === "string" ? rawId.trim() : "";
+
+  const reason = typeof body?.reason === "string" ? body.reason.trim() : "";
+
+  if (!tenantId) {
+    return NextResponse.json(
+      { ok: false, error: "MISSING_TENANT_ID" },
+      { status: 400 }
+    );
+  }
+
+  // utente admin per log
+  const token = req.cookies.get(SESSION_COOKIE)?.value;
+  const sessionUser = token ? await decodeSessionToken(token) : null;
+  const adminId = sessionUser?.id ?? null;
+  const ip = getClientIp(req);
+
+  // 1) carica tenant
+  const [tenantRow] = await db
+    .select()
+    .from(tenants)
+    .where(eq(tenants.id, tenantId))
+    .limit(1);
+
+  if (!tenantRow) {
+    return NextResponse.json(
+      { ok: false, error: "TENANT_NOT_FOUND" },
+      { status: 404 }
+    );
+  }
+
+  // 2) aggiorna stato → rejected
+  await db
+    .update(tenants)
+    .set({
+      status: "rejected",
+    })
+    .where(eq(tenants.id, tenantId));
+
+  // 3) AUDIT LOG
+  await db.insert(auditLogs).values({
+    userId: adminId,
+    action: "TENANT_REJECT",
+    ip,
+    targetTenantId: tenantId,
+    details: reason
+      ? `Tenant "${tenantRow.name}" rifiutato. Motivo: ${reason}`
+      : `Tenant "${tenantRow.name}" rifiutato (nessun motivo specificato)`,
+  });
+
+  // TODO: qui puoi richiamare sendMail per notificare il rifiuto
+
+  return NextResponse.json({ ok: true });
 }

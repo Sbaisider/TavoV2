@@ -1,15 +1,27 @@
 "use client";
 
-import { useState, useId, type FormEvent } from "react";
+import { useState, useId, useEffect, type FormEvent } from "react";
 import Link from "next/link";
 import Image from "next/image";
+import { useSearchParams } from "next/navigation";
 
 export default function LoginPage() {
+  const searchParams = useSearchParams();
   const [username, setU] = useState("");
   const [password, setP] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [pendingEmail, setPendingEmail] = useState<string | null>(null); // per reinvio
+
+  // Gestisci reason parameter
+  useEffect(() => {
+    const reason = searchParams?.get("reason");
+    if (reason === "invalid_token") {
+      setError("Sessione scaduta o invalida. Effettua nuovamente il login.");
+    } else if (reason === "no_session") {
+      setError("Accesso richiesto. Effettua il login per continuare.");
+    }
+  }, [searchParams]);
 
   const uidUser = useId();
   const uidPass = useId();
@@ -31,10 +43,22 @@ export default function LoginPage() {
 
       const j = await r.json();
 
+      // errore lato server / login fallito
       if (!r.ok || !j?.ok) {
+        // troppi tentativi (rate limit)
+        if (j?.error === "TOO_MANY_ATTEMPTS" && j?.retryAfter) {
+          const sec = Number(j.retryAfter) || 0;
+          setError(
+            `Troppi tentativi di accesso. Riprova tra ${sec} secondi.`
+          );
+          return;
+        }
+
         if (j?.error === "EMAIL_NOT_VERIFIED") {
           setPendingEmail(j?.email || null);
-          setError("Devi confermare l’email. Controlla la posta oppure reinvia la mail.");
+          setError(
+            "Devi confermare l’email. Controlla la posta oppure reinvia la mail."
+          );
         } else {
           setError(
             humanizeError(j?.error) ||
@@ -45,13 +69,16 @@ export default function LoginPage() {
         return;
       }
 
-      // Redirect in base al ruolo
-      const isAdmin = !!j.user?.isPlatformAdmin;
-      if (isAdmin) {
-        window.location.href = "/console/admin";
-      } else {
-        window.location.href = "/console/app";
+      // 2FA ATTIVA → step 2
+      if (j.need2FA && j.twofaToken) {
+        // salviamo il token temporaneo solo in sessionStorage
+        sessionStorage.setItem("tavo_twofa_token", j.twofaToken as string);
+        window.location.href = "/console/2fa";
+        return;
       }
+
+      // Login normale (no 2FA): vai al dispatcher /console
+      window.location.href = "/console";
     } catch {
       setError("Connessione non disponibile");
     } finally {
@@ -146,7 +173,7 @@ export default function LoginPage() {
             >
               <div className="stack-sm">
                 <label className="field" htmlFor={uidUser}>
-                  <span className="label">Username</span>
+                  <span className="label">Username o email</span>
                   <input
                     id={uidUser}
                     name="username"
@@ -223,6 +250,13 @@ export default function LoginPage() {
                 >
                   Sei una discoteca?{" "}
                   <Link href="/tenants/register">Registrati qui</Link>
+                </p>
+
+                <p
+                  className="helper"
+                  style={{ textAlign: "center", marginTop: 8 }}
+                >
+                  <Link href="/hub">Area clienti</Link>
                 </p>
               </div>
             </form>

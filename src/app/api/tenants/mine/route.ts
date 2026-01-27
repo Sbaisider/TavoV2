@@ -9,7 +9,7 @@ export const GET = async () => {
   if (!s) return NextResponse.json({ ok: true, data: [] });
 
   let rows;
-  if (s.pa) {
+  if (s.isPlatformAdmin) {
     rows = await db.select({ id: tenants.id, name: tenants.name, slug: tenants.slug })
       .from(tenants)
       .orderBy(tenants.name);
@@ -17,7 +17,7 @@ export const GET = async () => {
     rows = await db.select({ id: tenants.id, name: tenants.name, slug: tenants.slug })
       .from(userTenants)
       .leftJoin(tenants, eq(userTenants.tenantId, tenants.id))
-      .where(eq(userTenants.userId, s.uid));
+      .where(eq(userTenants.userId, s.id));
   }
   return NextResponse.json({ ok: true, data: rows ?? [] });
 };

@@ -1,68 +1,48 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
-import { jwtVerify } from "jose";
+import { SESSION_COOKIE } from "@/lib/auth";
 
-const COOKIE_NAME = "tavo_session";
-const SECRET = new TextEncoder().encode(process.env.JWT_SECRET || "dev-secret");
-
-async function getUserFromRequest(req: NextRequest) {
-  const token = req.cookies.get(COOKIE_NAME)?.value;
-  if (!token) return null;
-  try {
-    const { payload } = await jwtVerify(token, SECRET);
-    return {
-      id: payload.sub as string,
-      username: (payload as any).username as string,
-      isPlatformAdmin: !!(payload as any).isPlatformAdmin,
-    };
-  } catch {
-    return null;
-  }
-}
-
+// Middleware per verificare autenticazione su route /console (escluso /console/login)
 export async function middleware(req: NextRequest) {
-  const { pathname } = req.nextUrl;
+  const pathname = req.nextUrl.pathname;
 
-  // Rotte sempre pubbliche
+  // Skip middleware per route pubbliche
   if (
-    pathname === "/" ||
-    pathname.startsWith("/_next") ||
-    pathname.startsWith("/favicon") ||
-    pathname.startsWith("/images") ||
-    pathname.startsWith("/tenants") ||
+    pathname.startsWith("/api/") ||
+    pathname.startsWith("/_next/") ||
+    pathname.startsWith("/favicon.ico") ||
     pathname === "/console/login" ||
-    pathname.startsWith("/api/auth") ||
-    pathname.startsWith("/api/tenants")
+    pathname === "/console/signup" ||
+    pathname === "/console/2fa"
   ) {
     return NextResponse.next();
   }
 
-  // Proteggi tutta la console
+  // Per route /console/* verifica cookie sessione
   if (pathname.startsWith("/console")) {
-    const user = await getUserFromRequest(req);
-    if (!user) {
-      const url = new URL("/console/login", req.url);
+    const token = req.cookies.get(SESSION_COOKIE)?.value;
+    const isDev = process.env.NODE_ENV === "development";
+
+    if (!token) {
+      // Cookie non presente → redirect a login
+      if (isDev) {
+        console.log("[MIDDLEWARE] No cookie found, redirecting to login");
+      }
+      const url = req.nextUrl.clone();
+      url.pathname = "/console/login";
+      url.searchParams.set("reason", "no_session");
       return NextResponse.redirect(url);
     }
 
-    // Admin-only
-    if (
-      (pathname.startsWith("/console/admin") ||
-        pathname.startsWith("/api/admin")) &&
-      !user.isPlatformAdmin
-    ) {
-      const url = new URL("/console/app", req.url);
-      return NextResponse.redirect(url);
-    }
-
+    // Cookie presente: lascia passare (la validazione completa avviene in page.tsx)
+    // Il middleware non decodifica il token per performance, solo verifica presenza
     return NextResponse.next();
   }
 
-  // Per tutto il resto, passa
+  // Altre route: passa dritte
   return NextResponse.next();
 }
 
 export const config = {
-  // Applica il middleware a tutto tranne statiche
   matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"],
 };

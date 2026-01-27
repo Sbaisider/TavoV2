@@ -1,4 +1,113 @@
-export default function ConsoleDashboardPage() {
+// src/app/console/app/page.tsx
+import { redirect } from "next/navigation";
+import Link from "next/link";
+import { db } from "@/lib/db";
+import { tenants, userTenants } from "@/db/schema";
+import { and, eq } from "drizzle-orm";
+import { readSession } from "@/lib/auth";
+import ModuleCard from "./ModuleCard";
+
+type CurrentTenant = {
+  id: string;
+  name: string;
+  status: string | null;
+  createdAt: Date | null;
+};
+
+async function loadCurrentTenant(): Promise<CurrentTenant> {
+  // Usa readSession() per uniformità - legge JWT e decodifica
+  const session = await readSession();
+  
+  if (!session) {
+    redirect("/console/login");
+  }
+
+  // Leggi tenantId dal JWT tid
+  const tenantId = session.tid;
+  
+  if (!tenantId) {
+    // utente loggato ma nessun locale scelto
+    redirect("/console/select-tenant");
+  }
+
+  const userId = session.id;
+
+  // 1) prova a trovare il tenant tramite userTenants (multi-tenant "vero")
+  const viaMemberships = await db
+    .select({
+      id: tenants.id,
+      name: tenants.name,
+      status: tenants.status,
+      createdAt: tenants.createdAt,
+    })
+    .from(userTenants)
+    .innerJoin(tenants, eq(userTenants.tenantId, tenants.id))
+    .where(
+      and(
+        eq(userTenants.userId, userId),
+        eq(userTenants.tenantId, tenantId!)
+      )
+    )
+    .limit(1);
+
+  let t = viaMemberships[0];
+
+  // 2) fallback: sei owner diretto del tenant?
+  if (!t) {
+    const viaOwner = await db
+      .select({
+        id: tenants.id,
+        name: tenants.name,
+        status: tenants.status,
+        createdAt: tenants.createdAt,
+      })
+      .from(tenants)
+      .where(
+        and(eq(tenants.id, tenantId!), eq(tenants.ownerUserId, userId))
+      )
+      .limit(1);
+
+    t = viaOwner[0];
+  }
+
+  // 3) se ancora nulla, qualcosa non torna → torna alla scelta locale
+  if (!t) {
+    redirect("/console/select-tenant");
+  }
+
+  return t;
+}
+
+function computeStatusBadge(status: string | null) {
+  const s = (status || "").toLowerCase();
+  if (s === "approved") {
+    return {
+      label: "Approved",
+      className: "badge badge-success",
+    };
+  }
+  if (s === "pending") {
+    return {
+      label: "In attesa",
+      className: "badge badge-warning",
+    };
+  }
+  if (s === "rejected") {
+    return {
+      label: "Rifiutata",
+      className: "badge badge-danger",
+    };
+  }
+  return {
+    label: "Sconosciuto",
+    className: "badge",
+  };
+}
+
+export default async function ConsoleDashboardPage() {
+  const tenant = await loadCurrentTenant();
+  const status = computeStatusBadge(tenant.status);
+
   return (
     <div className="stack-lg">
       {/* Header pagina */}
@@ -17,10 +126,11 @@ export default function ConsoleDashboardPage() {
           <div className="stack-xs">
             <p className="label">Locale corrente</p>
             <h2 className="h3" style={{ margin: 0 }}>
-              Il tuo locale
+              {tenant.name}
             </h2>
             <p className="helper" style={{ margin: 0 }}>
-              Città: — • Stato: <span className="badge badge-success">Approved</span>
+              Stato:{" "}
+              <span className={status.className}>{status.label}</span>
             </p>
             <p className="helper" style={{ marginTop: 8 }}>
               In futuro qui mostriamo anche: prossima serata, capacità residua,
@@ -37,7 +147,9 @@ export default function ConsoleDashboardPage() {
               justifyContent: "flex-start",
             }}
           >
-            <button className="btn btn-primary">Nuova serata</button>
+            <Link href="/console/app/events?create=1" className="btn btn-primary">
+              Nuova serata
+            </Link>
             <button className="btn pill">Apri piantina</button>
             <button className="btn pill">Controlla scorte</button>
           </div>
@@ -62,91 +174,61 @@ export default function ConsoleDashboardPage() {
             gap: 20,
           }}
         >
-          {/* Piantina tavoli */}
-          <article className="card panel glass">
-            <div className="card-body stack-sm">
-              <p className="label">P</p>
-              <h3 className="h5">Piantina tavoli</h3>
-              <p className="helper">
-                Mappa interattiva, prenotazioni e stato dei tavoli in tempo reale.
-              </p>
-              <button className="link-btn">Entra nel modulo →</button>
-            </div>
-          </article>
+          <ModuleCard
+            label="P"
+            title="Piantina tavoli"
+            description="Mappa interattiva, prenotazioni e stato dei tavoli in tempo reale."
+            disabled
+          />
 
-          {/* Serate & liste */}
-          <article className="card panel glass">
-            <div className="card-body stack-sm">
-              <p className="label">S</p>
-              <h3 className="h5">Serate &amp; liste</h3>
-              <p className="helper">
-                Crea serate, gestisci liste, biglietti, ospiti e capienza del
-                locale.
-              </p>
-              <button className="link-btn">Entra nel modulo →</button>
-            </div>
-          </article>
+          <ModuleCard
+            label="S"
+            title="Serate & Eventi"
+            description="Crea serate, gestisci liste, biglietti, ospiti e capienza del locale."
+            href="/console/app/events"
+          />
 
-          {/* Magazzino & cambusa */}
-          <article className="card panel glass">
-            <div className="card-body stack-sm">
-              <p className="label">M</p>
-              <h3 className="h5">Magazzino &amp; cambusa</h3>
-              <p className="helper">
-                Scarichi ai bar, movimenti di magazzino, giacenze e riordini.
-              </p>
-              <button className="link-btn">Entra nel modulo →</button>
-            </div>
-          </article>
+          <ModuleCard
+            label="PR"
+            title="Liste PR"
+            description="Gestisci le tue liste PR, crea inviti e monitora le performance."
+            href="/console/app/pr"
+          />
 
-          {/* Cassa & incassi */}
-          <article className="card panel glass">
-            <div className="card-body stack-sm">
-              <p className="label">C</p>
-              <h3 className="h5">Cassa &amp; incassi</h3>
-              <p className="helper">
-                Andamento incassi, chiusure di cassa, report per serata e per bar.
-              </p>
-              <button className="link-btn">Entra nel modulo →</button>
-            </div>
-          </article>
+          <ModuleCard
+            label="M"
+            title="Magazzino"
+            description="Scarichi ai bar, movimenti, giacenze, ordini, inventario, alert scorte."
+            href="/console/app/magazzino"
+          />
 
-          {/* Staff & ruoli */}
-          <article className="card panel glass">
-            <div className="card-body stack-sm">
-              <p className="label">S</p>
-              <h3 className="h5">Staff &amp; ruoli</h3>
-              <p className="helper">
-                Ruoli, permessi, turni e accessi alla console per lo staff.
-              </p>
-              <button className="link-btn">Entra nel modulo →</button>
-            </div>
-          </article>
+          <ModuleCard
+            label="C"
+            title="Cassa & incassi"
+            description="Andamento incassi, chiusure di cassa, report per serata e per bar."
+            disabled
+          />
 
-          {/* Report & analytics */}
-          <article className="card panel glass">
-            <div className="card-body stack-sm">
-              <p className="label">R</p>
-              <h3 className="h5">Report &amp; analytics</h3>
-              <p className="helper">
-                Statistiche su ingressi, tavoli, consumazioni e performance delle
-                serate.
-              </p>
-              <button className="link-btn">Entra nel modulo →</button>
-            </div>
-          </article>
+          <ModuleCard
+            label="S"
+            title="Staff & ruoli"
+            description="Ruoli, permessi, turni e accessi alla console per lo staff."
+            disabled
+          />
 
-          {/* Impostazioni locale */}
-          <article className="card panel glass">
-            <div className="card-body stack-sm">
-              <p className="label">I</p>
-              <h3 className="h5">Impostazioni locale</h3>
-              <p className="helper">
-                Dati del club, loghi, orari, metodi di pagamento e integrazioni.
-              </p>
-              <button className="link-btn">Entra nel modulo →</button>
-            </div>
-          </article>
+          <ModuleCard
+            label="R"
+            title="Report & analytics"
+            description="Statistiche su ingressi, tavoli, consumazioni e performance delle serate."
+            disabled
+          />
+
+          <ModuleCard
+            label="I"
+            title="Impostazioni locale"
+            description="Dati del club, loghi, orari, metodi di pagamento e integrazioni."
+            href="/console/app/settings"
+          />
         </div>
       </section>
     </div>

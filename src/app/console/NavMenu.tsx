@@ -26,7 +26,7 @@ const sections = [
     { label: "Bar",    href: "/console/bar",    icon: "cocktail" as const },
   ]},
   { label: "Gestione", items: [
-    { label: "Magazzino", href: "/console/magazzino", icon: "box" as const },
+    { label: "Magazzino", href: "/console/app/magazzino", icon: "box" as const },
     { label: "Ruoli",     href: "/console/ruoli",     icon: "roles" as const },
   ]},
   { label: "Amministrazione", items: [

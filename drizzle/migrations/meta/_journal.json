@@ -8,6 +8,34 @@
       "when": 1760567039237,
       "tag": "0000_old_tigra",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1767848527375,
+      "tag": "0001_swift_the_enforcers",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1767865750225,
+      "tag": "0002_kind_jack_murdock",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1767940137034,
+      "tag": "0003_condemned_mantis",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1767987718477,
+      "tag": "0004_young_peter_parker",
+      "breakpoints": true
     }
   ]
 }

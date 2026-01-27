@@ -7,7 +7,7 @@ const display = Space_Grotesk({ subsets: ["latin"], variable: "--font-display", 
 
 export const metadata: Metadata = {
   title: "Tavò — gestionale per club",
-  description: "Gestionale multi-discoteca: tavoli, ordini, magazzino, cambusa, incassi e ruoli.",
+  description: "Gestionale multi-discoteca: tavoli, ordini, magazzino, incassi e ruoli.",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

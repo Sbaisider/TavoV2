@@ -1,67 +1,113 @@
 // src/app/api/admin/tenants/approve/route.ts
-import { NextResponse } from "next/server";
-import { Pool } from "pg";
-import { sendMail } from "@/lib/mail";
+import { NextRequest, NextResponse } from "next/server";
+import { db } from "@/lib/db";
+import { tenants, users, userTenants, auditLogs } from "@/db/schema";
+import { and, eq } from "drizzle-orm";
+import { decodeSessionToken, SESSION_COOKIE } from "@/lib/auth";
 
-const pool = new Pool({ connectionString: process.env.DATABASE_URL });
-
-export async function POST(req: Request) {
-  const client = await pool.connect();
-  try {
-    const body = await req.json().catch(() => ({}));
-    const tenantId = String(body?.tenantId || "");
-
-    if (!tenantId) {
-      return NextResponse.json({ ok: false, error: "MISSING_TENANT_ID" }, { status: 400 });
-    }
-
-    await client.query("BEGIN");
-
-    const upd = await client.query(
-      `UPDATE tenants
-         SET status = 'approved', approved_at = NOW()
-       WHERE id = $1
-       RETURNING id, name, contact_email, owner_user_id`,
-      [tenantId]
-    );
-    if (upd.rowCount === 0) {
-      await client.query("ROLLBACK");
-      return NextResponse.json({ ok: false, error: "NOT_FOUND" }, { status: 404 });
-    }
-    const t = upd.rows[0];
-
-    // Verifica email dell'owner
-    await client.query(
-      `UPDATE users SET email_verified_at = NOW()
-       WHERE id = $1`,
-      [t.owner_user_id]
-    );
-
-    await client.query("COMMIT");
-
-    // Mail all'owner
-    try {
-      if (t.contact_email) {
-        await sendMail({
-          to: t.contact_email,
-          subject: `[Tavò] ${t.name} approvata`,
-          html: `
-            <h2>La tua discoteca è stata approvata</h2>
-            <p>Ora puoi accedere alla console Tavò, creare serate e gestire staff.</p>
-            <p><b>Accedi:</b> /console/login</p>
-          `
-        });
-      }
-    } catch (e) {
-      console.warn("MAIL tenant approve failed:", e);
-    }
-
-    return NextResponse.json({ ok: true });
-  } catch (e) {
-    await client.query("ROLLBACK");
-    console.error(e);
-    return NextResponse.json({ ok: false, error: "SERVER_ERROR" }, { status: 500 });
-  } finally {
-    client.release();
+function getClientIp(req: NextRequest): string {
+  const xfwd = req.headers.get("x-forwarded-for");
+  if (xfwd) {
+    const first = xfwd.split(",")[0]?.trim();
+    if (first) return first;
   }
+  const xreal = req.headers.get("x-real-ip");
+  if (xreal) return xreal;
+  // @ts-ignore
+  if ((req as any).ip) return String((req as any).ip);
+  return "unknown";
+}
+
+export async function POST(req: NextRequest) {
+  let body: any;
+
+  try {
+    body = await req.json();
+  } catch {
+    return NextResponse.json(
+      { ok: false, error: "INVALID_JSON" },
+      { status: 400 }
+    );
+  }
+
+  const rawId = body?.tenantId;
+  const tenantId = typeof rawId === "string" ? rawId.trim() : "";
+
+  if (!tenantId) {
+    return NextResponse.json(
+      { ok: false, error: "MISSING_TENANT_ID" },
+      { status: 400 }
+    );
+  }
+
+  // utente admin che sta facendo l'azione (già filtrato dal middleware, qui serve per log)
+  const token = req.cookies.get(SESSION_COOKIE)?.value;
+  const sessionUser = token ? await decodeSessionToken(token) : null;
+  const adminId = sessionUser?.id ?? null;
+  const ip = getClientIp(req);
+
+  // 1) carica il tenant
+  const [tenantRow] = await db
+    .select()
+    .from(tenants)
+    .where(eq(tenants.id, tenantId))
+    .limit(1);
+
+  if (!tenantRow) {
+    return NextResponse.json(
+      { ok: false, error: "TENANT_NOT_FOUND" },
+      { status: 404 }
+    );
+  }
+
+  // 2) aggiorna stato tenant → approved
+  await db
+    .update(tenants)
+    .set({
+      status: "approved",
+    })
+    .where(eq(tenants.id, tenantId));
+
+  // 3) se c'è un owner, verifica email e crea membership base
+  if (tenantRow.ownerUserId) {
+    const ownerId = tenantRow.ownerUserId;
+
+    await db
+      .update(users)
+      .set({
+        emailVerifiedAt: new Date(),
+      })
+      .where(eq(users.id, ownerId));
+
+    const existing = await db
+      .select()
+      .from(userTenants)
+      .where(
+        and(
+          eq(userTenants.userId, ownerId),
+          eq(userTenants.tenantId, tenantId)
+        )
+      )
+      .limit(1);
+
+    if (existing.length === 0) {
+      await db.insert(userTenants).values({
+        userId: ownerId,
+        tenantId: tenantId,
+      });
+    }
+  }
+
+  // 4) AUDIT LOG
+  await db.insert(auditLogs).values({
+    userId: adminId,
+    action: "TENANT_APPROVE",
+    ip,
+    targetTenantId: tenantId,
+    details: `Tenant "${tenantRow.name}" approvato`,
+  });
+
+  // TODO: qui puoi richiamare sendMail per notificare il locale
+
+  return NextResponse.json({ ok: true });
 }

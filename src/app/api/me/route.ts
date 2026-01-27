@@ -1,26 +1,26 @@
+// src/app/api/me/route.ts
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
-import { jwtVerify } from "jose";
-
-const SECRET = new TextEncoder().encode(process.env.JWT_SECRET);
-const COOKIE = "tavo_session";
+import { decodeSessionToken, SESSION_COOKIE } from "@/lib/auth";
 
 export async function GET() {
   const jar = await cookies();
-  const token = jar.get(COOKIE)?.value;
-  if (!token) return NextResponse.json({ ok: false }, { status: 401 });
+  const token = jar.get(SESSION_COOKIE)?.value;
 
-  try {
-    const { payload } = await jwtVerify(token, SECRET);
-    return NextResponse.json({
-      ok: true,
-      user: {
-        id: payload.sub,
-        username: payload.username,
-        isPlatformAdmin: payload.isPlatformAdmin === true
-      }
-    });
-  } catch {
-    return NextResponse.json({ ok: false }, { status: 401 });
+  if (!token) {
+    return NextResponse.json(
+      { ok: false, error: "UNAUTHORIZED" },
+      { status: 401 }
+    );
   }
+
+  const user = await decodeSessionToken(token);
+  if (!user) {
+    return NextResponse.json(
+      { ok: false, error: "UNAUTHORIZED" },
+      { status: 401 }
+    );
+  }
+
+  return NextResponse.json({ ok: true, user });
 }

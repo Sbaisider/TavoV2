@@ -19,7 +19,7 @@ export async function GET() {
       })
       .from(userTenants)
       .innerJoin(tenants, eq(userTenants.tenantId, tenants.id))
-      .where(eq(userTenants.userId, s.uid));
+      .where(eq(userTenants.userId, s.id));
 
     return NextResponse.json({ ok: true, items: rows });
   } catch (e) {

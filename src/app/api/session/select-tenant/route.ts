@@ -4,9 +4,8 @@ import { jwtVerify } from "jose";
 import { db } from "@/lib/db";
 import { userTenants } from "@/db/schema";
 import { and, eq } from "drizzle-orm";
+import { SESSION_COOKIE, SECRET } from "@/lib/auth";
 
-const SECRET = new TextEncoder().encode(process.env.JWT_SECRET || "dev-secret");
-const COOKIE = "tavo_session";
 const TID_COOKIE = "tavo_tid";
 
 export async function POST(req: Request) {
@@ -16,7 +15,7 @@ export async function POST(req: Request) {
   if (!tid) return NextResponse.json({ ok: false, error: "MISSING_TENANT" }, { status: 400 });
 
   const jar = await cookies();
-  const token = jar.get(COOKIE)?.value;
+  const token = jar.get(SESSION_COOKIE)?.value;
   if (!token) return NextResponse.json({ ok: false, error: "UNAUTHORIZED" }, { status: 401 });
 
   let userId: string | null = null;

@@ -6,17 +6,19 @@ import { setSessionCookie } from "@/lib/auth";
 const Body = z.object({ tenantId: z.string().uuid() });
 
 export const POST = withHandler(async (req, { requestId, session }) => {
-  if (!session?.pa) throw new HttpError(403, "Solo admin di piattaforma");
+  if (!session?.isPlatformAdmin) throw new HttpError(403, "Solo admin di piattaforma");
   const { tenantId } = Body.parse(await req.json());
 
-  await setSessionCookie(
-    await (async () => {
-      // riscrivi lo stesso token con tid e ruolo admin del tenant
-      const payload = { ...session, tid: tenantId, roles: ["admin"] };
-      const { createToken } = await import("@/lib/auth");
-      return createToken(payload as any);
-    })()
-  );
+  const { createToken } = await import("@/lib/auth");
+  const newToken = await createToken({
+    id: session.id,
+    username: session.username,
+    isPlatformAdmin: session.isPlatformAdmin,
+    tid: tenantId,
+    roles: ["admin"],
+  });
+
+  await setSessionCookie(newToken);
 
   return respond({ ok: true }, requestId);
 });

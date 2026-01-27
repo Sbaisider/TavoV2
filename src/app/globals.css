@@ -47,6 +47,11 @@ body{
 .lead{ font-size: clamp(16px, 2vw, 20px); line-height:1.7; color:var(--muted) }
 .small{ font-size:13.5px; color:var(--muted) }
 
+/* Event name link hover effect */
+.event-name-link:hover {
+  opacity: 0.8;
+}
+
 /* Link & focus */
 a{ color:inherit; text-decoration:none }
 a:hover{ opacity:.92 }
@@ -212,9 +217,11 @@ section[id]{ scroll-margin-top: 84px } /* offset sticky header */
 
 /* Grids */
 .grid{ display:grid; gap: var(--space-6) }
+.grid-2{ grid-template-columns: 1fr }
 .grid-3{ grid-template-columns: 1fr }
 .grid-4{ grid-template-columns: 1fr }
 @media (min-width: 768px){
+  .grid-2{ grid-template-columns: repeat(2, 1fr) }
   .grid-3{ grid-template-columns: repeat(3, 1fr) }
   .grid-4{ grid-template-columns: repeat(4, 1fr) }
 }
@@ -543,4 +550,15 @@ section[id]{ scroll-margin-top: 84px } /* offset sticky header */
 /* mobile: limito solo la larghezza */
 @media (max-width: 768px){
   .dashboard-nav .nav-dropdown{ max-width: min(92vw, 520px); }
+}
+
+/* Clickable card with hover effect */
+.clickable-card {
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+.clickable-card:hover {
+  opacity: 0.92;
+  transform: translateY(-2px);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
 }

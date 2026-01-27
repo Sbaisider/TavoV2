@@ -25,3 +25,7 @@ Thumbs.db
 .idea/
 .vscode/
 coverage/
+
+# Lock files di altri package manager (usiamo solo pnpm)
+package-lock.json
+yarn.lock

@@ -1,46 +1,26 @@
-"use client";
-<<<<<<< HEAD
-import { useEffect } from "react";
+// src/app/console/page.tsx
+import { redirect } from "next/navigation";
+import { readSession } from "@/lib/auth";
 
-=======
+export default async function ConsoleRoot() {
+  // Usa readSession() per uniformità (legge SESSION_COOKIE e decodifica)
+  const session = await readSession();
 
-import { useEffect } from "react";
+  if (!session) {
+    // Cookie non presente o decode fallito → redirect con reason
+    redirect("/console/login?reason=invalid_token");
+  }
 
->>>>>>> 099c268 (feat: Register Discoteca, sistemato admin, dashboard discoteche e admin)
-export default function ConsoleDispatcher() {
-  useEffect(() => {
-    (async () => {
-      try {
-        const r = await fetch("/api/me", { cache: "no-store" });
-<<<<<<< HEAD
-        if (!r.ok) { window.location.href = "/console/login"; return; }
-        const j = await r.json();
-        window.location.href = j?.user?.isPlatformAdmin ? "/console/admin" : "/console/dashboard";
-=======
-        if (!r.ok) {
-          window.location.href = "/console/login";
-          return;
-        }
+  // Sessione valida: verifica se ha tenant selezionato
+  // Se non è platform admin e non ha tid, redirect a select-tenant
+  if (!session.isPlatformAdmin && !session.tid) {
+    redirect("/console/select-tenant");
+  }
 
-        const j = await r.json();
-        const isAdmin = j?.user?.isPlatformAdmin === true;
-
-        if (isAdmin) {
-          window.location.href = "/console/admin";
-        } else {
-          window.location.href = "/console/dashboard";
-        }
->>>>>>> 099c268 (feat: Register Discoteca, sistemato admin, dashboard discoteche e admin)
-      } catch {
-        window.location.href = "/console/login";
-      }
-    })();
-  }, []);
-<<<<<<< HEAD
-  return null;
+  // Redirect in base a ruolo
+  if (session.isPlatformAdmin) {
+    redirect("/console/admin");
+  } else {
+    redirect("/console/app");
+  }
 }
-=======
-
-  return null;
-}
->>>>>>> 099c268 (feat: Register Discoteca, sistemato admin, dashboard discoteche e admin)

@@ -4,9 +4,9 @@ import { NextResponse } from "next/server";
 export async function GET() {
   return NextResponse.json({ ok: true, route: "report" });
 }
-
 // Se ti serve anche il POST, lascia già lo scheletro:
 // export async function POST(req: Request) {
 //   const body = await req.json();
 //   return NextResponse.json({ ok: true, received: body }, { status: 201 });
 // }
+

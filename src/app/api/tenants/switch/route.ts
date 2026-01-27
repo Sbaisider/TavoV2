@@ -10,10 +10,16 @@ export const POST = withHandler(async (req, { requestId }) => {
   const sess = await readSession();
   if (!sess) throw new HttpError(401, "UNAUTHENTICATED", "Non autenticato");
   const { tenantId } = Body.parse(await req.json());
-  const allowed = await getTenantsForUser(sess.uid);
+  const allowed = await getTenantsForUser(sess.id);
   if (!allowed.includes(tenantId)) throw new HttpError(403, "FORBIDDEN", "Tenant non valido");
-  const roles = await getRolesForUserTenant(sess.uid, tenantId);
-  const token = await createToken({ uid: sess.uid, un: sess.un, tid: tenantId, roles });
+  const roles = await getRolesForUserTenant(sess.id, tenantId);
+  const token = await createToken({
+    id: sess.id,
+    username: sess.username,
+    isPlatformAdmin: sess.isPlatformAdmin,
+    tid: tenantId,
+    roles,
+  });
   setSessionCookie(token);
   return respond({ tenantSelected: tenantId, roles }, requestId);
 });

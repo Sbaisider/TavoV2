@@ -1,7 +1,21 @@
+"use client";
+
 import type { ReactNode } from "react";
 import Link from "next/link";
 
 export default function ConsoleLayout({ children }: { children: ReactNode }) {
+  async function handleLogout() {
+    try {
+      await fetch("/api/auth/logout", {
+        method: "POST",
+      });
+    } catch {
+      // se la fetch fallisce non ci interessa, ripuliamo lato server al prossimo giro
+    } finally {
+      window.location.href = "/console/login";
+    }
+  }
+
   return (
     <main>
       {/* Sfondo disco come nel resto del sito */}
@@ -26,17 +40,25 @@ export default function ConsoleLayout({ children }: { children: ReactNode }) {
             </Link>
 
             {/* selezione locale / discoteca */}
-            <Link href="/console/tenants" className="nav-link">
+            <Link href="/console/select-tenant" className="nav-link">
               Seleziona locale
+            </Link>
+
+            <Link href="/console/account" className="nav-link">
+              Account
             </Link>
 
             <Link href="/console/admin" className="nav-link">
               Admin
             </Link>
 
-            <Link href="/console/logout" className="nav-btn">
+            <button
+              type="button"
+              className="nav-btn"
+              onClick={handleLogout}
+            >
               Logout
-            </Link>
+            </button>
           </nav>
 
           {/* Mobile menu */}
@@ -53,19 +75,23 @@ export default function ConsoleLayout({ children }: { children: ReactNode }) {
               <Link href="/console/app" className="nav-link">
                 Dashboard
               </Link>
-              <Link href="/console/tenants" className="nav-link">
+              <Link href="/console/select-tenant" className="nav-link">
                 Seleziona locale
+              </Link>
+              <Link href="/console/account" className="nav-link">
+                Account
               </Link>
               <Link href="/console/admin" className="nav-link">
                 Admin
               </Link>
-              <Link
-                href="/console/logout"
+              <button
+                type="button"
                 className="btn btn-primary"
                 style={{ justifyContent: "center", marginTop: 12 }}
+                onClick={handleLogout}
               >
                 Logout
-              </Link>
+              </button>
             </div>
           </details>
         </div>

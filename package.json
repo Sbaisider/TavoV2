@@ -12,7 +12,10 @@
     "docker:down": "docker compose down",
     "docker:reset": "docker compose down -v && docker compose up -d",
     "dev:reset": "pnpm docker:reset && pnpm db:migrate && pnpm db:seed && pnpm dev",
-    "bootstrap": "tsx scripts/bootstrap.ts"
+    "bootstrap": "tsx scripts/bootstrap.ts",
+    "admin:create": "tsx scripts/create-admin.ts",
+    "admin:change-password": "tsx scripts/change-admin-password.ts",
+    "magazzino:smoke": "tsx scripts/magazzino-smoke-test.ts"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",

@@ -203,6 +203,13 @@ export default async function ConsoleDashboardPage() {
           />
 
           <ModuleCard
+            label="B"
+            title="Bar Manager"
+            description="Gestisci bar e assortimento prodotti per ogni bar. Solo i prodotti in assortimento sono usabili per quel bar."
+            href="/console/app/bars"
+          />
+
+          <ModuleCard
             label="C"
             title="Cassa & incassi"
             description="Andamento incassi, chiusure di cassa, report per serata e per bar."

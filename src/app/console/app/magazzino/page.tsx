@@ -1,844 +1,544 @@
-// src/app/console/app/magazzino/page.tsx
-/*
-Pagina "Magazzino" - Modulo inventario con tabs: Prodotti, Giacenze, Movimenti
-*/
 "use client";
 
-import { useEffect, useState } from "react";
+import Link from "next/link";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-type Tab = "products" | "stock" | "moves";
+type ApiError = { code?: string; message?: string; requestId?: string };
 
-type Product = {
+type Location = { id: string; name: string; type: string };
+type StockItem = { productId: string; name: string; unit: string; qty: number };
+type MoveItem = {
   id: string;
-  sku: string | null;
-  name: string;
-  unit: "bottle" | "pcs" | "kg";
-  category: string | null;
-  barcode: string | null;
-  active: boolean;
   createdAt: string | null;
-};
-
-type Location = {
-  id: string;
-  name: string;
   type: string;
-  createdAt: string | null;
+  fromName: string | null;
+  toName: string | null;
+  productName: string;
+  qty: number;
+};
+type ProductMini = { id: string; name: string; unit: string; category: string | null };
+
+type DashboardData = {
+  locations: Location[];
+  selectedLocationId: string | null;
+  stock: StockItem[];
+  recentMoves: MoveItem[];
+  products: ProductMini[];
+  barAssortmentByBarId: Record<string, string[]>;
 };
 
-type StockBalance = {
-  id: string;
-  productId: string;
-  locationId: string;
-  qty: number;
-  updatedAt: string | null;
-  product: Product;
-  location: Location;
-};
+type Mode = "LOAD" | "TRANSFER" | "CONSUME";
+type CartLine = { productId: string; name: string; unit: string; qty: number };
 
-type StockMove = {
-  id: string;
-  productId: string;
-  fromLocationId: string | null;
-  toLocationId: string | null;
-  qty: number;
-  reason: "load" | "adjust" | "transfer";
-  note: string | null;
-  createdAt: string | null;
-  createdBy: { id: string; username: string } | null;
-  product: { id: string; name: string; unit: string };
-  fromLocation: { id: string; name: string } | null;
-  toLocation: { id: string; name: string } | null;
-};
+function reasonLabel(reason: string) {
+  switch (reason) {
+    case "load": return "Carico";
+    case "transfer": return "Trasferimento";
+    case "consume": return "Consumo";
+    case "adjust": return "Rettifica";
+    default: return reason;
+  }
+}
+
+const CartList = React.memo(function CartList({
+  lines,
+  focusedIndex,
+  onQty,
+  onRemove,
+  onFocusRow,
+}: {
+  lines: CartLine[];
+  focusedIndex: number;
+  onQty: (i: number, delta: number) => void;
+  onRemove: (i: number) => void;
+  onFocusRow: (i: number) => void;
+}) {
+  return (
+    <ul style={{ listStyle: "none", margin: 0, padding: 0 }}>
+      {lines.map((l, i) => (
+        <li
+          key={`${l.productId}-${i}`}
+          tabIndex={0}
+          onKeyDown={(e) => {
+            if (e.key === "ArrowUp") { e.preventDefault(); onQty(i, 1); }
+            if (e.key === "ArrowDown") { e.preventDefault(); onQty(i, -1); }
+            if (e.key === "Backspace") { e.preventDefault(); onRemove(i); }
+          }}
+          onFocus={() => onFocusRow(i)}
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 12,
+            padding: "6px 8px",
+            borderBottom: "1px solid var(--line)",
+            outline: focusedIndex === i ? "2px solid var(--primary)" : "none",
+            outlineOffset: -1,
+          }}
+        >
+          <span style={{ flex: 1, fontSize: 14 }}>{l.name}</span>
+          <span style={{ fontWeight: 600, minWidth: 32, textAlign: "right" }}>{l.qty}</span>
+        </li>
+      ))}
+    </ul>
+  );
+});
+
+const StockPanel = React.memo(function StockPanel({ stock }: { stock: StockItem[] }) {
+  return (
+    <div style={{ fontSize: 13 }}>
+      {stock.length ? (
+        <table style={{ width: "100%", borderCollapse: "collapse" }}>
+          <tbody>
+            {stock.slice(0, 15).map((s) => (
+              <tr key={s.productId} style={{ borderBottom: "1px solid var(--line)" }}>
+                <td style={{ padding: "4px 6px" }}>{s.name}</td>
+                <td style={{ padding: "4px 6px", textAlign: "right", fontWeight: 600 }}>{s.qty}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : (
+        <p style={{ margin: 0, opacity: 0.8 }}>Nessuna giacenza</p>
+      )}
+    </div>
+  );
+});
+
+const MovesPanel = React.memo(function MovesPanel({ moves }: { moves: MoveItem[] }) {
+  return (
+    <div style={{ fontSize: 13 }}>
+      {moves.length ? (
+        <table style={{ width: "100%", borderCollapse: "collapse" }}>
+          <tbody>
+            {moves.map((m) => (
+              <tr key={m.id} style={{ borderBottom: "1px solid var(--line)" }}>
+                <td style={{ padding: "4px 6px" }}>{m.productName}</td>
+                <td style={{ padding: "4px 6px", opacity: 0.8 }}>{reasonLabel(m.type)}</td>
+                <td style={{ padding: "4px 6px", textAlign: "right", fontWeight: 600 }}>{m.qty}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : (
+        <p style={{ margin: 0, opacity: 0.8 }}>Nessun movimento</p>
+      )}
+    </div>
+  );
+});
 
 export default function MagazzinoPage() {
-  const [activeTab, setActiveTab] = useState<Tab>("products");
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [success, setSuccess] = useState<string | null>(null);
+  const [error, setError] = useState<ApiError | null>(null);
+  const [dashboard, setDashboard] = useState<DashboardData | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+  const [mode, setMode] = useState<Mode>("LOAD");
+  const [locationId, setLocationId] = useState<string | null>(null);
+  const [fromLocationId, setFromLocationId] = useState<string | null>(null);
+  const [toLocationId, setToLocationId] = useState<string | null>(null);
+  const [productQuery, setProductQuery] = useState("");
+  const [qty, setQty] = useState(1);
+  const [cart, setCart] = useState<CartLine[]>([]);
+  const [cartFocusedIndex, setCartFocusedIndex] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [showStock, setShowStock] = useState(false);
+  const [showMoves, setShowMoves] = useState(false);
+  const productInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Products state
-  const [products, setProducts] = useState<Product[]>([]);
-  const [searchProducts, setSearchProducts] = useState("");
-  const [showProductModal, setShowProductModal] = useState(false);
-  const [editingProductId, setEditingProductId] = useState<string | null>(null);
-  const [productForm, setProductForm] = useState<Partial<Product>>({
-    name: "",
-    sku: "",
-    unit: "pcs",
-    category: "",
-    barcode: "",
-    active: true,
-  });
-
-  // Stock state
-  const [balances, setBalances] = useState<StockBalance[]>([]);
-  const [locations, setLocations] = useState<Location[]>([]);
-  const [selectedLocationId, setSelectedLocationId] = useState<string>("");
-
-  // Moves state
-  const [moves, setMoves] = useState<StockMove[]>([]);
-  const [showMoveModal, setShowMoveModal] = useState(false);
-  const [moveForm, setMoveForm] = useState({
-    productId: "",
-    fromLocationId: "",
-    toLocationId: "",
-    qty: 1,
-    reason: "load" as "load" | "adjust" | "transfer",
-    note: "",
-  });
-
-  useEffect(() => {
-    initMagazzino();
-  }, []);
-
-  useEffect(() => {
-    if (activeTab === "products") {
-      loadProducts();
-    } else if (activeTab === "stock") {
-      loadLocations();
-      loadBalances();
-    } else if (activeTab === "moves") {
-      loadMoves();
-    }
-  }, [activeTab, selectedLocationId]);
-
-  async function initMagazzino() {
-    try {
-      await fetch("/api/console/magazzino/init", { method: "POST" });
-    } catch (e) {
-      // Ignora errori di init
-    }
-    setLoading(false);
-  }
-
-  async function loadProducts() {
-    try {
-      const url = searchProducts
-        ? `/api/console/magazzino/products?search=${encodeURIComponent(searchProducts)}`
-        : "/api/console/magazzino/products";
-      const res = await fetch(url);
-      const json = await res.json();
-      if (res.ok && json.ok) {
-        setProducts(json.data.products || []);
-      } else {
-        setError(json.error?.message || "Errore nel caricamento prodotti");
-      }
-    } catch (e: any) {
-      setError(e.message || "Errore di rete");
-    }
-  }
-
-  async function loadLocations() {
-    try {
-      const res = await fetch("/api/console/magazzino/locations");
-      const json = await res.json();
-      if (res.ok && json.ok) {
-        setLocations(json.data.locations || []);
-        if (json.data.locations.length > 0 && !selectedLocationId) {
-          setSelectedLocationId(json.data.locations[0].id);
-        }
-      }
-    } catch (e) {
-      console.error("Errore caricamento location:", e);
-    }
-  }
-
-  async function loadBalances() {
-    try {
-      const url = selectedLocationId
-        ? `/api/console/magazzino/stock?locationId=${selectedLocationId}`
-        : "/api/console/magazzino/stock";
-      const res = await fetch(url);
-      const json = await res.json();
-      if (res.ok && json.ok) {
-        setBalances(json.data.balances || []);
-      }
-    } catch (e: any) {
-      setError(e.message || "Errore nel caricamento giacenze");
-    }
-  }
-
-  async function loadMoves() {
-    try {
-      const res = await fetch("/api/console/magazzino/moves/list?limit=50");
-      const json = await res.json();
-      if (res.ok && json.ok) {
-        setMoves(json.data.moves || []);
-      }
-    } catch (e: any) {
-      setError(e.message || "Errore nel caricamento movimenti");
-    }
-  }
-
-  async function saveProduct() {
+  const fetchDashboard = useCallback(async (locId?: string | null) => {
     setError(null);
-    setSuccess(null);
+    const url = new URL("/api/console/magazzino/dashboard", window.location.origin);
+    const id = locId ?? locationId;
+    if (id) url.searchParams.set("locationId", id);
+    const res = await fetch(url.toString());
+    const json = await res.json().catch(() => ({}));
+    if (res.ok && json?.ok) {
+      const data = json.data as DashboardData;
+      setDashboard(data);
+      setLocationId(data.selectedLocationId ?? null);
+      return data;
+    }
+    setError({
+      code: json?.error?.code ?? "ERROR",
+      message: json?.error?.message ?? "Errore",
+      requestId: json?.requestId,
+    });
+    return null;
+  }, [locationId]);
 
-    try {
-      const url = editingProductId
-        ? `/api/console/magazzino/products/${editingProductId}`
-        : "/api/console/magazzino/products";
-      const method = editingProductId ? "PATCH" : "POST";
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      setLoading(true);
+      const data = await fetchDashboard(null);
+      if (cancelled) return;
+      if (data) {
+        const warehouses = data.locations.filter((l) => l.type === "warehouse");
+        const bars = data.locations.filter((l) => l.type === "bar");
+        const centrale = warehouses[0]?.id ?? null;
+        setFromLocationId(centrale);
+        setToLocationId(centrale ?? bars[0]?.id ?? null);
+      }
+      setLoading(false);
+    })();
+    return () => { cancelled = true; };
+  }, [fetchDashboard]);
 
-      const res = await fetch(url, {
-        method,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(productForm),
+  const locations = dashboard?.locations ?? [];
+  const warehouses = useMemo(() => locations.filter((l) => l.type === "warehouse"), [locations]);
+  const bars = useMemo(() => locations.filter((l) => l.type === "bar"), [locations]);
+  const centraleId = warehouses[0]?.id ?? null;
+
+  const barAssortmentSet = useMemo(() => {
+    if (!dashboard) return null;
+    const barId = mode === "TRANSFER" ? toLocationId : mode === "CONSUME" ? fromLocationId : null;
+    if (!barId) return null;
+    const ids = dashboard.barAssortmentByBarId?.[barId] ?? [];
+    return new Set(ids);
+  }, [dashboard, mode, toLocationId, fromLocationId]);
+
+  const suggestions = useMemo(() => {
+    const q = productQuery.trim().toLowerCase();
+    if (!dashboard || q.length === 0) return [];
+    const filtered = dashboard.products
+      .filter((p) => p.name.toLowerCase().includes(q))
+      .slice(0, 10);
+    if (barAssortmentSet && barAssortmentSet.size > 0)
+      return filtered.filter((p) => barAssortmentSet.has(p.id));
+    return filtered;
+  }, [dashboard, productQuery, barAssortmentSet]);
+
+  const addLine = useCallback(
+    (override?: { product: ProductMini; qty: number }) => {
+      const p = override?.product ?? suggestions[0];
+      const q = override?.qty ?? Math.max(1, Math.floor(qty));
+      if (!p) return;
+      setCart((prev) => {
+        const idx = prev.findIndex((l) => l.productId === p.id);
+        if (idx >= 0) return prev.map((l, i) => (i === idx ? { ...l, qty: l.qty + q } : l));
+        return [...prev, { productId: p.id, name: p.name, unit: p.unit, qty: q }];
       });
+      setProductQuery("");
+      setQty(1);
+      setTimeout(() => {
+        productInputRef.current?.focus();
+      }, 20);
+    },
+    [suggestions, qty]
+  );
 
-      const json = await res.json();
-
-      if (res.ok && json.ok) {
-        setSuccess(editingProductId ? "Prodotto aggiornato" : "Prodotto creato");
-        setShowProductModal(false);
-        setEditingProductId(null);
-        setProductForm({
-          name: "",
-          sku: "",
-          unit: "pcs",
-          category: "",
-          barcode: "",
-          active: true,
-        });
-        loadProducts();
-      } else {
-        setError(json.error?.message || "Errore nel salvataggio");
-      }
-    } catch (e: any) {
-      setError(e.message || "Errore di rete");
+  const confirmBatch = useCallback(async () => {
+    if (!dashboard || busy || !cart.length) return;
+    const payload: Record<string, unknown> = {
+      type: mode,
+      lines: cart.map((l) => ({ productId: l.productId, qty: l.qty })),
+    };
+    if (mode === "LOAD") payload.toLocationId = toLocationId ?? centraleId;
+    if (mode === "TRANSFER") {
+      payload.fromLocationId = fromLocationId ?? centraleId;
+      payload.toLocationId = toLocationId;
     }
-  }
+    if (mode === "CONSUME") payload.fromLocationId = fromLocationId;
 
-  async function createMove() {
+    setBusy(true);
     setError(null);
-    setSuccess(null);
-
     try {
-      const payload: any = {
-        productId: moveForm.productId,
-        qty: moveForm.qty,
-        reason: moveForm.reason,
-        note: moveForm.note || null,
-      };
-
-      if (moveForm.reason === "load") {
-        payload.toLocationId = moveForm.toLocationId;
-      } else if (moveForm.reason === "transfer") {
-        payload.fromLocationId = moveForm.fromLocationId;
-        payload.toLocationId = moveForm.toLocationId;
-      } else if (moveForm.reason === "adjust") {
-        if (moveForm.fromLocationId) {
-          payload.fromLocationId = moveForm.fromLocationId;
-        } else {
-          payload.toLocationId = moveForm.toLocationId;
-        }
-      }
-
-      const res = await fetch("/api/console/magazzino/moves", {
+      const res = await fetch("/api/console/magazzino/moves/batch", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
-
-      const json = await res.json();
-
-      if (res.ok && json.ok) {
-        setSuccess("Movimento creato");
-        setShowMoveModal(false);
-        setMoveForm({
-          productId: "",
-          fromLocationId: "",
-          toLocationId: "",
-          qty: 1,
-          reason: "load",
-          note: "",
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json?.ok) {
+        setError({
+          code: json?.error?.code ?? "ERROR",
+          message: json?.error?.message ?? "Errore batch",
+          requestId: json?.requestId,
         });
-        loadMoves();
-        loadBalances();
-      } else {
-        setError(json.error?.message || "Errore nella creazione del movimento");
+        return;
       }
-    } catch (e: any) {
-      setError(e.message || "Errore di rete");
+      setCart([]);
+      setToast("Ok");
+      setTimeout(() => setToast(null), 2000);
+      await fetchDashboard(locationId);
+    } catch (e) {
+      setError({ code: "NETWORK", message: e instanceof Error ? e.message : "Errore di rete" });
+    } finally {
+      setBusy(false);
     }
-  }
+  }, [dashboard, busy, cart, mode, toLocationId, fromLocationId, centraleId, fetchDashboard, locationId]);
 
-  function editProduct(product: Product) {
-    setEditingProductId(product.id);
-    setProductForm({
-      name: product.name,
-      sku: product.sku || "",
-      unit: product.unit,
-      category: product.category || "",
-      barcode: product.barcode || "",
-      active: product.active,
-    });
-    setShowProductModal(true);
-  }
+  const setQtyAt = useCallback((i: number, delta: number) => {
+    setCart((prev) =>
+      prev.map((l, idx) =>
+        idx === i ? { ...l, qty: Math.max(1, l.qty + delta) } : l
+      )
+    );
+  }, []);
 
-  function getReasonLabel(reason: string) {
-    switch (reason) {
-      case "load":
-        return "Carico";
-      case "adjust":
-        return "Rettifica";
-      case "transfer":
-        return "Trasferimento";
-      default:
-        return reason;
-    }
-  }
+  const removeAt = useCallback((i: number) => {
+    setCart((prev) => prev.filter((_, idx) => idx !== i));
+    setCartFocusedIndex((prev) => (prev > 0 ? prev - 1 : 0));
+  }, []);
+
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setCart([]);
+        setProductQuery("");
+        setQty(1);
+        productInputRef.current?.focus();
+      }
+      if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+        e.preventDefault();
+        confirmBatch();
+      }
+    };
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, [confirmBatch]);
 
   if (loading) {
     return (
       <div className="stack-lg">
-        <header className="stack-sm">
-          <h1 className="h1">Magazzino</h1>
-        </header>
-        <p className="helper">Caricamento...</p>
+        <h1 className="h1">Magazzino</h1>
+        <p style={{ margin: 0, opacity: 0.8 }}>Caricamento...</p>
       </div>
     );
   }
 
+  const stock = dashboard?.stock ?? [];
+  const recentMoves = dashboard?.recentMoves ?? [];
+
   return (
     <div className="stack-lg">
-      <header className="stack-sm">
-        <h1 className="h1">Magazzino</h1>
-        <p className="lead" style={{ maxWidth: 720 }}>
-          Gestisci prodotti, giacenze e movimenti di magazzino.
-        </p>
+      <header style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap" }}>
+        <h1 className="h1" style={{ margin: 0 }}>Magazzino</h1>
+        <nav style={{ display: "flex", gap: 8, fontSize: 14 }}>
+          <Link href="/console/app/magazzino" className="btn">Operazioni</Link>
+          <Link href="/console/app/magazzino/catalogo" className="btn">Catalogo</Link>
+          <Link href="/console/app/magazzino/fornitori" className="btn">Fornitori & Bolle</Link>
+          <Link href="/console/app/magazzino/analytics" className="btn">Analytics</Link>
+        </nav>
+        <div style={{ display: "flex", gap: 4 }}>
+          {(["LOAD", "TRANSFER", "CONSUME"] as const).map((m) => (
+            <button
+              key={m}
+              type="button"
+              className={"btn " + (mode === m ? "btn-primary" : "")}
+              onClick={() => {
+                setMode(m);
+                setCart([]);
+                setProductQuery("");
+                setQty(1);
+                setCartFocusedIndex(0);
+                if (m === "LOAD") setToLocationId(centraleId);
+                if (m === "TRANSFER") {
+                  setFromLocationId(centraleId);
+                  setToLocationId(bars[0]?.id ?? null);
+                }
+                if (m === "CONSUME") setFromLocationId(bars[0]?.id ?? null);
+                setTimeout(() => productInputRef.current?.focus(), 0);
+              }}
+            >
+              {m === "LOAD" ? "Carico" : m === "TRANSFER" ? "Trasferisci" : "Consumo"}
+            </button>
+          ))}
+        </div>
+        {(mode === "TRANSFER" || mode === "CONSUME") && (
+          <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13 }}>
+            {mode === "TRANSFER" && (
+              <>
+                <span style={{ opacity: 0.8 }}>Da</span>
+                <select
+                  className="input"
+                  style={{ width: 140, padding: "4px 8px" }}
+                  value={fromLocationId ?? ""}
+                  onChange={(e) => setFromLocationId(e.target.value || null)}
+                >
+                  {warehouses.concat(bars).map((l) => (
+                    <option key={l.id} value={l.id}>{l.name}</option>
+                  ))}
+                </select>
+                <span style={{ opacity: 0.8 }}>A</span>
+                <select
+                  className="input"
+                  style={{ width: 140, padding: "4px 8px" }}
+                  value={toLocationId ?? ""}
+                  onChange={(e) => setToLocationId(e.target.value || null)}
+                >
+                  {bars.concat(warehouses).map((l) => (
+                    <option key={l.id} value={l.id}>{l.name}</option>
+                  ))}
+                </select>
+              </>
+            )}
+            {mode === "CONSUME" && (
+              <>
+                <span style={{ opacity: 0.8 }}>Da</span>
+                <select
+                  className="input"
+                  style={{ width: 140, padding: "4px 8px" }}
+                  value={fromLocationId ?? ""}
+                  onChange={(e) => setFromLocationId(e.target.value || null)}
+                >
+                  {bars.concat(warehouses).map((l) => (
+                    <option key={l.id} value={l.id}>{l.name}</option>
+                  ))}
+                </select>
+              </>
+            )}
+          </div>
+        )}
       </header>
 
+      {toast && (
+        <div
+          style={{
+            position: "fixed",
+            top: 16,
+            right: 16,
+            padding: "8px 16px",
+            background: "var(--success-bg, #0d3)",
+            color: "var(--success, #000)",
+            borderRadius: 8,
+            fontWeight: 600,
+            zIndex: 9999,
+          }}
+        >
+          {toast}
+        </div>
+      )}
+
       {error && (
-        <div className="card panel" style={{ backgroundColor: "var(--danger-bg)", color: "var(--danger)" }}>
-          <div className="card-body">
-            <p style={{ margin: 0 }}>{error}</p>
-          </div>
+        <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "8px 12px", background: "var(--danger-bg)", color: "var(--danger)", borderRadius: 8 }}>
+          <span style={{ flex: 1 }}>{error.message}</span>
+          <button type="button" className="btn" onClick={() => fetchDashboard(locationId)}>Riprova</button>
         </div>
       )}
 
-      {success && (
-        <div className="card panel" style={{ backgroundColor: "var(--success-bg)", color: "var(--success)" }}>
-          <div className="card-body">
-            <p style={{ margin: 0 }}>{success}</p>
+      <div style={{ position: "relative", display: "flex", gap: 12, alignItems: "flex-start", flexWrap: "wrap" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 12, flex: "1 1 320px" }}>
+          <div style={{ position: "relative", flex: 1, minWidth: 0 }}>
+            <input
+              ref={productInputRef}
+              className="input"
+              type="text"
+              placeholder="Prodotto"
+              value={productQuery}
+              onChange={(e) => setProductQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.ctrlKey && !e.metaKey) {
+                  e.preventDefault();
+                  addLine();
+                }
+              }}
+              style={{ width: "100%" }}
+              autoComplete="off"
+            />
+            {productQuery.trim() && suggestions.length > 0 && (
+              <div
+                style={{
+                  position: "absolute",
+                  top: "100%",
+                  left: 0,
+                  right: 0,
+                  marginTop: 4,
+                  border: "1px solid var(--line)",
+                  borderRadius: 8,
+                  background: "var(--bg)",
+                  maxHeight: 220,
+                  overflowY: "auto",
+                  zIndex: 10,
+                  boxShadow: "0 4px 12px rgba(0,0,0,0.1)",
+                }}
+              >
+                {suggestions.map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    className="btn"
+                    style={{ width: "100%", justifyContent: "flex-start", padding: "8px 12px", fontSize: 14 }}
+                    onClick={() => {
+                      addLine({ product: p, qty: 1 });
+                    }}
+                  >
+                    {p.name} <span style={{ opacity: 0.6, marginLeft: 6 }}>({p.unit})</span>
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
+          <input
+            className="input"
+            type="number"
+            min={1}
+            step={1}
+            value={qty}
+            onChange={(e) => setQty(Math.max(1, parseInt(e.target.value, 10) || 1))}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") { e.preventDefault(); addLine(); }
+            }}
+            style={{ width: 64, textAlign: "right" }}
+          />
+        </div>
+      </div>
+
+      {cart.length > 0 && (
+        <div style={{ border: "1px solid var(--line)", borderRadius: 8, overflow: "hidden", maxWidth: 520 }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "8px 12px", borderBottom: "1px solid var(--line)", background: "var(--panel)" }}>
+            <span style={{ fontWeight: 600 }}>{cart.length} righe</span>
+            <div style={{ display: "flex", gap: 8 }}>
+              <button type="button" className="btn" onClick={() => setCart([])}>Svuota (Esc)</button>
+              <button type="button" className="btn btn-primary" onClick={confirmBatch} disabled={busy}>
+                {busy ? "..." : "Conferma (Ctrl+Enter)"}
+              </button>
+            </div>
+          </div>
+          <CartList
+            lines={cart}
+            focusedIndex={cartFocusedIndex}
+            onQty={setQtyAt}
+            onRemove={removeAt}
+            onFocusRow={setCartFocusedIndex}
+          />
         </div>
       )}
 
-      {/* Tabs */}
-      <div
-        style={{
-          display: "flex",
-          gap: 8,
-          borderBottom: "2px solid var(--line)",
-          marginBottom: 24,
-        }}
-      >
+      <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
         <button
-          onClick={() => setActiveTab("products")}
-          style={{
-            padding: "12px 24px",
-            border: "none",
-            background: "transparent",
-            cursor: "pointer",
-            borderBottom: activeTab === "products" ? "2px solid var(--accent)" : "2px solid transparent",
-            marginBottom: -2,
-            fontWeight: activeTab === "products" ? 600 : 400,
-          }}
+          type="button"
+          className="btn"
+          style={{ padding: "6px 10px", fontSize: 13 }}
+          onClick={() => setShowStock((v) => !v)}
         >
-          Prodotti
+          {showStock ? "Nascondi stock" : "Mostra stock"}
         </button>
         <button
-          onClick={() => setActiveTab("stock")}
-          style={{
-            padding: "12px 24px",
-            border: "none",
-            background: "transparent",
-            cursor: "pointer",
-            borderBottom: activeTab === "stock" ? "2px solid var(--accent)" : "2px solid transparent",
-            marginBottom: -2,
-            fontWeight: activeTab === "stock" ? 600 : 400,
-          }}
+          type="button"
+          className="btn"
+          style={{ padding: "6px 10px", fontSize: 13 }}
+          onClick={() => setShowMoves((v) => !v)}
         >
-          Giacenze
-        </button>
-        <button
-          onClick={() => setActiveTab("moves")}
-          style={{
-            padding: "12px 24px",
-            border: "none",
-            background: "transparent",
-            cursor: "pointer",
-            borderBottom: activeTab === "moves" ? "2px solid var(--accent)" : "2px solid transparent",
-            marginBottom: -2,
-            fontWeight: activeTab === "moves" ? 600 : 400,
-          }}
-        >
-          Movimenti
+          {showMoves ? "Nascondi movimenti" : "Ultimi movimenti"}
         </button>
       </div>
 
-      {/* Tab: Prodotti */}
-      {activeTab === "products" && (
-        <div className="stack-md">
-          <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
-            <input
-              type="text"
-              placeholder="Cerca prodotti..."
-              value={searchProducts}
-              onChange={(e) => setSearchProducts(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && loadProducts()}
-              style={{ flex: 1, minWidth: 200 }}
-              className="input"
-            />
-            <button onClick={loadProducts} className="btn">
-              Cerca
-            </button>
-            <button
-              onClick={() => {
-                setEditingProductId(null);
-                setProductForm({
-                  name: "",
-                  sku: "",
-                  unit: "pcs",
-                  category: "",
-                  barcode: "",
-                  active: true,
-                });
-                setShowProductModal(true);
-              }}
-              className="btn btn-primary"
-            >
-              + Nuovo prodotto
-            </button>
-          </div>
-
-          {products.length === 0 ? (
-            <div className="card panel">
+      {(showStock || showMoves) && (
+        <div style={{ display: "flex", gap: 24, flexWrap: "wrap" }}>
+          {showStock && (
+            <div className="card panel" style={{ minWidth: 260 }}>
               <div className="card-body">
-                <p className="helper">Nessun prodotto trovato.</p>
-              </div>
-            </div>
-          ) : (
-            <div className="card panel">
-              <div className="card-body">
-                <table style={{ width: "100%", borderCollapse: "collapse" }}>
-                  <thead>
-                    <tr style={{ borderBottom: "1px solid var(--line)" }}>
-                      <th style={{ textAlign: "left", padding: "8px 12px" }}>Nome</th>
-                      <th style={{ textAlign: "left", padding: "8px 12px" }}>SKU</th>
-                      <th style={{ textAlign: "left", padding: "8px 12px" }}>Unità</th>
-                      <th style={{ textAlign: "left", padding: "8px 12px" }}>Categoria</th>
-                      <th style={{ textAlign: "left", padding: "8px 12px" }}>Stato</th>
-                      <th style={{ textAlign: "right", padding: "8px 12px" }}>Azioni</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {products.map((p) => (
-                      <tr key={p.id} style={{ borderBottom: "1px solid var(--line)" }}>
-                        <td style={{ padding: "8px 12px" }}>{p.name}</td>
-                        <td style={{ padding: "8px 12px" }}>{p.sku || "—"}</td>
-                        <td style={{ padding: "8px 12px" }}>{p.unit}</td>
-                        <td style={{ padding: "8px 12px" }}>{p.category || "—"}</td>
-                        <td style={{ padding: "8px 12px" }}>
-                          <span className={p.active ? "badge badge-success" : "badge"}>
-                            {p.active ? "Attivo" : "Disattivo"}
-                          </span>
-                        </td>
-                        <td style={{ padding: "8px 12px", textAlign: "right" }}>
-                          <button onClick={() => editProduct(p)} className="btn" style={{ fontSize: 14 }}>
-                            Modifica
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                <StockPanel stock={stock} />
               </div>
             </div>
           )}
-        </div>
-      )}
-
-      {/* Tab: Giacenze */}
-      {activeTab === "stock" && (
-        <div className="stack-md">
-          <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
-            <select
-              value={selectedLocationId}
-              onChange={(e) => setSelectedLocationId(e.target.value)}
-              className="input"
-              style={{ minWidth: 200 }}
-            >
-              <option value="">Tutte le location</option>
-              {locations.map((loc) => (
-                <option key={loc.id} value={loc.id}>
-                  {loc.name}
-                </option>
-              ))}
-            </select>
-            <button onClick={loadBalances} className="btn">
-              Aggiorna
-            </button>
-          </div>
-
-          {balances.length === 0 ? (
-            <div className="card panel">
+          {showMoves && (
+            <div className="card panel" style={{ minWidth: 260 }}>
               <div className="card-body">
-                <p className="helper">Nessuna giacenza trovata.</p>
-              </div>
-            </div>
-          ) : (
-            <div className="card panel">
-              <div className="card-body">
-                <table style={{ width: "100%", borderCollapse: "collapse" }}>
-                  <thead>
-                    <tr style={{ borderBottom: "1px solid var(--line)" }}>
-                      <th style={{ textAlign: "left", padding: "8px 12px" }}>Prodotto</th>
-                      <th style={{ textAlign: "left", padding: "8px 12px" }}>Location</th>
-                      <th style={{ textAlign: "right", padding: "8px 12px" }}>Quantità</th>
-                      <th style={{ textAlign: "left", padding: "8px 12px" }}>Unità</th>
-                      <th style={{ textAlign: "left", padding: "8px 12px" }}>Aggiornato</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {balances.map((b) => (
-                      <tr key={b.id} style={{ borderBottom: "1px solid var(--line)" }}>
-                        <td style={{ padding: "8px 12px" }}>{b.product.name}</td>
-                        <td style={{ padding: "8px 12px" }}>{b.location.name}</td>
-                        <td style={{ padding: "8px 12px", textAlign: "right", fontWeight: 600 }}>
-                          {b.qty.toFixed(2)}
-                        </td>
-                        <td style={{ padding: "8px 12px" }}>{b.product.unit}</td>
-                        <td style={{ padding: "8px 12px" }}>
-                          {b.updatedAt ? new Date(b.updatedAt).toLocaleString("it-IT") : "—"}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                <MovesPanel moves={recentMoves} />
               </div>
             </div>
           )}
-        </div>
-      )}
-
-      {/* Tab: Movimenti */}
-      {activeTab === "moves" && (
-        <div className="stack-md">
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12 }}>
-            <h2 className="h4" style={{ margin: 0 }}>Ultimi movimenti</h2>
-            <button
-              onClick={() => {
-                setMoveForm({
-                  productId: "",
-                  fromLocationId: "",
-                  toLocationId: "",
-                  qty: 1,
-                  reason: "load",
-                  note: "",
-                });
-                setShowMoveModal(true);
-              }}
-              className="btn btn-primary"
-            >
-              + Nuovo movimento
-            </button>
-          </div>
-
-          {moves.length === 0 ? (
-            <div className="card panel">
-              <div className="card-body">
-                <p className="helper">Nessun movimento trovato.</p>
-              </div>
-            </div>
-          ) : (
-            <div className="card panel">
-              <div className="card-body">
-                <table style={{ width: "100%", borderCollapse: "collapse" }}>
-                  <thead>
-                    <tr style={{ borderBottom: "1px solid var(--line)" }}>
-                      <th style={{ textAlign: "left", padding: "8px 12px" }}>Data</th>
-                      <th style={{ textAlign: "left", padding: "8px 12px" }}>Prodotto</th>
-                      <th style={{ textAlign: "left", padding: "8px 12px" }}>Tipo</th>
-                      <th style={{ textAlign: "left", padding: "8px 12px" }}>Da</th>
-                      <th style={{ textAlign: "left", padding: "8px 12px" }}>A</th>
-                      <th style={{ textAlign: "right", padding: "8px 12px" }}>Quantità</th>
-                      <th style={{ textAlign: "left", padding: "8px 12px" }}>Utente</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {moves.map((m) => (
-                      <tr key={m.id} style={{ borderBottom: "1px solid var(--line)" }}>
-                        <td style={{ padding: "8px 12px" }}>
-                          {m.createdAt ? new Date(m.createdAt).toLocaleString("it-IT") : "—"}
-                        </td>
-                        <td style={{ padding: "8px 12px" }}>{m.product.name}</td>
-                        <td style={{ padding: "8px 12px" }}>{getReasonLabel(m.reason)}</td>
-                        <td style={{ padding: "8px 12px" }}>{m.fromLocation?.name || "—"}</td>
-                        <td style={{ padding: "8px 12px" }}>{m.toLocation?.name || "—"}</td>
-                        <td style={{ padding: "8px 12px", textAlign: "right", fontWeight: 600 }}>
-                          {m.qty} {m.product.unit}
-                        </td>
-                        <td style={{ padding: "8px 12px" }}>{m.createdBy?.username || "—"}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* Modal: Prodotto */}
-      {showProductModal && (
-        <div
-          style={{
-            position: "fixed",
-            top: 0,
-            left: 0,
-            right: 0,
-            bottom: 0,
-            backgroundColor: "rgba(0,0,0,0.5)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            zIndex: 1000,
-          }}
-          onClick={() => setShowProductModal(false)}
-        >
-          <div
-            className="card panel"
-            style={{ maxWidth: 500, width: "90%", maxHeight: "90vh", overflow: "auto" }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="card-body stack-md">
-              <h3 className="h4">{editingProductId ? "Modifica prodotto" : "Nuovo prodotto"}</h3>
-
-              <div className="stack-sm">
-                <label className="label">Nome prodotto *</label>
-                <input
-                  type="text"
-                  value={productForm.name || ""}
-                  onChange={(e) => setProductForm({ ...productForm, name: e.target.value })}
-                  className="input"
-                  required
-                />
-              </div>
-
-              <div className="stack-sm">
-                <label className="label">SKU</label>
-                <input
-                  type="text"
-                  value={productForm.sku || ""}
-                  onChange={(e) => setProductForm({ ...productForm, sku: e.target.value })}
-                  className="input"
-                />
-              </div>
-
-              <div className="stack-sm">
-                <label className="label">Unità di misura *</label>
-                <select
-                  value={productForm.unit || "pcs"}
-                  onChange={(e) => setProductForm({ ...productForm, unit: e.target.value as any })}
-                  className="input"
-                >
-                  <option value="bottle">Bottiglia</option>
-                  <option value="pcs">Pezzi</option>
-                  <option value="kg">Chilogrammi</option>
-                </select>
-              </div>
-
-              <div className="stack-sm">
-                <label className="label">Categoria</label>
-                <input
-                  type="text"
-                  value={productForm.category || ""}
-                  onChange={(e) => setProductForm({ ...productForm, category: e.target.value })}
-                  className="input"
-                />
-              </div>
-
-              <div className="stack-sm">
-                <label className="label">Barcode</label>
-                <input
-                  type="text"
-                  value={productForm.barcode || ""}
-                  onChange={(e) => setProductForm({ ...productForm, barcode: e.target.value })}
-                  className="input"
-                />
-              </div>
-
-              <div className="stack-sm">
-                <label style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                  <input
-                    type="checkbox"
-                    checked={productForm.active !== false}
-                    onChange={(e) => setProductForm({ ...productForm, active: e.target.checked })}
-                  />
-                  <span>Prodotto attivo</span>
-                </label>
-              </div>
-
-              <div style={{ display: "flex", gap: 12, justifyContent: "flex-end" }}>
-                <button onClick={() => setShowProductModal(false)} className="btn">
-                  Annulla
-                </button>
-                <button onClick={saveProduct} className="btn btn-primary" disabled={!productForm.name}>
-                  {editingProductId ? "Salva modifiche" : "Crea prodotto"}
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Modal: Movimento */}
-      {showMoveModal && (
-        <div
-          style={{
-            position: "fixed",
-            top: 0,
-            left: 0,
-            right: 0,
-            bottom: 0,
-            backgroundColor: "rgba(0,0,0,0.5)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            zIndex: 1000,
-          }}
-          onClick={() => setShowMoveModal(false)}
-        >
-          <div
-            className="card panel"
-            style={{ maxWidth: 500, width: "90%", maxHeight: "90vh", overflow: "auto" }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="card-body stack-md">
-              <h3 className="h4">Nuovo movimento</h3>
-
-              <div className="stack-sm">
-                <label className="label">Tipo movimento *</label>
-                <select
-                  value={moveForm.reason}
-                  onChange={(e) =>
-                    setMoveForm({
-                      ...moveForm,
-                      reason: e.target.value as any,
-                      fromLocationId: "",
-                      toLocationId: "",
-                    })
-                  }
-                  className="input"
-                >
-                  <option value="load">Carico</option>
-                  <option value="adjust">Rettifica</option>
-                  <option value="transfer">Trasferimento</option>
-                </select>
-              </div>
-
-              <div className="stack-sm">
-                <label className="label">Prodotto *</label>
-                <select
-                  value={moveForm.productId}
-                  onChange={(e) => setMoveForm({ ...moveForm, productId: e.target.value })}
-                  className="input"
-                  required
-                >
-                  <option value="">Seleziona prodotto</option>
-                  {products
-                    .filter((p) => p.active)
-                    .map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name} ({p.unit})
-                      </option>
-                    ))}
-                </select>
-              </div>
-
-              {(moveForm.reason === "transfer" || moveForm.reason === "adjust") && (
-                <div className="stack-sm">
-                  <label className="label">Da location</label>
-                  <select
-                    value={moveForm.fromLocationId}
-                    onChange={(e) => setMoveForm({ ...moveForm, fromLocationId: e.target.value })}
-                    className="input"
-                  >
-                    <option value="">Seleziona location</option>
-                    {locations.map((loc) => (
-                      <option key={loc.id} value={loc.id}>
-                        {loc.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
-
-              {(moveForm.reason === "load" || moveForm.reason === "transfer" || (moveForm.reason === "adjust" && !moveForm.fromLocationId)) && (
-                <div className="stack-sm">
-                  <label className="label">A location *</label>
-                  <select
-                    value={moveForm.toLocationId}
-                    onChange={(e) => setMoveForm({ ...moveForm, toLocationId: e.target.value })}
-                    className="input"
-                    required
-                  >
-                    <option value="">Seleziona location</option>
-                    {locations.map((loc) => (
-                      <option key={loc.id} value={loc.id}>
-                        {loc.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
-
-              <div className="stack-sm">
-                <label className="label">Quantità *</label>
-                <input
-                  type="number"
-                  min="0.01"
-                  step="0.01"
-                  value={moveForm.qty}
-                  onChange={(e) => setMoveForm({ ...moveForm, qty: parseFloat(e.target.value) || 0 })}
-                  className="input"
-                  required
-                />
-              </div>
-
-              <div className="stack-sm">
-                <label className="label">Note</label>
-                <textarea
-                  value={moveForm.note}
-                  onChange={(e) => setMoveForm({ ...moveForm, note: e.target.value })}
-                  className="input"
-                  rows={3}
-                />
-              </div>
-
-              <div style={{ display: "flex", gap: 12, justifyContent: "flex-end" }}>
-                <button onClick={() => setShowMoveModal(false)} className="btn">
-                  Annulla
-                </button>
-                <button
-                  onClick={createMove}
-                  className="btn btn-primary"
-                  disabled={
-                    !moveForm.productId ||
-                    !moveForm.qty ||
-                    (moveForm.reason === "load" && !moveForm.toLocationId) ||
-                    (moveForm.reason === "transfer" && (!moveForm.fromLocationId || !moveForm.toLocationId)) ||
-                    (moveForm.reason === "adjust" && !moveForm.fromLocationId && !moveForm.toLocationId)
-                  }
-                >
-                  Crea movimento
-                </button>
-              </div>
-            </div>
-          </div>
         </div>
       )}
     </div>

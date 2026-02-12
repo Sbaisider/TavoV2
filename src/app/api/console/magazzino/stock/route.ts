@@ -9,14 +9,19 @@ import { eq, and, sql } from "drizzle-orm";
 import { respond, fail } from "@/app/api/utils/errors";
 
 export async function GET(req: Request) {
+  const started = performance.now();
   try {
     const session = await readSession();
     if (!session) {
-      return fail("UNAUTHENTICATED", "Non autenticato", 401);
+      return fail("UNAUTHENTICATED", "Non autenticato", 401, {
+        durationMs: performance.now() - started,
+      });
     }
 
     if (!session.tid) {
-      return fail("NO_TENANT", "Nessun tenant selezionato", 400);
+      return fail("NO_TENANT", "Nessun tenant selezionato", 400, {
+        durationMs: performance.now() - started,
+      });
     }
 
     const { searchParams } = new URL(req.url);
@@ -63,33 +68,39 @@ export async function GET(req: Request) {
 
     const balances = await query.orderBy(stockBalances.updatedAt);
 
-    return respond({
-      balances: balances.map((b) => ({
-        id: b.id,
-        productId: b.productId,
-        locationId: b.locationId,
-        qty: parseFloat(b.qty),
-        updatedAt: b.updatedAt?.toISOString() || null,
-        product: {
-          id: b.product.id,
-          name: b.product.name,
-          sku: b.product.sku || null,
-          unit: b.product.unit,
-          category: b.product.category || null,
-          barcode: b.product.barcode || null,
-          active: b.product.active,
-        },
-        location: {
-          id: b.location.id,
-          name: b.location.name,
-          type: b.location.type,
-        },
-      })),
-    });
+    return respond(
+      {
+        balances: balances.map((b) => ({
+          id: b.id,
+          productId: b.productId,
+          locationId: b.locationId,
+          qty: parseFloat(b.qty),
+          updatedAt: toIsoDate(b.updatedAt) ?? null,
+          product: {
+            id: b.product.id,
+            name: b.product.name,
+            sku: b.product.sku || null,
+            unit: b.product.unit,
+            category: b.product.category || null,
+            barcode: b.product.barcode || null,
+            active: b.product.active,
+          },
+          location: {
+            id: b.location.id,
+            name: b.location.name,
+            type: b.location.type,
+          },
+        })),
+      },
+      200,
+      { durationMs: performance.now() - started }
+    );
   } catch (e: unknown) {
     if (process.env.NODE_ENV === "development") {
       console.error("[CONSOLE/MAGAZZINO/STOCK] GET error:", e);
     }
-    return fail("SERVER_ERROR", "Errore durante il caricamento delle giacenze", 500);
+    return fail("SERVER_ERROR", "Errore durante il caricamento delle giacenze", 500, {
+      durationMs: performance.now() - started,
+    });
   }
 }

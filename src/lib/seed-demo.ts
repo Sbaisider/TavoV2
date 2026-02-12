@@ -134,6 +134,8 @@ export async function runSeedDemo(pool: Pool): Promise<SeedResult> {
           .values({
             tenantId,
             name: eventData.name,
+            // title è NOT NULL in schema: lo mappiamo da name
+            title: eventData.name,
             date: eventData.date,
             status: eventData.status,
             notes: eventData.notes,

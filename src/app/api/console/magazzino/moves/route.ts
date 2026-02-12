@@ -43,20 +43,27 @@ function isUuid(value: string): boolean {
 }
 
 export async function POST(req: Request) {
+  const started = performance.now();
   try {
     const session = await readSession();
     if (!session) {
-      return fail("UNAUTHENTICATED", "Non autenticato", 401);
+      return fail("UNAUTHENTICATED", "Non autenticato", 401, {
+        durationMs: performance.now() - started,
+      });
     }
 
     if (!session.tid) {
-      return fail("NO_TENANT", "Nessun tenant selezionato", 400);
+      return fail("NO_TENANT", "Nessun tenant selezionato", 400, {
+        durationMs: performance.now() - started,
+      });
     }
 
     const body = await req.json().catch(() => ({}));
     const validation = CreateMoveSchema.safeParse(body);
     if (!validation.success) {
-      return fail("VALIDATION_ERROR", validation.error.errors[0].message, 400);
+      return fail("VALIDATION_ERROR", validation.error.errors[0].message, 400, {
+        durationMs: performance.now() - started,
+      });
     }
 
     const { productId, fromLocationId, toLocationId, qty, reason, note } = validation.data;
@@ -69,7 +76,9 @@ export async function POST(req: Request) {
       .limit(1);
 
     if (!product) {
-      return fail("NOT_FOUND", "Prodotto non trovato", 404);
+      return fail("NOT_FOUND", "Prodotto non trovato", 404, {
+        durationMs: performance.now() - started,
+      });
     }
 
     // Verifica che le location esistano e appartengano al tenant
@@ -81,7 +90,9 @@ export async function POST(req: Request) {
         .limit(1);
 
       if (!fromLoc) {
-        return fail("NOT_FOUND", "Location di origine non trovata", 404);
+        return fail("NOT_FOUND", "Location di origine non trovata", 404, {
+          durationMs: performance.now() - started,
+        });
       }
     }
 
@@ -93,7 +104,9 @@ export async function POST(req: Request) {
         .limit(1);
 
       if (!toLoc) {
-        return fail("NOT_FOUND", "Location di destinazione non trovata", 404);
+        return fail("NOT_FOUND", "Location di destinazione non trovata", 404, {
+          durationMs: performance.now() - started,
+        });
       }
     }
 
@@ -116,7 +129,8 @@ export async function POST(req: Request) {
         return fail(
           "INSUFFICIENT_STOCK",
           `Giacenza insufficiente: disponibile ${currentQty}, richiesto ${qty}`,
-          400
+          400,
+          { durationMs: performance.now() - started }
         );
       }
     }
@@ -187,16 +201,22 @@ export async function POST(req: Request) {
       return move;
     });
 
-    return respond({
-      move: {
-        id: result.id,
-        createdAt: result.createdAt?.toISOString() || null,
+    return respond(
+      {
+        move: {
+          id: result.id,
+          createdAt: toIsoDate(result.createdAt) ?? null,
+        },
       },
-    });
+      201,
+      { durationMs: performance.now() - started }
+    );
   } catch (e: unknown) {
     if (process.env.NODE_ENV === "development") {
       console.error("[CONSOLE/MAGAZZINO/MOVES] POST error:", e);
     }
-    return fail("SERVER_ERROR", "Errore durante la creazione del movimento", 500);
+    return fail("SERVER_ERROR", "Errore durante la creazione del movimento", 500, {
+      durationMs: performance.now() - started,
+    });
   }
 }

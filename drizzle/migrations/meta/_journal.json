@@ -36,6 +36,55 @@
       "when": 1767987718477,
       "tag": "0004_young_peter_parker",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1769639083088,
+      "tag": "0005_magazzino-tables",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1769700000000,
+      "tag": "0006_magazzino_indexes",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1769800000000,
+      "tag": "0007_bar_assortment",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1770000000000,
+      "tag": "0008_hardening_ocr",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1770100000000,
+      "tag": "0009_sistema_nervoso",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1770200000000,
+      "tag": "0010_magazzino_production",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1770300000000,
+      "tag": "0011_idempotency_response_json",
+      "breakpoints": true
     }
   ]
 }

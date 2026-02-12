@@ -59,15 +59,17 @@ export async function POST(req: Request) {
     await client.query("BEGIN");
 
     // 1) Controllo tenant duplicato
+    // NB: nel DB attuale `tenants` non ha colonne come vat_number/city/address/zip.
+    // Usiamo quindi un controllo duplicati compatibile: name o slug.
     const tenantCheck = await client.query(
       `
       SELECT 1
       FROM tenants
       WHERE lower(name) = lower($1)
-         OR vat_number = $2
+         OR lower(slug) = lower($2)
       LIMIT 1
     `,
-      [tenantName, vNorm]
+      [tenantName, slug]
     );
 
     if ((tenantCheck.rowCount ?? 0) > 0) {
@@ -135,37 +137,29 @@ export async function POST(req: Request) {
       INSERT INTO tenants (
         name,
         slug,
-        vat_number,
-        address,
-        city,
-        zip,
-        contact_name,
-        contact_email,
-        contact_phone,
         owner_user_id,
         status,
+        options,
         created_at
       )
       VALUES (
-        $1,$2,$3,$4,$5,$6,
-        $7,$8,$9,
-        $10,
-        'pending',
-        NOW()
+        $1, $2, $3, 'pending', $4::jsonb, NOW()
       )
       RETURNING id, name, status
     `,
       [
         tenantName,
         slug,
-        vNorm,
-        address,
-        city,
-        zip,
-        contactName,
-        contactEmail,
-        contactPhone,
         ownerId,
+        JSON.stringify({
+          vatNumber: vNorm,
+          address,
+          city,
+          zip,
+          contactName,
+          contactEmail,
+          contactPhone,
+        }),
       ]
     );
 

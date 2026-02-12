@@ -33,8 +33,21 @@ export async function GET(req: Request) {
 
     const client = await pool.connect();
     try {
+      // Alcune installazioni/DB non hanno ancora la colonna `tenants.city`.
+      // Se la includiamo nella SELECT e non esiste, Postgres lancia 42703.
+      // Quindi la includiamo solo se presente.
+      const cityExistsRes = await client.query(
+        `SELECT 1
+         FROM information_schema.columns
+         WHERE table_schema = 'public'
+           AND table_name = 'tenants'
+           AND column_name = 'city'
+         LIMIT 1`
+      );
+      const citySelect = (cityExistsRes.rowCount ?? 0) > 0 ? "city" : "NULL::text as city";
+
       let q = `
-        SELECT id, name, slug, city, status, created_at
+        SELECT id, name, slug, ${citySelect}, status, created_at
         FROM tenants
       `;
       const params: any[] = [];

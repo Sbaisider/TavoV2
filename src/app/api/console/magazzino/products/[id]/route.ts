@@ -6,7 +6,7 @@ import { readSession } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { products } from "@/db/schema";
 import { eq, and } from "drizzle-orm";
-import { respond, fail } from "@/app/api/utils/errors";
+import { respond, fail, toIsoDate } from "@/app/api/utils/errors";
 import { z } from "zod";
 
 const ProductUnitEnum = z.enum(["bottle", "pcs", "kg"]);
@@ -126,7 +126,7 @@ export async function PATCH(
         category: updated.category || null,
         barcode: updated.barcode || null,
         active: updated.active,
-        createdAt: updated.createdAt?.toISOString() || null,
+        createdAt: toIsoDate(updated.createdAt) ?? null,
       },
     });
   } catch (e: unknown) {

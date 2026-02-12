@@ -7,7 +7,7 @@ import { readSession } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { products } from "@/db/schema";
 import { eq, and, or, ilike, sql } from "drizzle-orm";
-import { respond, fail } from "@/app/api/utils/errors";
+import { respond, fail, toIsoDate } from "@/app/api/utils/errors";
 import { z } from "zod";
 
 const ProductUnitEnum = z.enum(["bottle", "pcs", "kg"]);
@@ -24,14 +24,19 @@ const CreateProductSchema = z.object({
 const UpdateProductSchema = CreateProductSchema.partial();
 
 export async function GET(req: Request) {
+  const started = performance.now();
   try {
     const session = await readSession();
     if (!session) {
-      return fail("UNAUTHENTICATED", "Non autenticato", 401);
+      return fail("UNAUTHENTICATED", "Non autenticato", 401, {
+        durationMs: performance.now() - started,
+      });
     }
 
     if (!session.tid) {
-      return fail("NO_TENANT", "Nessun tenant selezionato", 400);
+      return fail("NO_TENANT", "Nessun tenant selezionato", 400, {
+        durationMs: performance.now() - started,
+      });
     }
 
     const { searchParams } = new URL(req.url);
@@ -76,41 +81,54 @@ export async function GET(req: Request) {
 
     const productList = await query.orderBy(products.name);
 
-    return respond({
-      products: productList.map((p) => ({
-        id: p.id,
-        sku: p.sku || null,
-        name: p.name,
-        unit: p.unit,
-        category: p.category || null,
-        barcode: p.barcode || null,
-        active: p.active,
-        createdAt: p.createdAt?.toISOString() || null,
-      })),
-    });
+    return respond(
+      {
+        products: productList.map((p) => ({
+          id: p.id,
+          sku: p.sku || null,
+          name: p.name,
+          unit: p.unit,
+          category: p.category || null,
+          barcode: p.barcode || null,
+          active: p.active,
+          createdAt: p.createdAt?.toISOString() || null,
+        })),
+      },
+      200,
+      { durationMs: performance.now() - started }
+    );
   } catch (e: unknown) {
     if (process.env.NODE_ENV === "development") {
       console.error("[CONSOLE/MAGAZZINO/PRODUCTS] GET error:", e);
     }
-    return fail("SERVER_ERROR", "Errore durante il caricamento dei prodotti", 500);
+    return fail("SERVER_ERROR", "Errore durante il caricamento dei prodotti", 500, {
+      durationMs: performance.now() - started,
+    });
   }
 }
 
 export async function POST(req: Request) {
+  const started = performance.now();
   try {
     const session = await readSession();
     if (!session) {
-      return fail("UNAUTHENTICATED", "Non autenticato", 401);
+      return fail("UNAUTHENTICATED", "Non autenticato", 401, {
+        durationMs: performance.now() - started,
+      });
     }
 
     if (!session.tid) {
-      return fail("NO_TENANT", "Nessun tenant selezionato", 400);
+      return fail("NO_TENANT", "Nessun tenant selezionato", 400, {
+        durationMs: performance.now() - started,
+      });
     }
 
     const body = await req.json().catch(() => ({}));
     const validation = CreateProductSchema.safeParse(body);
     if (!validation.success) {
-      return fail("VALIDATION_ERROR", validation.error.errors[0].message, 400);
+      return fail("VALIDATION_ERROR", validation.error.errors[0].message, 400, {
+        durationMs: performance.now() - started,
+      });
     }
 
     const data = validation.data;
@@ -124,7 +142,9 @@ export async function POST(req: Request) {
         .limit(1);
 
       if (existing.length > 0) {
-        return fail("CONFLICT", "SKU già esistente per questo tenant", 409);
+        return fail("CONFLICT", "SKU già esistente per questo tenant", 409, {
+          durationMs: performance.now() - started,
+        });
       }
     }
 
@@ -137,7 +157,9 @@ export async function POST(req: Request) {
         .limit(1);
 
       if (existing.length > 0) {
-        return fail("CONFLICT", "Barcode già esistente per questo tenant", 409);
+        return fail("CONFLICT", "Barcode già esistente per questo tenant", 409, {
+          durationMs: performance.now() - started,
+        });
       }
     }
 
@@ -164,22 +186,28 @@ export async function POST(req: Request) {
         createdAt: products.createdAt,
       });
 
-    return respond({
-      product: {
-        id: newProduct.id,
-        sku: newProduct.sku || null,
-        name: newProduct.name,
-        unit: newProduct.unit,
-        category: newProduct.category || null,
-        barcode: newProduct.barcode || null,
-        active: newProduct.active,
-        createdAt: newProduct.createdAt?.toISOString() || null,
+    return respond(
+      {
+        product: {
+          id: newProduct.id,
+          sku: newProduct.sku || null,
+          name: newProduct.name,
+          unit: newProduct.unit,
+          category: newProduct.category || null,
+          barcode: newProduct.barcode || null,
+          active: newProduct.active,
+          createdAt: toIsoDate(newProduct.createdAt) ?? null,
+        },
       },
-    });
+      201,
+      { durationMs: performance.now() - started }
+    );
   } catch (e: unknown) {
     if (process.env.NODE_ENV === "development") {
       console.error("[CONSOLE/MAGAZZINO/PRODUCTS] POST error:", e);
     }
-    return fail("SERVER_ERROR", "Errore durante la creazione del prodotto", 500);
+    return fail("SERVER_ERROR", "Errore durante la creazione del prodotto", 500, {
+      durationMs: performance.now() - started,
+    });
   }
 }

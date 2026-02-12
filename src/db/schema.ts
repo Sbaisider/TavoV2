@@ -11,6 +11,7 @@ import {
   jsonb,
   pgEnum,
   numeric,
+  primaryKey,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 
@@ -258,18 +259,132 @@ export const products = pgTable(
     tenantId: uuid("tenant_id")
       .notNull()
       .references(() => tenants.id, { onDelete: "cascade" }),
-    sku: text("sku"), // nullable: codice SKU opzionale
+    sku: text("sku"),
     name: text("name").notNull(),
+    normalizedName: text("normalized_name"),
     unit: text("unit").notNull(), // "bottle" | "pcs" | "kg"
-    category: text("category"), // nullable: categoria prodotto
-    barcode: text("barcode"), // nullable: codice a barre
+    category: text("category"),
+    barcode: text("barcode"),
+    volumeMl: integer("volume_ml"),
+    brand: text("brand"),
     active: boolean("active").notNull().default(true),
     createdAt: timestamp("created_at").defaultNow(),
   },
   (t) => ({
     tenantSkuIdx: uniqueIndex("products_tenant_sku_idx").on(t.tenantId, t.sku).where(sql`${t.sku} IS NOT NULL`),
     tenantBarcodeIdx: uniqueIndex("products_tenant_barcode_idx").on(t.tenantId, t.barcode).where(sql`${t.barcode} IS NOT NULL`),
+    tenantNormalizedNameIdx: uniqueIndex("products_tenant_normalized_name_idx").on(t.tenantId, t.normalizedName).where(sql`${t.normalizedName} IS NOT NULL`),
     tenantIdx: index("products_tenant_idx").on(t.tenantId),
+  })
+);
+
+/* ---------- MAGAZZINO: PRODUCT ALIASES ---------- */
+export const productAliases = pgTable(
+  "product_aliases",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tenantId: uuid("tenant_id")
+      .notNull()
+      .references(() => tenants.id, { onDelete: "cascade" }),
+    productId: uuid("product_id")
+      .notNull()
+      .references(() => products.id, { onDelete: "cascade" }),
+    aliasNormalized: text("alias_normalized").notNull(),
+    aliasRaw: text("alias_raw").notNull(),
+    createdAt: timestamp("created_at").defaultNow(),
+  },
+  (t) => ({
+    tenantAliasIdx: uniqueIndex("product_aliases_tenant_alias_idx").on(t.tenantId, t.aliasNormalized),
+    productIdx: index("product_aliases_product_idx").on(t.productId),
+  })
+);
+
+/* ---------- MAGAZZINO: SUPPLIERS ---------- */
+export const suppliers = pgTable(
+  "suppliers",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tenantId: uuid("tenant_id")
+      .notNull()
+      .references(() => tenants.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    vat: text("vat"),
+    email: text("email"),
+    phone: text("phone"),
+    isActive: boolean("is_active").notNull().default(true),
+    createdAt: timestamp("created_at").defaultNow(),
+  },
+  (t) => ({
+    tenantIdx: index("suppliers_tenant_idx").on(t.tenantId),
+  })
+);
+
+/* ---------- MAGAZZINO: PURCHASE DOCS ---------- */
+export const purchaseDocs = pgTable(
+  "purchase_docs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tenantId: uuid("tenant_id")
+      .notNull()
+      .references(() => tenants.id, { onDelete: "cascade" }),
+    supplierId: uuid("supplier_id")
+      .notNull()
+      .references(() => suppliers.id, { onDelete: "cascade" }),
+    docType: text("doc_type").notNull(), // 'BOLLA' | 'FATTURA'
+    docNumber: text("doc_number").notNull(),
+    docDate: timestamp("doc_date", { mode: "date" }).notNull(),
+    currency: text("currency").notNull().default("EUR"),
+    note: text("note"),
+    createdByUserId: uuid("created_by_user_id").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at").defaultNow(),
+  },
+  (t) => ({
+    tenantSupplierDocIdx: uniqueIndex("purchase_docs_tenant_supplier_doc_idx").on(t.tenantId, t.supplierId, t.docNumber),
+    supplierIdx: index("purchase_docs_supplier_idx").on(t.supplierId),
+  })
+);
+
+/* ---------- MAGAZZINO: PURCHASE LINES ---------- */
+export const purchaseLines = pgTable(
+  "purchase_lines",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tenantId: uuid("tenant_id")
+      .notNull()
+      .references(() => tenants.id, { onDelete: "cascade" }),
+    purchaseDocId: uuid("purchase_doc_id")
+      .notNull()
+      .references(() => purchaseDocs.id, { onDelete: "cascade" }),
+    productId: uuid("product_id")
+      .notNull()
+      .references(() => products.id, { onDelete: "cascade" }),
+    qty: integer("qty").notNull(),
+    unitCostCents: integer("unit_cost_cents").notNull().default(0),
+    refundPct: integer("refund_pct").notNull().default(0),
+    vatPct: integer("vat_pct"),
+    note: text("note"),
+    createdAt: timestamp("created_at").defaultNow(),
+  },
+  (t) => ({
+    docIdx: index("purchase_lines_doc_idx").on(t.purchaseDocId),
+  })
+);
+
+/* ---------- MAGAZZINO: SEASONS ---------- */
+export const seasons = pgTable(
+  "seasons",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tenantId: uuid("tenant_id")
+      .notNull()
+      .references(() => tenants.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    startDate: timestamp("start_date", { mode: "date" }).notNull(),
+    endDate: timestamp("end_date", { mode: "date" }).notNull(),
+    createdAt: timestamp("created_at").defaultNow(),
+  },
+  (t) => ({
+    tenantNameIdx: uniqueIndex("seasons_tenant_name_idx").on(t.tenantId, t.name),
   })
 );
 
@@ -283,10 +398,54 @@ export const stockLocations = pgTable(
       .references(() => tenants.id, { onDelete: "cascade" }),
     name: text("name").notNull(), // es: "Magazzino Centrale"
     type: text("type").notNull().default("warehouse"), // "warehouse" | "bar" | "other"
+    isDefault: boolean("is_default").notNull().default(false), // un solo warehouse default per tenant
+    active: boolean("active").notNull().default(true), // per bar: disattiva senza eliminare
     createdAt: timestamp("created_at").defaultNow(),
   },
   (t) => ({
     tenantIdx: index("stock_locations_tenant_idx").on(t.tenantId),
+  })
+);
+
+/* ---------- IDEMPOTENCY KEYS ---------- */
+export const idempotencyKeys = pgTable(
+  "idempotency_keys",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tenantId: uuid("tenant_id")
+      .notNull()
+      .references(() => tenants.id, { onDelete: "cascade" }),
+    route: text("route").notNull(),
+    key: text("key").notNull(),
+    requestHash: text("request_hash"),
+    responseStatus: integer("response_status").notNull(),
+    responseBody: jsonb("response_body").notNull(),
+    createdAt: timestamp("created_at").defaultNow(),
+  },
+  (t) => ({
+    tenantRouteKeyIdx: uniqueIndex("idempotency_keys_tenant_route_key_idx").on(t.tenantId, t.route, t.key),
+  })
+);
+
+/* ---------- BAR: ASSORTIMENTO PRODOTTI PER BAR ---------- */
+export const barProductAssortment = pgTable(
+  "bar_product_assortment",
+  {
+    tenantId: uuid("tenant_id")
+      .notNull()
+      .references(() => tenants.id, { onDelete: "cascade" }),
+    barLocationId: uuid("bar_location_id")
+      .notNull()
+      .references(() => stockLocations.id, { onDelete: "cascade" }),
+    productId: uuid("product_id")
+      .notNull()
+      .references(() => products.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at").defaultNow(),
+  },
+  (t) => ({
+    pk: primaryKey({ columns: [t.tenantId, t.barLocationId, t.productId] }),
+    barIdx: index("bar_product_assortment_bar_idx").on(t.barLocationId),
+    tenantIdx: index("bar_product_assortment_tenant_idx").on(t.tenantId),
   })
 );
 
@@ -326,17 +485,22 @@ export const stockMoves = pgTable(
     productId: uuid("product_id")
       .notNull()
       .references(() => products.id, { onDelete: "cascade" }),
-    fromLocationId: uuid("from_location_id").references(() => stockLocations.id, { onDelete: "set null" }), // nullable: null per carichi
-    toLocationId: uuid("to_location_id").references(() => stockLocations.id, { onDelete: "set null" }), // nullable: null per scarichi/rettifiche negative
-    qty: numeric("qty").notNull(), // quantità positiva (sempre)
-    reason: text("reason").notNull(), // "load" | "adjust" | "transfer"
-    note: text("note"), // nullable: nota opzionale
+    fromLocationId: uuid("from_location_id").references(() => stockLocations.id, { onDelete: "set null" }),
+    toLocationId: uuid("to_location_id").references(() => stockLocations.id, { onDelete: "set null" }),
+    qty: numeric("qty").notNull(),
+    reason: text("reason").notNull(),
+    note: text("note"),
+    purchaseDocId: uuid("purchase_doc_id").references(() => purchaseDocs.id, { onDelete: "set null" }),
+    purchaseLineId: uuid("purchase_line_id").references(() => purchaseLines.id, { onDelete: "set null" }),
+    idempotencyKey: text("idempotency_key"),
+    occurredAt: timestamp("occurred_at").defaultNow().notNull(),
     createdAt: timestamp("created_at").defaultNow(),
-    createdByUserId: uuid("created_by_user_id").references(() => users.id, { onDelete: "set null" }), // nullable: utente che ha creato il movimento
+    createdByUserId: uuid("created_by_user_id").references(() => users.id, { onDelete: "set null" }),
   },
   (t) => ({
     tenantIdx: index("stock_moves_tenant_idx").on(t.tenantId),
     productIdx: index("stock_moves_product_idx").on(t.productId),
     createdAtIdx: index("stock_moves_created_at_idx").on(t.createdAt),
+    purchaseDocIdx: index("stock_moves_purchase_doc_idx").on(t.purchaseDocId),
   })
 );

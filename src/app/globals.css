@@ -408,6 +408,11 @@ section[id]{ scroll-margin-top: 84px } /* offset sticky header */
 .btn-ocra-circle:hover { filter: brightness(1.05); box-shadow: 0 6px 24px rgba(242,193,78,.5); transform: translateY(-1px) }
 .btn-ocra-circle:active { transform: translateY(1px) scale(.98) }
 
+/* Piantina toolbar: single row on desktop, wrap to 2 rows below 1024px */
+@media (min-width: 1024px) {
+  .piantina-toolbar-left { flex: 0 1 auto !important; }
+}
+
 .nav-icon-btn{
   display:inline-flex; align-items:center; justify-content:center;
   width:40px; height:40px; border-radius:9999px; border:0;
@@ -561,4 +566,30 @@ section[id]{ scroll-margin-top: 84px } /* offset sticky header */
   opacity: 0.92;
   transform: translateY(-2px);
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+}
+
+/* Piantina tavoli: table item action buttons */
+.table-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+.table-action-btn:hover {
+  background: rgba(255, 255, 255, 0.18);
+  color: var(--accent);
+}
+.table-action-btn--danger:hover {
+  background: rgba(255, 107, 107, 0.35);
+  color: #ff6b6b;
 }

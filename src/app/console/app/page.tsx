@@ -150,7 +150,7 @@ export default async function ConsoleDashboardPage() {
             <Link href="/console/app/events?create=1" className="btn btn-primary">
               Nuova serata
             </Link>
-            <button className="btn pill">Apri piantina</button>
+            <Link href="/console/app/piantina" className="btn pill">Apri piantina</Link>
             <button className="btn pill">Controlla scorte</button>
           </div>
         </div>
@@ -178,7 +178,7 @@ export default async function ConsoleDashboardPage() {
             label="P"
             title="Piantina tavoli"
             description="Mappa interattiva, prenotazioni e stato dei tavoli in tempo reale."
-            disabled
+            href="/console/app/piantina"
           />
 
           <ModuleCard

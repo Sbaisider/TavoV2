@@ -9,14 +9,16 @@ type MailOpts = {
 };
 
 const DEV_LOG = (process.env.MAIL_DEV_LOG || "").toLowerCase() === "true";
+const MAIL_DISABLED = (process.env.MAIL_DISABLED || "").toLowerCase() === "true";
+const IS_PROD = process.env.NODE_ENV === "production";
 
 let _transporter: nodemailer.Transporter | null = null;
 
 function ensureTransporter() {
   if (_transporter) return _transporter;
 
-  if (DEV_LOG) {
-    // In dev usiamo un transport JSON finto (tanto non inviamo)
+  if (DEV_LOG || MAIL_DISABLED) {
+    // In dev (o quando disabilitato) usiamo un transport JSON finto (tanto non inviamo)
     _transporter = nodemailer.createTransport({ jsonTransport: true });
     return _transporter;
   }
@@ -28,9 +30,14 @@ function ensureTransporter() {
   const pass = process.env.MAIL_PASS;
 
   if (!host || !user || !pass) {
-    throw new Error(
-      "MAIL_* env mancanti: controlla MAIL_HOST, MAIL_USER, MAIL_PASS"
-    );
+    if (!IS_PROD) {
+      console.warn(
+        "[mail] MAIL_* env mancanti (MAIL_HOST/MAIL_USER/MAIL_PASS). In dev uso jsonTransport (nessun invio)."
+      );
+      _transporter = nodemailer.createTransport({ jsonTransport: true });
+      return _transporter;
+    }
+    throw new Error("MAIL_* env mancanti: controlla MAIL_HOST, MAIL_USER, MAIL_PASS");
   }
 
   _transporter = nodemailer.createTransport({

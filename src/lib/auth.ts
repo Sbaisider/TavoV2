@@ -1,11 +1,68 @@
 // src/lib/auth.ts
 import { jwtVerify, SignJWT } from "jose";
+import type { NextRequest } from "next/server";
 import { config } from "@/config";
 import { cookies } from "next/headers";
+import { HttpError } from "@/app/api/utils/errors";
 
 export const SESSION_COOKIE = "tavo_session";
 
 export const SECRET = new TextEncoder().encode(config.jwtSecret);
+
+export type AuthContext = {
+  userId: string;
+  tenantId: string;
+  role?: string;
+};
+
+/**
+ * Read and verify JWT from request (cookie preferred, else Authorization Bearer).
+ * Returns auth context; throws HttpError for consistent API error handling.
+ * NEVER use tenantId from body/query — only from token.
+ */
+export async function getAuthContext(req: NextRequest): Promise<AuthContext> {
+  const cookieToken = req.cookies.get(SESSION_COOKIE)?.value;
+  const authHeader = req.headers.get("authorization");
+  const bearerToken = authHeader?.startsWith("Bearer ")
+    ? authHeader.slice(7).trim()
+    : null;
+  const token = cookieToken ?? bearerToken ?? null;
+
+  if (!token) {
+    throw new HttpError(401, "UNAUTHORIZED", "Token mancante");
+  }
+
+  const issuer = process.env.JWT_ISSUER || undefined;
+  const audience = process.env.JWT_AUDIENCE || undefined;
+
+  try {
+    const { payload } = await jwtVerify(token, SECRET, {
+      clockTolerance: 10,
+      ...(issuer && { issuer }),
+      ...(audience && { audience }),
+    });
+
+    const userId = payload.sub;
+    const tid = (payload as Record<string, unknown>).tid;
+    const roles = (payload as Record<string, unknown>).roles as string[] | undefined;
+
+    if (!userId || typeof userId !== "string") {
+      throw new Error("Missing sub");
+    }
+    if (!tid || typeof tid !== "string") {
+      throw new HttpError(403, "NO_TENANT", "Nessun tenant nel token");
+    }
+
+    return {
+      userId,
+      tenantId: tid,
+      role: Array.isArray(roles) && roles.length > 0 ? roles[0] : undefined,
+    };
+  } catch (err) {
+    if (err instanceof HttpError) throw err;
+    throw new HttpError(401, "UNAUTHORIZED", "Token non valido o scaduto");
+  }
+}
 
 // Tipo unificato per la sessione - SOLO campi standard, niente alias
 export type Session = {

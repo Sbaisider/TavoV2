@@ -504,3 +504,71 @@ export const stockMoves = pgTable(
     purchaseDocIdx: index("stock_moves_purchase_doc_idx").on(t.purchaseDocId),
   })
 );
+
+/* ---------- TENANT FEATURES (feature flags per tenant) ---------- */
+export const tenantFeatures = pgTable(
+  "tenant_features",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tenantId: uuid("tenant_id")
+      .notNull()
+      .references(() => tenants.id, { onDelete: "cascade" }),
+    featureKey: text("feature_key").notNull(),
+    enabled: boolean("enabled").notNull().default(false),
+    createdAt: timestamp("created_at").defaultNow(),
+  },
+  (t) => ({
+    tenantFeatureIdx: uniqueIndex("tenant_features_tenant_key_idx").on(
+      t.tenantId,
+      t.featureKey
+    ),
+  })
+);
+
+/* ---------- FLOORPLANS (piantina tavoli per tenant) — SQLite-compatible: dataJson TEXT ---------- */
+export const floorplans = pgTable(
+  "floorplans",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tenantId: uuid("tenant_id")
+      .notNull()
+      .references(() => tenants.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    mapWidth: integer("map_width").notNull().default(850),
+    mapHeight: integer("map_height").notNull().default(700),
+    dataJson: text("data_json").notNull(),
+    version: integer("version").notNull().default(1),
+    isSaved: boolean("is_saved").notNull().default(false),
+    savedAt: timestamp("saved_at"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+    deletedAt: timestamp("deleted_at"),
+  },
+  (t) => ({
+    tenantIdx: index("floorplans_tenant_idx").on(t.tenantId),
+    deletedAtIdx: index("floorplans_deleted_at_idx").on(t.deletedAt),
+  })
+);
+
+/* ---------- AUDIT LOG (tenant-scoped, actor from auth) ---------- */
+export const auditLog = pgTable(
+  "audit_log",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tenantId: uuid("tenant_id")
+      .notNull()
+      .references(() => tenants.id, { onDelete: "cascade" }),
+    actorUserId: uuid("actor_user_id").references(() => users.id),
+    action: text("action").notNull(),
+    entityType: text("entity_type").notNull(),
+    entityId: text("entity_id").notNull(),
+    beforeJson: text("before_json"),
+    afterJson: text("after_json"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (t) => ({
+    tenantIdx: index("audit_log_tenant_idx").on(t.tenantId),
+    entityIdx: index("audit_log_entity_idx").on(t.entityType, t.entityId),
+    createdAtIdx: index("audit_log_created_at_idx").on(t.createdAt),
+  })
+);

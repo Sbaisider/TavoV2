@@ -15,7 +15,9 @@
     "bootstrap": "tsx scripts/bootstrap.ts",
     "admin:create": "tsx scripts/create-admin.ts",
     "admin:change-password": "tsx scripts/change-admin-password.ts",
-    "magazzino:smoke": "tsx scripts/magazzino-smoke-test.ts"
+    "magazzino:smoke": "tsx scripts/magazzino-smoke-test.ts",
+    "setup:local": "tsx scripts/setup-local.ts",
+    "smoke:auth": "tsx scripts/smoke-auth.ts"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",

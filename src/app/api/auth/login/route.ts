@@ -1,11 +1,21 @@
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 import { SignJWT } from "jose";
+import { z } from "zod";
 import bcrypt from "bcryptjs";
 import { db } from "@/lib/db";
 import { users } from "@/db/schema";
 import { or, sql } from "drizzle-orm";
 import { SESSION_COOKIE, SECRET } from "@/lib/auth";
+
+const loginBodySchema = z
+  .object({
+    usernameOrEmail: z.string().optional(),
+    username: z.string().optional(),
+    email: z.string().optional(),
+    password: z.string().min(1),
+  })
+  .strict();
 
 // helper per risposte di errore
 function fail(error: string, status = 400, extra?: Record<string, unknown>) {
@@ -44,20 +54,27 @@ function checkRateLimit(ip: string) {
 }
 
 export async function POST(req: NextRequest) {
-  let body: { username?: string; password?: string } = {};
-
+  let body: unknown;
   try {
     body = await req.json();
   } catch {
     return fail("INVALID_BODY", 400);
   }
 
-  const rawUser = (body.username || "").trim().toLowerCase();
-  const password = body.password || "";
+  const parsed = loginBodySchema.safeParse(body);
+  if (!parsed.success) {
+    return fail("INVALID_BODY", 400);
+  }
 
-  if (!rawUser || !password) {
+  const { usernameOrEmail, username, email, password } = parsed.data;
+  const identifier = [usernameOrEmail, username, email]
+    .find((s) => typeof s === "string" && s.trim() !== "")
+    ?.trim()
+    .toLowerCase() ?? "";
+  if (!identifier || !password) {
     return fail("MISSING_CREDENTIALS", 400);
   }
+  const rawUser = identifier;
 
   // rate limit molto basico per IP
   const forwardedFor = req.headers.get("x-forwarded-for");
@@ -67,7 +84,7 @@ export async function POST(req: NextRequest) {
     return fail("TOO_MANY_ATTEMPTS", 429, { retryAfter: rl.retryAfter });
   }
 
-  // ---------- QUERY UTENTE ----------
+  // ---------- QUERY UTENTE (identifier can be username or email) ----------
   const [u] = await db
     .select()
     .from(users)

@@ -1,18 +1,29 @@
 import type { Metadata } from "next";
-import "./globals.css";
 import { Inter, Space_Grotesk } from "next/font/google";
+import "./globals.css";
 
-const inter = Inter({ subsets: ["latin"], variable: "--font-sans", display: "swap" });
-const display = Space_Grotesk({ subsets: ["latin"], variable: "--font-display", display: "swap" });
+const inter = Inter({
+  variable: "--font-sans",
+  subsets: ["latin"],
+});
+
+const spaceGrotesk = Space_Grotesk({
+  variable: "--font-display",
+  subsets: ["latin"],
+});
 
 export const metadata: Metadata = {
-  title: "Tavò — gestionale per club",
-  description: "Gestionale multi-discoteca: tavoli, ordini, magazzino, incassi e ruoli.",
+  title: "Tavò — Sistema operativo per la nightlife",
+  description: "Tavò è il sistema operativo per locali e club: eventi, liste PR, accessi e prenotazioni in un’unica piattaforma.",
 };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default function RootLayout({
+  children,
+}: Readonly<{
+  children: React.ReactNode;
+}>) {
   return (
-    <html lang="it">
+    <html lang="it" className={`${inter.variable} ${spaceGrotesk.variable}`}>
       <body>{children}</body>
     </html>
   );

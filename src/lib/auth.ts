@@ -1,173 +1,130 @@
-// src/lib/auth.ts
-import { jwtVerify, SignJWT } from "jose";
-import type { NextRequest } from "next/server";
-import { config } from "@/config";
-import { cookies } from "next/headers";
-import { HttpError } from "@/app/api/utils/errors";
-
-export const SESSION_COOKIE = "tavo_session";
-
-export const SECRET = new TextEncoder().encode(config.jwtSecret);
-
-export type AuthContext = {
-  userId: string;
-  tenantId: string;
-  role?: string;
-};
-
 /**
- * Read and verify JWT from request (cookie preferred, else Authorization Bearer).
- * Returns auth context; throws HttpError for consistent API error handling.
- * NEVER use tenantId from body/query — only from token.
+ * Server-only auth: JWT session cookie (tavo_session).
+ * Uses AUTH_SECRET (min 32 chars). Cookie: httpOnly, sameSite lax, secure in prod, path /, maxAge 7d.
  */
-export async function getAuthContext(req: NextRequest): Promise<AuthContext> {
-  const cookieToken = req.cookies.get(SESSION_COOKIE)?.value;
-  const authHeader = req.headers.get("authorization");
-  const bearerToken = authHeader?.startsWith("Bearer ")
-    ? authHeader.slice(7).trim()
-    : null;
-  const token = cookieToken ?? bearerToken ?? null;
+import * as jose from "jose";
+import type { SessionPayload } from "./session";
 
-  if (!token) {
-    throw new HttpError(401, "UNAUTHORIZED", "Token mancante");
-  }
+const COOKIE_NAME = "tavo_session";
+const AUTH_SECRET_ENV = "AUTH_SECRET";
+const MAX_AGE_DAYS = 7;
 
-  const issuer = process.env.JWT_ISSUER || undefined;
-  const audience = process.env.JWT_AUDIENCE || undefined;
-
-  try {
-    const { payload } = await jwtVerify(token, SECRET, {
-      clockTolerance: 10,
-      ...(issuer && { issuer }),
-      ...(audience && { audience }),
-    });
-
-    const userId = payload.sub;
-    const tid = (payload as Record<string, unknown>).tid;
-    const roles = (payload as Record<string, unknown>).roles as string[] | undefined;
-
-    if (!userId || typeof userId !== "string") {
-      throw new Error("Missing sub");
+function getSecret(): Uint8Array {
+  const secret = process.env[AUTH_SECRET_ENV];
+  if (!secret || secret.length < 32) {
+    if (process.env.NODE_ENV === "production") {
+      throw new Error(`${AUTH_SECRET_ENV} must be set and at least 32 characters in production.`);
     }
-    if (!tid || typeof tid !== "string") {
-      throw new HttpError(403, "NO_TENANT", "Nessun tenant nel token");
-    }
-
-    return {
-      userId,
-      tenantId: tid,
-      role: Array.isArray(roles) && roles.length > 0 ? roles[0] : undefined,
-    };
-  } catch (err) {
-    if (err instanceof HttpError) throw err;
-    throw new HttpError(401, "UNAUTHORIZED", "Token non valido o scaduto");
+    console.warn(`[auth] ${AUTH_SECRET_ENV} must be set and at least 32 characters. Using fallback in dev only.`);
+    return new TextEncoder().encode(secret || "dev-secret-min-32-chars-required!!");
   }
+  return new TextEncoder().encode(secret);
 }
 
-// Tipo unificato per la sessione - SOLO campi standard, niente alias
-export type Session = {
-  id: string; // userId
-  username: string;
-  isPlatformAdmin: boolean;
-  tid?: string; // tenantId selezionato
-  roles?: string[]; // ruoli per il tenant selezionato
-};
+export function getCookieName(): string {
+  return COOKIE_NAME;
+}
 
-export type SessionUser = Session; // Mantenuto per retrocompatibilità
+export function getCookieOptions(): { httpOnly: boolean; sameSite: "lax"; secure: boolean; path: string; maxAge: number } {
+  return {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+    path: "/",
+    maxAge: MAX_AGE_DAYS * 24 * 60 * 60,
+  };
+}
 
-export async function decodeSessionToken(
-  token: string
-): Promise<Session | null> {
+export function getClearCookieOptions(): { httpOnly: boolean; sameSite: "lax"; secure: boolean; path: string; maxAge: number } {
+  return {
+    ...getCookieOptions(),
+    maxAge: 0,
+  };
+}
+
+/**
+ * Create a session token for the given payload. Route sets cookie with this value.
+ */
+export async function createSessionToken(payload: Omit<SessionPayload, "exp" | "iat">): Promise<string> {
+  const secret = getSecret();
+  return new jose.SignJWT({ ...payload })
+    .setProtectedHeader({ alg: "HS256" })
+    .setIssuedAt()
+    .setExpirationTime(`${MAX_AGE_DAYS}d`)
+    .sign(secret);
+}
+
+/**
+ * Verify token and return payload or null.
+ */
+export async function verifySessionToken(token: string): Promise<SessionPayload | null> {
   try {
-    const { payload } = await jwtVerify(token, SECRET);
-    const id = payload.sub;
-    const username = (payload as any).username;
-    const isPlatformAdmin = !!(payload as any).isPlatformAdmin;
-    const tid = (payload as any).tid;
-    const roles = (payload as any).roles;
-
-    if (!id || typeof id !== "string" || typeof username !== "string") {
-      return null;
-    }
-
-    // Restituisce tipo unificato - SOLO campi standard
-    return {
-      id,
-      username,
-      isPlatformAdmin,
-      tid: typeof tid === "string" ? tid : undefined,
-      roles: Array.isArray(roles) ? roles : undefined,
-    };
+    const secret = getSecret();
+    const { payload } = await jose.jwtVerify(token, secret);
+    const uid = payload.uid as string;
+    const email = payload.email as string;
+    const name = payload.name as string;
+    const tenantId = payload.tenantId as string;
+    const role = payload.role as string;
+  if (!uid || !email || !tenantId || !role) return null;
+  return { uid, userId: uid, email, name: name ?? email, tenantId, role, exp: payload.exp, iat: payload.iat };
   } catch {
     return null;
   }
 }
 
-export async function createSessionToken(input: {
-  id: string;
-  username: string;
-  isPlatformAdmin: boolean;
-}) {
-  return new SignJWT({
-    sub: input.id,
-    username: input.username,
-    isPlatformAdmin: input.isPlatformAdmin,
-  })
-    .setProtectedHeader({ alg: "HS256" })
-    .setIssuedAt()
-    .setExpirationTime("7d")
-    .sign(SECRET);
+/**
+ * Get session from request (cookie only). Returns null if missing/invalid.
+ */
+export async function getSessionFromRequest(request: Request): Promise<SessionPayload | null> {
+  const cookieHeader = request.headers.get("cookie");
+  if (!cookieHeader) return null;
+  const match = cookieHeader.match(new RegExp(`${COOKIE_NAME}=([^;]+)`));
+  if (!match?.[1]) return null;
+  return verifySessionToken(decodeURIComponent(match[1].trim()));
 }
 
-export async function readSession(): Promise<Session | null> {
-  const jar = await cookies();
-  const token = jar.get(SESSION_COOKIE)?.value;
-  
-  if (!token) return null;
-  
-  // Riutilizza decodeSessionToken per garantire coerenza
-  return await decodeSessionToken(token);
+/**
+ * Get session from Next.js cookie store (for server components/layouts).
+ */
+export async function getSessionFromCookies(
+  cookieStore: { get: (name: string) => { value: string } | undefined }
+): Promise<SessionPayload | null> {
+  const cookie = cookieStore.get(COOKIE_NAME);
+  if (!cookie?.value) return null;
+  return verifySessionToken(decodeURIComponent(cookie.value.trim()));
 }
 
-export async function createToken(payload: {
-  id: string;
-  username: string;
-  isPlatformAdmin: boolean;
-  tid?: string;
-  roles?: string[];
-}): Promise<string> {
-  if (!payload.id || !payload.username) {
-    throw new Error("Missing required fields for token creation: id and username");
-  }
-  
-  const jwtPayload: any = {
-    sub: payload.id,
-    username: payload.username,
-    isPlatformAdmin: payload.isPlatformAdmin,
-  };
-  
-  if (payload.tid) {
-    jwtPayload.tid = payload.tid;
-  }
-  if (payload.roles && payload.roles.length > 0) {
-    jwtPayload.roles = payload.roles;
-  }
-  
-  return new SignJWT(jwtPayload)
-    .setProtectedHeader({ alg: "HS256" })
-    .setIssuedAt()
-    .setExpirationTime("7d")
-    .sign(SECRET);
+/**
+ * Require auth: returns session or null (caller returns 401).
+ */
+export async function requireAuth(request: Request): Promise<{ session: SessionPayload } | { session: null; status: 401 }> {
+  const session = await getSessionFromRequest(request);
+  if (!session) return { session: null, status: 401 };
+  return { session };
 }
 
-export async function setSessionCookie(token: string): Promise<void> {
-  const jar = await cookies();
-  
-  jar.set(SESSION_COOKIE, token, {
-    httpOnly: true,
-    sameSite: "lax",
-    secure: config.isProd,
-    path: "/",
-    maxAge: 60 * 60 * 24 * 7, // 7 giorni
+/**
+ * Require platform admin. Use after requireAuth.
+ * Returns 403 if session.role !== "admin".
+ */
+export function requireAdmin(session: SessionPayload): { allowed: true } | { allowed: false; status: 403 } {
+  if (session.role === "admin") return { allowed: true };
+  return { allowed: false, status: 403 };
+}
+
+/** @deprecated Use createSessionToken + cookie set in route. */
+export async function signToken(payload: { userId: string; email: string }): Promise<string> {
+  return createSessionToken({
+    uid: payload.userId,
+    email: payload.email,
+    name: payload.email,
+    tenantId: "",
+    role: "",
   });
+}
+
+/** @deprecated Use verifySessionToken. */
+export async function verifyToken(token: string): Promise<SessionPayload | null> {
+  return verifySessionToken(token);
 }

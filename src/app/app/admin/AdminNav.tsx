@@ -1,0 +1,37 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import styles from "./admin.module.css";
+
+const navItems = [
+  { href: "/app/admin", label: "Dashboard" },
+  { href: "/app/admin/affiliations", label: "Richieste di affiliazione" },
+  { href: "/app/admin/layout-requests", label: "Richieste piantina" },
+  { href: "/app/admin/clubs", label: "Club" },
+  { href: "/app/admin/users", label: "Utenti" },
+] as const;
+
+export function AdminNav() {
+  const pathname = usePathname();
+
+  return (
+    <nav className={styles.sidebar} aria-label="Amministrazione piattaforma">
+      <ul className={styles.navList}>
+        {navItems.map(({ href, label }) => {
+          const isActive = href === "/app/admin" ? pathname === href : pathname.startsWith(href);
+          return (
+            <li key={href} className={styles.navItem}>
+              <Link
+                href={href}
+                className={`${styles.navLink} ${isActive ? styles.navLinkActive : ""}`}
+              >
+                {label}
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+    </nav>
+  );
+}

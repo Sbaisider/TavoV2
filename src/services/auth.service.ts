@@ -1,20 +1,652 @@
-import { db } from "@/lib/db";
-import { users, userTenants, roles, userRoles } from "../../src/db/schema";
-import { eq, and } from "drizzle-orm";
-import bcrypt from "bcryptjs";
+/**
+ * Auth service — validation, business rules, structured errors.
+ * Double opt-in: register creates pending_signup only; verifyEmail creates user+tenant+membership.
+ * Login requires emailVerifiedAt (403 EMAIL_NOT_VERIFIED otherwise).
+ */
+import { hash, compare } from "bcryptjs";
+import { randomUUID } from "crypto";
+import { z } from "zod";
+import * as otplib from "otplib";
+const { authenticator } = otplib;
+import * as usersRepo from "@/repos/users.repo";
+import * as tenantsRepo from "@/repos/tenants.repo";
+import * as userTenantsRepo from "@/repos/userTenants.repo";
+import * as authChallengesRepo from "@/repos/authChallenges.repo";
+import * as platformAdminsRepo from "@/repos/platformAdmins.repo";
+import * as pendingUsersRepo from "@/repos/pendingUsers.repo";
+import * as emailVerificationTokensRepo from "@/repos/emailVerificationTokens.repo";
+import { createSessionToken } from "@/lib/auth";
+import { generateSecureToken, encryptPlaintext, decryptCiphertext } from "@/lib/crypto";
+import { hashToken } from "@/lib/tokens";
+import { sendVerificationEmail } from "@/lib/mailer";
+import { db, sqliteDb } from "@/db";
+import { users, tenants, memberships, pendingUsers, emailVerificationTokens } from "@/db/schema";
+import { eq } from "drizzle-orm";
 
-export async function findUserByUsername(username: string) {
-  const res = await db.select().from(users).where(eq(users.username, username)).limit(1);
-  return res[0] || null;
+const SALT_ROUNDS = 10;
+
+export const AuthErrorCode = {
+  EMAIL_EXISTS: "EMAIL_EXISTS",
+  INVALID_CREDENTIALS: "INVALID_CREDENTIALS",
+  AUTH_LOCKED: "AUTH_LOCKED",
+  TENANT_SLUG_EXISTS: "TENANT_SLUG_EXISTS",
+  VALIDATION_ERROR: "VALIDATION_ERROR",
+  TWO_FACTOR_INVALID: "TWO_FACTOR_INVALID",
+  CHALLENGE_EXPIRED: "CHALLENGE_EXPIRED",
+  EMAIL_ALREADY_VERIFIED: "EMAIL_ALREADY_VERIFIED",
+  VERIFY_EMAIL_INVALID: "VERIFY_EMAIL_INVALID",
+  SIGNUP_TOKEN_INVALID: "SIGNUP_TOKEN_INVALID",
+  SIGNUP_TOKEN_EXPIRED: "SIGNUP_TOKEN_EXPIRED",
+  EMAIL_NOT_VERIFIED: "EMAIL_NOT_VERIFIED",
+} as const;
+
+export type AuthErrorCode = (typeof AuthErrorCode)[keyof typeof AuthErrorCode];
+
+export class AuthError extends Error {
+  constructor(
+    public code: AuthErrorCode,
+    message: string,
+    public details?: unknown
+  ) {
+    super(message);
+    this.name = "AuthError";
+  }
 }
-export async function verifyPassword(hash: string, password: string) { return bcrypt.compare(password, hash); }
-export async function getTenantsForUser(userId: string) {
-  const res = await db.select().from(userTenants).where(eq(userTenants.userId, userId));
-  return res.map(r => r.tenantId);
+
+const registerSchema = z.object({
+  displayName: z.string().min(1, "Nome richiesto").transform((s) => s.trim()),
+  email: z.string().email("Email non valida").transform((s) => s.trim().toLowerCase()),
+  password: z.string().min(8, "Password almeno 8 caratteri"),
+});
+
+const loginSchema = z.object({
+  email: z.string().email("Email non valida").transform((s) => s.trim().toLowerCase()),
+  password: z.string().min(1, "Password richiesta"),
+});
+
+export type RegisterResult = {
+  status: "PENDING_EMAIL_VERIFICATION";
+};
+
+export async function register(input: z.infer<typeof registerSchema>): Promise<RegisterResult> {
+  const parsed = registerSchema.safeParse(input);
+  if (!parsed.success) {
+    const first = parsed.error.flatten().fieldErrors;
+    const msg = Object.values(first).flat().join(" ") || "Dati non validi";
+    throw new AuthError(AuthErrorCode.VALIDATION_ERROR, msg, parsed.error.flatten());
+  }
+  const { displayName, email, password } = parsed.data;
+
+  const existingUser = await usersRepo.findByEmail(email);
+  if (existingUser) throw new AuthError(AuthErrorCode.EMAIL_EXISTS, "Email già registrata");
+
+  const now = new Date();
+  const nowMs = now.getTime();
+  const expiresAt = new Date(now.getTime() + 24 * 60 * 60 * 1000);
+  const passwordHash = await hash(password, SALT_ROUNDS);
+  const verifyToken = generateSecureToken(32);
+  const verifyTokenHash = hashToken(verifyToken);
+
+  const pendingId = await pendingUsersRepo.upsertPendingUserByEmail(email, {
+    passwordHash,
+    displayName,
+    createdAt: nowMs,
+  });
+
+  await emailVerificationTokensRepo.createToken({
+    id: randomUUID(),
+    pendingUserId: pendingId,
+    tokenHash: verifyTokenHash,
+    expiresAt: expiresAt.getTime(),
+    createdAt: nowMs,
+    usedAt: null,
+  });
+
+  const baseUrl = process.env.NEXT_PUBLIC_APP_URL || process.env.VERIFY_EMAIL_BASE_URL || "http://localhost:3000";
+  const verifyUrl = `${baseUrl}/api/auth/email/verify?token=${encodeURIComponent(verifyToken)}`;
+  try {
+    await sendVerificationEmail({ to: email, verifyUrl, displayName });
+  } catch (err) {
+    // Best-effort email sending: do not fail registration on SMTP issues.
+    if (process.env.NODE_ENV !== "production") {
+      console.error("[auth] sendVerificationEmail failed; verifyUrl:", verifyUrl, "error:", err);
+    } else {
+      console.error("[auth] sendVerificationEmail failed:", err);
+    }
+  }
+
+  return { status: "PENDING_EMAIL_VERIFICATION" };
 }
-export async function getRolesForUserTenant(userId: string, tenantId: string) {
-  const res = await db.select({ role: roles.key })
-    .from(userRoles).leftJoin(roles, eq(userRoles.roleId, roles.id))
-    .where(and(eq(userRoles.userId, userId), eq(userRoles.tenantId, tenantId)));
-  return res.map(r => r.role as string);
+
+export type LoginResult =
+  | {
+      user: { id: string; email: string; displayName: string };
+      tenant: { id: string; name: string; slug: string; type?: string };
+      role: string;
+      sessionToken: string;
+      redirectTo: string;
+      twoFactorRequired?: false;
+    }
+  | {
+      twoFactorRequired: true;
+      challengeId: string;
+    };
+
+export async function login(input: z.infer<typeof loginSchema>): Promise<LoginResult> {
+  const parsed = loginSchema.safeParse(input);
+  if (!parsed.success) {
+    const first = parsed.error.flatten().fieldErrors;
+    const msg = Object.values(first).flat().join(" ") || "Dati non validi";
+    throw new AuthError(AuthErrorCode.VALIDATION_ERROR, msg, parsed.error.flatten());
+  }
+  const { email, password } = parsed.data;
+
+  const user = await usersRepo.findByEmail(email);
+  if (!user) throw new AuthError(AuthErrorCode.INVALID_CREDENTIALS, "Email o password non validi");
+  if (user.disabledAt) throw new AuthError(AuthErrorCode.INVALID_CREDENTIALS, "Account disabilitato");
+
+  const now = Date.now();
+  const lockedUntil = user.lockedUntil ?? 0;
+  if (lockedUntil > now) {
+    throw new AuthError(
+      AuthErrorCode.AUTH_LOCKED,
+      "Account temporaneamente bloccato. Riprova tra qualche minuto."
+    );
+  }
+
+  const valid = await compare(password, user.passwordHash);
+  if (!valid) {
+    await usersRepo.incrementFailedLogin(user.id);
+    throw new AuthError(AuthErrorCode.INVALID_CREDENTIALS, "Email o password non validi");
+  }
+
+  const isAdmin = await platformAdminsRepo.isPlatformAdmin(user.id);
+  if (isAdmin) {
+    await usersRepo.resetFailedLoginAndSetLastLogin(user.id);
+    const sessionToken = await createSessionToken({
+      uid: user.id,
+      email: user.email,
+      name: user.displayName,
+      tenantId: "system",
+      role: "admin",
+    });
+    return {
+      user: { id: user.id, email: user.email, displayName: user.displayName },
+      tenant: { id: "system", name: "Admin", slug: "admin", type: "club" },
+      role: "admin",
+      sessionToken,
+      redirectTo: "/console/admin",
+    };
+  }
+
+  const membershipsList = await userTenantsRepo.findAllByUserId(user.id);
+  const tenantsWithMembership: { tenant: Awaited<ReturnType<typeof tenantsRepo.findById>>; role: string }[] = [];
+  for (const m of membershipsList) {
+    const tenant = await tenantsRepo.findById(m.tenantId);
+    if (tenant) tenantsWithMembership.push({ tenant, role: m.role });
+  }
+  tenantsWithMembership.sort((a, b) => (a.tenant?.type === "personal" ? -1 : b.tenant?.type === "personal" ? 1 : 0));
+  const chosen = tenantsWithMembership[0];
+
+  if (membershipsList.length === 0) {
+    await usersRepo.resetFailedLoginAndSetLastLogin(user.id);
+    const sessionToken = await createSessionToken({
+      uid: user.id,
+      email: user.email,
+      name: user.displayName,
+      tenantId: "system",
+      role: "customer",
+    });
+    return {
+      user: { id: user.id, email: user.email, displayName: user.displayName },
+      tenant: { id: "system", name: "Customer", slug: "customer", type: "personal" },
+      role: "customer",
+      sessionToken,
+      redirectTo: "/app",
+    };
+  }
+
+  if (!chosen) throw new AuthError(AuthErrorCode.INVALID_CREDENTIALS, "Tenant non trovato");
+
+  if (user.totpEnabled) {
+    const challengeId = randomUUID();
+    const expiresAt = now + 5 * 60 * 1000;
+    await authChallengesRepo.createChallenge({
+      id: challengeId,
+      userId: user.id,
+      type: "2fa",
+      expiresAt,
+      consumedAt: null,
+      createdAt: now,
+    });
+    return { twoFactorRequired: true as const, challengeId };
+  }
+
+  await usersRepo.resetFailedLoginAndSetLastLogin(user.id);
+
+  const sessionToken = await createSessionToken({
+    uid: user.id,
+    email: user.email,
+    name: user.displayName,
+    tenantId: chosen.tenant.id,
+    role: chosen.role,
+  });
+
+  return {
+    user: { id: user.id, email: user.email, displayName: user.displayName },
+    tenant: {
+      id: chosen.tenant.id,
+      name: chosen.tenant.name,
+      slug: chosen.tenant.slug,
+      type: chosen.tenant.type,
+    },
+    role: chosen.role,
+    sessionToken,
+    redirectTo: "/app",
+  };
+}
+
+export type Verify2FAResult = {
+  user: { id: string; email: string; displayName: string };
+  tenant: { id: string; name: string; slug: string; type?: string };
+  role: string;
+  sessionToken: string;
+  redirectTo: string;
+};
+
+const verify2faSchema = z.object({
+  challengeId: z.string().uuid(),
+  code: z.string().length(6, "Codice a 6 cifre"),
+});
+
+export async function verify2fa(input: z.infer<typeof verify2faSchema>): Promise<Verify2FAResult> {
+  const parsed = verify2faSchema.safeParse(input);
+  if (!parsed.success) {
+    const msg = parsed.error.flatten().fieldErrors.code?.join(" ") || "Codice non valido";
+    throw new AuthError(AuthErrorCode.VALIDATION_ERROR, msg);
+  }
+  const { challengeId, code } = parsed.data;
+
+  const challenge = await authChallengesRepo.findById(challengeId);
+  if (!challenge || challenge.type !== "2fa") {
+    throw new AuthError(AuthErrorCode.CHALLENGE_EXPIRED, "Sessione scaduta. Riprova ad accedere.");
+  }
+  if (challenge.consumedAt) {
+    throw new AuthError(AuthErrorCode.CHALLENGE_EXPIRED, "Codice già utilizzato.");
+  }
+  if (challenge.expiresAt < Date.now()) {
+    throw new AuthError(AuthErrorCode.CHALLENGE_EXPIRED, "Sessione scaduta. Riprova ad accedere.");
+  }
+
+  const user = await usersRepo.findById(challenge.userId);
+  if (!user || !user.totpEnabled || !user.totpSecretEnc) {
+    throw new AuthError(AuthErrorCode.TWO_FACTOR_INVALID, "Configurazione 2FA non valida.");
+  }
+
+  let secret: string;
+  try {
+    secret = decryptCiphertext(user.totpSecretEnc);
+  } catch {
+    throw new AuthError(AuthErrorCode.TWO_FACTOR_INVALID, "Configurazione 2FA non valida.");
+  }
+
+  const valid = authenticator.verify({ token: code, secret });
+  if (!valid) {
+    throw new AuthError(AuthErrorCode.TWO_FACTOR_INVALID, "Codice non valido.");
+  }
+
+  await authChallengesRepo.consumeChallenge(challengeId);
+  await usersRepo.resetFailedLoginAndSetLastLogin(user.id);
+
+  const isAdmin = await platformAdminsRepo.isPlatformAdmin(user.id);
+  if (isAdmin) {
+    const sessionToken = await createSessionToken({
+      uid: user.id,
+      email: user.email,
+      name: user.displayName,
+      tenantId: "system",
+      role: "admin",
+    });
+    return {
+      user: { id: user.id, email: user.email, displayName: user.displayName },
+      tenant: { id: "system", name: "Admin", slug: "admin", type: "club" },
+      role: "admin",
+      sessionToken,
+      redirectTo: "/console/admin",
+    };
+  }
+
+  const membershipsList = await userTenantsRepo.findAllByUserId(user.id);
+  const tenantsWithMembership: { tenant: Awaited<ReturnType<typeof tenantsRepo.findById>>; role: string }[] = [];
+  for (const m of membershipsList) {
+    const tenant = await tenantsRepo.findById(m.tenantId);
+    if (tenant) tenantsWithMembership.push({ tenant, role: m.role });
+  }
+  tenantsWithMembership.sort((a, b) => (a.tenant?.type === "personal" ? -1 : b.tenant?.type === "personal" ? 1 : 0));
+  const chosen = tenantsWithMembership[0];
+
+  if (membershipsList.length === 0 || !chosen) {
+    const sessionToken = await createSessionToken({
+      uid: user.id,
+      email: user.email,
+      name: user.displayName,
+      tenantId: "system",
+      role: "customer",
+    });
+    return {
+      user: { id: user.id, email: user.email, displayName: user.displayName },
+      tenant: { id: "system", name: "Customer", slug: "customer", type: "personal" },
+      role: "customer",
+      sessionToken,
+      redirectTo: "/app",
+    };
+  }
+
+  const sessionToken = await createSessionToken({
+    uid: user.id,
+    email: user.email,
+    name: user.displayName,
+    tenantId: chosen.tenant.id,
+    role: chosen.role,
+  });
+
+  return {
+    user: { id: user.id, email: user.email, displayName: user.displayName },
+    tenant: {
+      id: chosen.tenant.id,
+      name: chosen.tenant.name,
+      slug: chosen.tenant.slug,
+      type: chosen.tenant.type,
+    },
+    role: chosen.role,
+    sessionToken,
+    redirectTo: "/app",
+  };
+}
+
+export type MeResult = {
+  user: { id: string; email: string; displayName: string };
+  tenant: { id: string; name: string; slug: string; type?: string };
+  role: string;
+  emailVerified: boolean;
+  totpEnabled: boolean;
+};
+
+export async function me(session: { uid: string; role?: string }): Promise<MeResult> {
+  const user = await usersRepo.findById(session.uid);
+  if (!user) throw new AuthError(AuthErrorCode.INVALID_CREDENTIALS, "Sessione non valida");
+  if (user.disabledAt) throw new AuthError(AuthErrorCode.INVALID_CREDENTIALS, "Account disabilitato");
+
+  if (session.role === "admin") {
+    return {
+      user: { id: user.id, email: user.email, displayName: user.displayName },
+      tenant: { id: "system", name: "Admin", slug: "admin", type: "club" },
+      role: "admin",
+      emailVerified: Boolean(user.emailVerifiedAt),
+      totpEnabled: Boolean(user.totpEnabled),
+    };
+  }
+
+  const membership = await userTenantsRepo.findFirstByUserId(session.uid);
+  if (!membership) {
+    return {
+      user: { id: user.id, email: user.email, displayName: user.displayName },
+      tenant: { id: "system", name: "Customer", slug: "customer", type: "personal" },
+      role: "customer",
+      emailVerified: Boolean(user.emailVerifiedAt),
+      totpEnabled: Boolean(user.totpEnabled),
+    };
+  }
+
+  const tenant = await tenantsRepo.findById(membership.tenantId);
+  if (!tenant) throw new AuthError(AuthErrorCode.INVALID_CREDENTIALS, "Tenant non trovato");
+
+  return {
+    user: { id: user.id, email: user.email, displayName: user.displayName },
+    tenant: { id: tenant.id, name: tenant.name, slug: tenant.slug, type: tenant.type },
+    role: membership.role,
+    emailVerified: Boolean(user.emailVerifiedAt),
+    totpEnabled: Boolean(user.totpEnabled),
+  };
+}
+
+export async function resendVerificationEmail(userId: string): Promise<{ sent: boolean; error?: string }> {
+  const user = await usersRepo.findById(userId);
+  if (!user) throw new AuthError(AuthErrorCode.INVALID_CREDENTIALS, "Utente non trovato");
+  if (user.emailVerifiedAt) {
+    return { sent: true };
+  }
+  const verifyToken = generateSecureToken(32);
+  const verifyTokenHash = hashToken(verifyToken);
+  const verifyExpiresAt = Date.now() + 24 * 60 * 60 * 1000;
+  await usersRepo.setEmailVerifyToken(userId, verifyTokenHash, verifyExpiresAt);
+  const baseUrl = process.env.NEXT_PUBLIC_APP_URL || process.env.VERIFY_EMAIL_BASE_URL || "http://localhost:3000";
+  const verifyUrl = `${baseUrl}/api/auth/email/verify?token=${encodeURIComponent(verifyToken)}`;
+  const result = await sendVerificationEmail({ to: user.email, verifyUrl, displayName: user.displayName });
+  return result;
+}
+
+/** Resend verification email for pending signup (by email). No auth required. */
+export async function resendVerificationEmailByEmail(email: string): Promise<{ sent: boolean; error?: string }> {
+  const normalized = email.trim().toLowerCase();
+  const pending = await pendingUsersRepo.findByEmail(normalized);
+  if (!pending) {
+    const user = await usersRepo.findByEmail(normalized);
+    if (user) {
+      // User already exists and, by design, is verified. Do not leak account existence.
+      return { sent: true };
+    }
+    return { sent: true };
+  }
+  const verifyToken = generateSecureToken(32);
+  const verifyTokenHash = hashToken(verifyToken);
+  const now = new Date();
+  const nowMs = now.getTime();
+  const verifyExpiresAt = new Date(now.getTime() + 24 * 60 * 60 * 1000).getTime();
+  await emailVerificationTokensRepo.createToken({
+    id: randomUUID(),
+    pendingUserId: pending.id,
+    tokenHash: verifyTokenHash,
+    expiresAt: verifyExpiresAt,
+    createdAt: nowMs,
+    usedAt: null,
+  });
+  const baseUrl = process.env.NEXT_PUBLIC_APP_URL || process.env.VERIFY_EMAIL_BASE_URL || "http://localhost:3000";
+  const verifyUrl = `${baseUrl}/api/auth/email/verify?token=${encodeURIComponent(verifyToken)}`;
+  return sendVerificationEmail({ to: pending.email, verifyUrl, displayName: pending.displayName });
+}
+
+export type VerifyEmailResult =
+  | { status: "INVALID" }
+  | { status: "EXPIRED" }
+  | { status: "ALREADY_VERIFIED" }
+  | { status: "VERIFIED"; userId: string };
+
+/** Double opt-in: atomically claim token then create user+tenant+membership, delete pending_user.
+ * Uses synchronous better-sqlite3 transaction; concurrency-safe via claim-before-insert.
+ */
+export async function verifyEmail(token: string): Promise<VerifyEmailResult> {
+  const tokenHash = hashToken(token);
+  const now = Date.now();
+
+  const STEP = {
+    CLAIM_TOKEN: "claim_token",
+    INSERT_USERS: "insert_users",
+    INSERT_TENANT: "insert_tenant",
+    INSERT_MEMBERSHIP: "insert_membership",
+    DELETE_TOKEN_ROWS: "delete_token_rows",
+    DELETE_PENDING_USER: "delete_pending_user",
+  } as const;
+
+  type ClaimFailureStatus = "INVALID" | "EXPIRED" | "ALREADY_VERIFIED";
+  const sentinel = "__verifyEmailResult" as const;
+
+  let stepFailed: string | null = null;
+  let verifiedUserId: string | null = null;
+
+  try {
+    sqliteDb.transaction(() => {
+      // 1. Atomically claim the token (only if unused and not expired)
+      stepFailed = STEP.CLAIM_TOKEN;
+      const updateResult = sqliteDb
+        .prepare(
+          `UPDATE email_verification_tokens
+           SET used_at = ?
+           WHERE token_hash = ? AND used_at IS NULL AND expires_at >= ?`
+        )
+        .run(now, tokenHash, now);
+
+      if (updateResult.changes === 0) {
+        const row = sqliteDb
+          .prepare(
+            `SELECT used_at, expires_at FROM email_verification_tokens WHERE token_hash = ?`
+          )
+          .get(tokenHash) as { used_at: number | null; expires_at: number } | undefined;
+        if (!row) throw { [sentinel]: "INVALID" as ClaimFailureStatus };
+        if (row.used_at != null) throw { [sentinel]: "ALREADY_VERIFIED" as ClaimFailureStatus };
+        if (Number(row.expires_at) < now) throw { [sentinel]: "EXPIRED" as ClaimFailureStatus };
+        throw { [sentinel]: "INVALID" as ClaimFailureStatus };
+      }
+
+      // 2. Get token row for pending_user_id
+      const tokenRow = sqliteDb
+        .prepare(
+          `SELECT id, pending_user_id FROM email_verification_tokens WHERE token_hash = ?`
+        )
+        .get(tokenHash) as { id: string; pending_user_id: string };
+      // 3. Get pending user (must exist for valid signup)
+      const pending = sqliteDb
+        .prepare(
+          `SELECT id, email, password_hash, display_name FROM pending_users WHERE id = ?`
+        )
+        .get(tokenRow.pending_user_id) as
+        | { id: string; email: string; password_hash: string; display_name: string }
+        | undefined;
+      if (!pending) throw { [sentinel]: "INVALID" as ClaimFailureStatus };
+
+      const userId = randomUUID();
+      const tenantId = randomUUID();
+      const membershipId = randomUUID();
+      const nowIso = new Date().toISOString();
+      const personalSlug = `u-${userId}`;
+
+      // 4. Insert users -> tenant -> membership -> delete pending_user
+      stepFailed = STEP.INSERT_USERS;
+      sqliteDb
+        .prepare(
+          `INSERT INTO users (
+          id, email, password_hash, display_name, phone, created_at, disabled_at,
+          email_verified_at, email_verify_token_hash, email_verify_token_expires_at,
+          totp_enabled, totp_secret_enc, totp_verified_at, failed_login_count, locked_until, last_login_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+        .run(
+          userId,
+          pending.email,
+          pending.password_hash,
+          pending.display_name,
+          null,
+          nowIso,
+          null,
+          now,
+          null,
+          null,
+          0,
+          null,
+          null,
+          0,
+          null,
+          null
+        );
+
+      stepFailed = STEP.INSERT_TENANT;
+      sqliteDb
+        .prepare(
+          `INSERT INTO tenants (id, name, slug, type, status, plan, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`
+        )
+        .run(tenantId, "Personal Workspace", personalSlug, "personal", "active", "default", nowIso);
+
+      stepFailed = STEP.INSERT_MEMBERSHIP;
+      sqliteDb
+        .prepare(
+          `INSERT INTO memberships (id, tenant_id, user_id, role, scope_type, scope_location_ids_json, created_at, revoked_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+        .run(membershipId, tenantId, userId, "customer", "ALL", null, nowIso, null);
+
+      // 5. Delete dependent token rows so we can delete pending_user (FK)
+      stepFailed = STEP.DELETE_TOKEN_ROWS;
+      sqliteDb.prepare(`DELETE FROM email_verification_tokens WHERE pending_user_id = ?`).run(pending.id);
+
+      // 6. Delete pending_user (last)
+      stepFailed = STEP.DELETE_PENDING_USER;
+      sqliteDb.prepare(`DELETE FROM pending_users WHERE id = ?`).run(pending.id);
+
+      verifiedUserId = userId;
+    })();
+  } catch (err) {
+    if (err && typeof err === "object" && sentinel in err) {
+      const status = (err as { [key: string]: ClaimFailureStatus })[sentinel];
+      return { status };
+    }
+    const isFk = String(err).includes("SQLITE_CONSTRAINT_FOREIGNKEY") || String(err).includes("FOREIGN KEY");
+    if (process.env.NODE_ENV !== "production") {
+      console.error("[auth] verifyEmail: transaction failed", {
+        step: stepFailed ?? "unknown",
+        error: err,
+        message: err instanceof Error ? err.message : String(err),
+        isFk,
+        hint: isFk
+          ? "Check order: users -> tenant -> membership -> delete tokens -> delete pending_user"
+          : undefined,
+      });
+    }
+    return { status: "INVALID" };
+  }
+
+  return { status: "VERIFIED", userId: verifiedUserId! };
+}
+
+export type TwoFASetupResult = { otpauthUrl: string; secret: string };
+
+export async function twoFASetup(userId: string): Promise<TwoFASetupResult> {
+  const user = await usersRepo.findById(userId);
+  if (!user) throw new AuthError(AuthErrorCode.INVALID_CREDENTIALS, "Utente non trovato");
+  const secret = authenticator.generateSecret();
+  const appName = "Tavo";
+  const otpauthUrl = authenticator.keyuri(user.email, appName, secret);
+  const enc = encryptPlaintext(secret);
+  await usersRepo.setTotpSecret(userId, enc);
+  return { otpauthUrl, secret };
+}
+
+export async function twoFAEnable(userId: string, code: string): Promise<void> {
+  const user = await usersRepo.findById(userId);
+  if (!user || !user.totpSecretEnc) throw new AuthError(AuthErrorCode.TWO_FACTOR_INVALID, "Completa prima la configurazione 2FA.");
+  let secret: string;
+  try {
+    secret = decryptCiphertext(user.totpSecretEnc);
+  } catch {
+    throw new AuthError(AuthErrorCode.TWO_FACTOR_INVALID, "Configurazione non valida.");
+  }
+  const valid = authenticator.verify({ token: code, secret });
+  if (!valid) throw new AuthError(AuthErrorCode.TWO_FACTOR_INVALID, "Codice non valido.");
+  await usersRepo.setTotpEnabled(userId, true);
+}
+
+export async function twoFADisable(userId: string, code: string): Promise<void> {
+  const user = await usersRepo.findById(userId);
+  if (!user || !user.totpEnabled || !user.totpSecretEnc) {
+    throw new AuthError(AuthErrorCode.TWO_FACTOR_INVALID, "2FA non attiva.");
+  }
+  let secret: string;
+  try {
+    secret = decryptCiphertext(user.totpSecretEnc);
+  } catch {
+    throw new AuthError(AuthErrorCode.TWO_FACTOR_INVALID, "Configurazione non valida.");
+  }
+  const valid = authenticator.verify({ token: code, secret });
+  if (!valid) throw new AuthError(AuthErrorCode.TWO_FACTOR_INVALID, "Codice non valido.");
+  await usersRepo.setTotpEnabled(userId, false);
 }

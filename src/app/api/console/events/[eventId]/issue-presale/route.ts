@@ -1,9 +1,0 @@
-// src/app/api/console/events/[eventId]/issue-presale/route.ts
-/*
-POST /api/console/events/[eventId]/issue-presale - Temporaneamente disabilitato
-*/
-import { fail } from "@/app/api/utils/errors";
-
-export async function POST() {
-  return fail("DISABLED", "Modulo Cassa & Ingressi temporaneamente disabilitato", 503);
-}

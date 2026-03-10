@@ -1,105 +1,44 @@
 import { NextRequest, NextResponse } from "next/server";
-import { db } from "@/lib/db";
-import { users } from "@/db/schema";
-import { eq } from "drizzle-orm";
-import { SESSION_COOKIE, createSessionToken, SECRET } from "@/lib/auth";
-import { verifyTOTPCode } from "@/lib/twofa";
-import { jwtVerify } from "jose";
+import { jsonSuccess, jsonErrorStructured, jsonError } from "@/lib/api-response";
+import { getOrCreateRequestId } from "@/lib/request-id";
+import { getCookieName, getCookieOptions } from "@/lib/auth";
+import { verify2fa as verify2faService, AuthError, AuthErrorCode } from "@/services/auth.service";
 
-export async function POST(req: NextRequest) {
-  let body: any;
+export async function POST(request: NextRequest) {
+  const requestId = getOrCreateRequestId(request.headers);
+  let body: unknown;
   try {
-    body = await req.json();
+    body = await request.json();
   } catch {
     return NextResponse.json(
-      { ok: false, error: "INVALID_JSON" },
+      jsonErrorStructured("VALIDATION_ERROR", "Corpo JSON non valido", requestId),
       { status: 400 }
     );
   }
-
-  const code = String(body?.code || "").trim();
-  const twofaToken = String(body?.twofaToken || "");
-
-  if (!code || !twofaToken) {
-    return NextResponse.json(
-      { ok: false, error: "MISSING_FIELDS" },
-      { status: 400 }
-    );
-  }
-
-  // decodifica token temporaneo
-  let userId: string | null = null;
   try {
-    const { payload } = await jwtVerify(twofaToken, SECRET);
-    if (payload.stage !== "2fa") {
-      return NextResponse.json(
-        { ok: false, error: "INVALID_TOKEN" },
-        { status: 400 }
-      );
+    const result = await verify2faService(body as Record<string, unknown>);
+    const response = NextResponse.json(
+      jsonSuccess(
+        { user: result.user, tenant: result.tenant, role: result.role, redirectTo: result.redirectTo },
+        requestId
+      ),
+      { status: 200 }
+    );
+    response.cookies.set(getCookieName(), result.sessionToken, getCookieOptions());
+    return response;
+  } catch (e) {
+    if (e instanceof AuthError) {
+      if (
+        e.code === AuthErrorCode.TWO_FACTOR_INVALID ||
+        e.code === AuthErrorCode.CHALLENGE_EXPIRED ||
+        e.code === AuthErrorCode.VALIDATION_ERROR
+      ) {
+        return NextResponse.json(
+          jsonErrorStructured(e.code, e.message, requestId, e.details),
+          { status: 400 }
+        );
+      }
     }
-    userId = String(payload.sub || "");
-  } catch {
-    return NextResponse.json(
-      { ok: false, error: "INVALID_TOKEN" },
-      { status: 400 }
-    );
+    return NextResponse.json(jsonError("Errore interno", requestId), { status: 500 });
   }
-
-  if (!userId) {
-    return NextResponse.json(
-      { ok: false, error: "INVALID_TOKEN" },
-      { status: 400 }
-    );
-  }
-
-  const [u] = await db
-    .select()
-    .from(users)
-    .where(eq(users.id, userId))
-    .limit(1);
-
-  if (!u || !u.twoFactorEnabled || !u.twoFactorSecret) {
-    return NextResponse.json(
-      { ok: false, error: "NO_2FA_ENABLED" },
-      { status: 400 }
-    );
-  }
-
-  const valid = verifyTOTPCode({
-    secret: u.twoFactorSecret,
-    token: code,
-  });
-
-  if (!valid) {
-    return NextResponse.json(
-      { ok: false, error: "INVALID_CODE" },
-      { status: 400 }
-    );
-  }
-
-  // 2FA OK → creiamo la vera sessione
-  const token = await createSessionToken({
-    id: u.id,
-    username: u.username,
-    isPlatformAdmin: u.isPlatformAdmin === true,
-  });
-
-  const res = NextResponse.json({
-    ok: true,
-    user: {
-      id: u.id,
-      username: u.username,
-      isPlatformAdmin: u.isPlatformAdmin === true,
-    },
-  });
-
-  res.cookies.set(SESSION_COOKIE, token, {
-    httpOnly: true,
-    sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
-    path: "/",
-    maxAge: 60 * 60 * 24 * 7,
-  });
-
-  return res;
 }

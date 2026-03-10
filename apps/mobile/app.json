@@ -1,0 +1,15 @@
+{
+  "expo": {
+    "name": "Tavò",
+    "slug": "tavo-mobile",
+    "version": "1.0.0",
+    "scheme": "tavo",
+    "orientation": "portrait",
+    "userInterfaceStyle": "dark",
+    "newArchEnabled": true,
+    "plugins": ["expo-router"],
+    "experiments": {
+      "typedRoutes": true
+    }
+  }
+}

@@ -1,58 +1,71 @@
-# Tavò - Gestionale per Club
+# Tavò MVP Backend
 
-Sistema di gestione completo per discoteche e locali notturni.
+Backend-only MVP: DB (SQLite + Drizzle), services, and API routes. No new UI; respects existing style/floorplan seeds (plain CSS, no Tailwind/shadcn; floorplan files unchanged).
 
-## 📦 Package Manager
+## Setup
 
-**⚠️ IMPORTANTE: Usa SOLO `pnpm`, mai `npm install` o `yarn`.**
+1. Copy `.env.example` to `.env` and set:
+   - `DATABASE_URL` — e.g. `file:./data/sqlite.db`
+   - `JWT_SECRET` — long random string (min 16 chars)
 
-Questo progetto usa `pnpm` come package manager. Usare `npm` o `yarn` può creare conflitti con i lock file e causare problemi con Next.js 15 che potrebbe inferire la workspace root sbagliata.
+2. Install and build native deps (required for SQLite):
+   ```bash
+   pnpm install
+   pnpm approve-builds better-sqlite3   # if prompted
+   pnpm rebuild better-sqlite3          # if bindings were skipped
+   ```
 
-### Installazione dipendenze
+3. Run migrations:
+   ```bash
+   mkdir -p data
+   pnpm db:migrate
+   ```
 
-```bash
-pnpm install
-```
+4. Start dev server:
+   ```bash
+   pnpm dev
+   ```
 
-### Script disponibili
+## API response shape
 
-```bash
-pnpm dev          # Avvia il server di sviluppo
-pnpm build        # Build per produzione
-pnpm start        # Avvia il server di produzione
-pnpm db:gen       # Genera migrazioni Drizzle
-pnpm db:migrate   # Applica migrazioni
-pnpm db:seed      # Popola il database con dati di test
-```
+All APIs return JSON:
 
-## 🚀 Setup iniziale
+- Success: `{ ok: true, data: T, requestId: string }`
+- Error: `{ ok: false, error: string, requestId: string }`
 
-1. Installa le dipendenze: `pnpm install`
-2. Configura le variabili d'ambiente (vedi `.env.example`)
-3. Avvia il database: `pnpm docker:up`
-4. Applica le migrazioni: `pnpm db:migrate`
-5. Popola il database: `pnpm db:seed`
-6. Avvia il server: `pnpm dev`
+Use header `x-request-id` to pass a request ID; otherwise one is generated.
 
-## 📝 Note
+## Auth
 
-- Il progetto usa `pnpm-lock.yaml` come lock file
-- `package-lock.json` e `yarn.lock` sono ignorati da git
-- Next.js 15 è configurato con `outputFileTracingRoot` per evitare problemi di inferenza della workspace root
+- **POST /api/auth/signup** — Body: `{ email, password, displayName, phone? }`. Returns `{ token, user }`.
+- **POST /api/auth/login** — Body: `{ email, password }`. Returns `{ token, user }`.
 
-## 📚 Documentazione
+Send the token in `Authorization: Bearer <token>` or in cookie `tavo_session` for protected routes.
 
-Per informazioni dettagliate su fix, errori e stato del progetto:
+## Public (no auth)
 
-- **`STATO_PROGETTO.md`** - Riepilogo completo stato progetto
-- **`ERRORI_E_BUG_TROVATI.md`** - Lista errori e bug (aggiornata)
-- **`STORIA_LAVORO.md`** - Storia completa del lavoro svolto
-- **`FIX_*.md`** - Documentazione dettagliata dei fix implementati
+- **GET /api/public/clubs** — List published clubs.
+- **GET /api/public/clubs/[slug]/events** — List public events for a club by slug.
+- **POST /api/public/pr-lists/[prListId]/entries** — Create PR list entry. Body: `{ pax, userId?, guestName? }` (either `userId` or `guestName` required).
 
-## ✅ Stato Build
+## Customer (auth required)
 
-**Build Status:** ✅ **PASSATO**
+- **POST /api/requests/affiliate** — Affiliate request. Body: `{ clubName, city?, address?, instagram?, contactPhone?, noteFromUser? }`.
+- **POST /api/requests/join** — Join-club request. Body: `{ targetTenantId, requestedRole, requestedScopeJson? }`.
 
-Tutti gli errori critici sono stati risolti. Il progetto compila senza errori e passa il TypeScript check.
+## Staff (auth + membership with admin/manager/owner)
 
-Per dettagli sui fix implementati, vedere `STATO_PROGETTO.md`.
+- **GET /api/staff/requests** — List PENDING access requests the staff can act on.
+- **POST /api/staff/requests/[requestId]/approve** — Approve access request.
+- **POST /api/staff/requests/[requestId]/reject** — Reject. Optional body: `{ noteFromAdmin? }`.
+- **POST /api/staff/pr-entries/[entryId]/approve** — Approve PR entry.
+- **POST /api/staff/pr-entries/[entryId]/reject** — Reject PR entry.
+- **POST /api/staff/pr-entries/[entryId]/checkin** — Check-in PR entry (must be APPROVED).
+
+## DB schema (Drizzle, SQLite)
+
+- `users`, `tenants`, `locations`, `memberships`
+- `public_club_profiles`, `events`, `pr_lists`, `pr_list_entries`
+- `access_requests`, `audit_log`
+
+Multi-tenant: business rows have `tenantId`. One active membership per (tenantId, userId) enforced in code. Dedup/anti-spam in services (PR entries, access requests).

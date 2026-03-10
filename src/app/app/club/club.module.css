@@ -1,0 +1,228 @@
+/* Affiliated club area — layout. Uses globals.css tokens only. */
+
+.clubShell {
+  min-height: 100vh;
+  background: var(--bg);
+  display: flex;
+  flex-direction: column;
+}
+
+.clubHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-4) var(--space-6);
+  border-bottom: 1px solid var(--line);
+  background: rgba(10, 12, 20, 0.6);
+  flex-shrink: 0;
+}
+
+.clubHeaderLeft {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+}
+
+.clubBadge {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.clubBody {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.sidebar {
+  width: 240px;
+  flex-shrink: 0;
+  border-right: 1px solid var(--line);
+  padding: var(--space-4) 0;
+  background: var(--bg-elev);
+}
+
+.main {
+  flex: 1;
+  overflow: auto;
+  padding: var(--space-8);
+}
+
+@media (max-width: 768px) {
+  .sidebar {
+    width: 200px;
+  }
+  .main {
+    padding: var(--space-6);
+  }
+}
+
+.navList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.navItem {
+  margin: 0;
+  padding: 0;
+}
+
+.navLink {
+  display: block;
+  padding: var(--space-3) var(--space-4);
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 500;
+  text-decoration: none;
+  transition: color 0.15s, background 0.15s;
+}
+
+.navLink:hover {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.navLinkActive {
+  color: var(--accent);
+  background: rgba(212, 175, 55, 0.08);
+}
+
+.navLinkActive:hover {
+  color: var(--accent);
+  background: rgba(212, 175, 55, 0.12);
+}
+
+.pageTitle {
+  margin: 0;
+}
+
+.pageDesc {
+  margin-top: var(--space-2);
+  color: var(--muted);
+  font-size: 14px;
+  max-width: 42rem;
+}
+
+.cardGrid {
+  display: grid;
+  gap: var(--space-6);
+  margin-top: var(--space-6);
+}
+
+@media (min-width: 768px) {
+  .cardGrid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+.card {
+  padding: var(--space-6);
+  border: 1px solid var(--line);
+  border-radius: var(--r-xl);
+  background: linear-gradient(180deg, #121528 0%, #0e1222 100%);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.cardTitle {
+  font-size: clamp(16px, 2vw, 18px);
+  font-weight: 700;
+  color: var(--text);
+  font-family: var(--font-display, var(--font-sans));
+}
+
+.cardDesc {
+  font-size: 14px;
+  color: var(--muted);
+  line-height: 1.5;
+}
+
+.sectionStack {
+  margin-top: var(--space-6);
+}
+
+.formStack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  max-width: 32rem;
+  margin-top: var(--space-6);
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.fieldLabel {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.fieldInput {
+  width: 100%;
+  padding: var(--space-3) var(--space-4);
+  font-size: 15px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-m);
+}
+
+.fieldInput:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(212, 175, 55, 0.18);
+}
+
+.fieldSelect {
+  width: 100%;
+  padding: var(--space-3) var(--space-4);
+  font-size: 15px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-m);
+  cursor: pointer;
+}
+
+.fieldSelect:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.fieldTextarea {
+  width: 100%;
+  min-height: 100px;
+  padding: var(--space-3) var(--space-4);
+  font-size: 15px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-m);
+  resize: vertical;
+}
+
+.fieldTextarea:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(212, 175, 55, 0.18);
+}
+
+.formNote {
+  font-size: 13px;
+  color: var(--muted);
+  margin-top: var(--space-2);
+}
+
+.submitDisabled {
+  opacity: 0.7;
+  cursor: not-allowed;
+}

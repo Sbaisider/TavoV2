@@ -1,48 +1,43 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
-import { SESSION_COOKIE } from "@/lib/auth";
+import { getSessionFromRequest } from "@/lib/auth";
 
-// Middleware per verificare autenticazione su route /console (escluso /console/login)
-export async function middleware(req: NextRequest) {
-  const pathname = req.nextUrl.pathname;
+/**
+ * Route guards:
+ * - /console/admin/* → admin only (role === 'admin'); else redirect to /app
+ * - /app/admin/* → admin only; else redirect to /app
+ * - /console/* and /app/* → require session; else redirect to /accedi
+ * - Console (non-admin) membership check is done server-side in layout (cannot DB in Edge).
+ */
+export async function middleware(request: NextRequest) {
+  const pathname = request.nextUrl.pathname;
 
-  // Skip middleware per route pubbliche
-  if (
-    pathname.startsWith("/api/") ||
-    pathname.startsWith("/_next/") ||
-    pathname.startsWith("/favicon.ico") ||
-    pathname === "/console/login" ||
-    pathname === "/console/signup" ||
-    pathname === "/console/2fa"
-  ) {
+  if (!pathname.startsWith("/app") && !pathname.startsWith("/console")) {
     return NextResponse.next();
   }
 
-  // Per route /console/* verifica cookie sessione
-  if (pathname.startsWith("/console")) {
-    const token = req.cookies.get(SESSION_COOKIE)?.value;
-    const isDev = process.env.NODE_ENV === "development";
+  const session = await getSessionFromRequest(request);
+  if (!session) {
+    const loginUrl = new URL("/accedi", request.url);
+    loginUrl.searchParams.set("next", pathname);
+    return NextResponse.redirect(loginUrl);
+  }
 
-    if (!token) {
-      // Cookie non presente → redirect a login
-      if (isDev) {
-        console.log("[MIDDLEWARE] No cookie found, redirecting to login");
-      }
-      const url = req.nextUrl.clone();
-      url.pathname = "/console/login";
-      url.searchParams.set("reason", "no_session");
-      return NextResponse.redirect(url);
+  if (pathname.startsWith("/console/admin")) {
+    if (session.role !== "admin") {
+      return NextResponse.redirect(new URL("/app", request.url));
     }
-
-    // Cookie presente: lascia passare (la validazione completa avviene in page.tsx)
-    // Il middleware non decodifica il token per performance, solo verifica presenza
-    return NextResponse.next();
   }
 
-  // Altre route: passa dritte
+  if (pathname.startsWith("/app/admin")) {
+    if (session.role !== "admin") {
+      return NextResponse.redirect(new URL("/app", request.url));
+    }
+  }
+
   return NextResponse.next();
 }
 
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"],
+  matcher: ["/app/:path*", "/console/:path*"],
 };

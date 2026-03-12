@@ -4,15 +4,13 @@ import { getSessionFromRequest } from "@/lib/auth";
 
 /**
  * Route guards:
- * - /console/admin/* → admin only (role === 'admin'); else redirect to /app
- * - /app/admin/* → admin only; else redirect to /app
- * - /console/* and /app/* → require session; else redirect to /accedi
- * - Console (non-admin) membership check is done server-side in layout (cannot DB in Edge).
+ * - /app/admin/* → platform admin only (role === 'admin'); else redirect to /app
+ * - /app/* → require session; else redirect to /accedi
  */
 export async function middleware(request: NextRequest) {
   const pathname = request.nextUrl.pathname;
 
-  if (!pathname.startsWith("/app") && !pathname.startsWith("/console")) {
+  if (!pathname.startsWith("/app")) {
     return NextResponse.next();
   }
 
@@ -21,12 +19,6 @@ export async function middleware(request: NextRequest) {
     const loginUrl = new URL("/accedi", request.url);
     loginUrl.searchParams.set("next", pathname);
     return NextResponse.redirect(loginUrl);
-  }
-
-  if (pathname.startsWith("/console/admin")) {
-    if (session.role !== "admin") {
-      return NextResponse.redirect(new URL("/app", request.url));
-    }
   }
 
   if (pathname.startsWith("/app/admin")) {
@@ -39,5 +31,5 @@ export async function middleware(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/app/:path*", "/console/:path*"],
+  matcher: ["/app", "/app/:path*"],
 };

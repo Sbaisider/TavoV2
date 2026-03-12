@@ -6,21 +6,31 @@ import path from "path";
 function getDbPath(): string {
   const url = process.env.DATABASE_URL;
   if (url?.startsWith("file:")) {
-    return path.resolve(process.cwd(), url.slice(5).trim());
+    const sub = url.slice(5).trim();
+    return path.isAbsolute(sub) ? path.normalize(sub) : path.resolve(process.cwd(), sub);
   }
-  return path.resolve(process.cwd(), (url as string) || "data/sqlite.db");
+  const relative = (url as string) || "data/sqlite.db";
+  return path.resolve(process.cwd(), relative);
 }
 
 const dbPath = getDbPath();
-if (process.env.NODE_ENV !== "production") {
-  console.log("[db] sqlite path:", dbPath);
-}
 
-const sqlite = new Database(dbPath);
-// Ensure foreign key constraints are enforced consistently.
-sqlite.pragma("foreign_keys = ON");
+// Singleton: reuse the same Database instance across module re-evaluation (Next.js can load
+// this module twice, leading to two connections to the same file and writes not visible to reads).
+const globalForDb = globalThis as unknown as { sqlite: Database.Database | undefined };
+const sqlite = globalForDb.sqlite ?? new Database(dbPath);
+if (!globalForDb.sqlite) {
+  globalForDb.sqlite = sqlite;
+  sqlite.pragma("foreign_keys = ON");
+  if (process.env.NODE_ENV !== "production") {
+    console.log("[db] sqlite path (absolute):", path.resolve(dbPath));
+  }
+}
 
 export const db = drizzle(sqlite, { schema });
 
 /** Same better-sqlite3 Database instance used by drizzle (for sync transactions). */
 export const sqliteDb = sqlite;
+
+/** Resolved absolute DB path (for logging / debugging split-brain). */
+export const dbPathForLogging = path.resolve(dbPath);

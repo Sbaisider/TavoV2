@@ -11,6 +11,8 @@
     "seed:pr-list": "tsx scripts/seed-pr-list.ts",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx src/db/migrate.ts",
+    "db:migrate:formats-recovery": "tsx scripts/migrate-formats-recovery.ts",
+    "db:verify": "tsx scripts/verify-db.ts",
     "db:studio": "drizzle-kit studio",
     "mobile:dev": "pnpm --filter mobile dev",
     "mobile:android": "pnpm --filter mobile android",

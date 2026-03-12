@@ -8,15 +8,17 @@
 
 ## 1. File map
 
+**Note:** The `/console` route has been removed. Paths below that referred to `src/app/console/` are obsolete; the platform admin area is now at `/app/admin` (`src/app/app/admin/`).
+
 | Role | Path |
 |------|------|
 | **Document model & serialization** | `src/lib/floorPlanDocument.ts` |
 | **Editor UI & interaction** | `src/components/floor-plan/FloorPlanBoardEditor.tsx` |
-| **Template edit page** | `src/app/console/(private)/admin/floor-plans/templates/[id]/edit/page.tsx` |
-| **Instance edit page** | `src/app/console/(private)/admin/floor-plans/instances/[id]/edit/page.tsx` |
+| **Template edit page** | *(obsolete — was under console)* |
+| **Instance edit page** | *(obsolete — was under console)* |
 | **Template API** | `src/app/api/admin/floor-plans/templates/[id]/route.ts` |
 | **Service (create/update template, assign)** | `src/services/floorPlans.service.ts` |
-| **Runtime piantina (different model)** | `src/app/console/app/piantina/floorplanStore.ts`, `src/app/console/app/piantina/types.ts` |
+| **Runtime piantina (different model)** | *(obsolete — was under console)* |
 
 ---
 
@@ -260,7 +262,7 @@ From `FloorPlanBoardEditor.tsx` and `floorPlanDocument.ts`:
 
 ## 6. Alternative model (runtime piantina)
 
-The **piantina** "manage night" flow uses a different model in `src/app/console/app/piantina/`:
+The **piantina** "manage night" flow used a different model (formerly under `src/app/console/app/piantina/`; that route is removed). Key files were:
 
 - **types.ts:** `Floorplan` (mapWidth, mapHeight, tables, obstacles), `Table` (x, y, width, height, payments), `Obstacle` (x, y, width, height).
 - **floorplanStore.ts:** Reducer with clamp/collision helpers useful for a "no-overlap" layout:

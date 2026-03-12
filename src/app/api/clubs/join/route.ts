@@ -14,12 +14,13 @@ import { findBySlug } from "@/repos/tenants.repo";
 export async function POST(request: NextRequest) {
   const requestId = getOrCreateRequestId(request.headers);
   const auth = await requireAuth(request);
-  if (!auth.session) {
+  if (!auth.session || auth.session.userId === undefined) {
     return NextResponse.json(
       jsonErrorStructured("UNAUTHORIZED", "Sessione richiesta", requestId),
       { status: 401 }
     );
   }
+  const userId = auth.session.userId;
   const user = await usersRepo.findById(auth.session.uid);
   const policy = requireVerifiedEmail({
     session: auth.session,
@@ -63,7 +64,7 @@ export async function POST(request: NextRequest) {
     );
   }
   const role = requestedRole != null ? String(requestedRole) : "staff";
-  const result = await createJoinRequest(auth.session.userId!, {
+  const result = await createJoinRequest(userId, {
     targetTenantId: resolvedTenantId,
     requestedRole: role,
   });

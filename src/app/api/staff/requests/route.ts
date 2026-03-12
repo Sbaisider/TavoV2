@@ -11,18 +11,19 @@ import { listStaffAccessRequests } from "@/services/requests.service";
 export async function GET(request: Request) {
   const requestId = getOrCreateRequestId(request.headers);
   const auth = await requireAuth(request);
-  if (!auth.session) {
+  if (!auth.session || auth.session.userId === undefined) {
     return NextResponse.json(
       jsonError("Unauthorized", requestId),
       { status: 401 }
     );
   }
+  const userId = auth.session.userId;
   const myMemberships = await db
     .select({ tenantId: memberships.tenantId, role: memberships.role })
     .from(memberships)
     .where(
       and(
-        eq(memberships.userId, auth.session.userId),
+        eq(memberships.userId, userId),
         sql`${memberships.revokedAt} IS NULL`
       )
     );
@@ -35,6 +36,6 @@ export async function GET(request: Request) {
       { status: 403 }
     );
   }
-  const requests = await listStaffAccessRequests(auth.session.userId);
+  const requests = await listStaffAccessRequests(userId);
   return NextResponse.json(jsonSuccess(requests, requestId));
 }

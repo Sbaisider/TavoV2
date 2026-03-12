@@ -1,8 +1,22 @@
 import Image from "next/image";
 import Link from "next/link";
+import { requireSession } from "@/lib/auth";
+import * as userTenantsRepo from "@/repos/userTenants.repo";
+import * as tenantsRepo from "@/repos/tenants.repo";
 import styles from "./app.module.css";
 
-export default function AppHubPage() {
+type SpaceItem = { slug: string; name: string; type: string };
+
+export default async function AppHubPage() {
+  const session = await requireSession();
+  const memberships = await userTenantsRepo.findAllByUserId(session.uid);
+  const spaces: SpaceItem[] = [];
+  for (const m of memberships) {
+    const tenant = await tenantsRepo.findById(m.tenantId);
+    if (tenant) spaces.push({ slug: tenant.slug, name: tenant.name, type: tenant.type ?? "club" });
+  }
+  const clubs = spaces.filter((s) => s.type === "club");
+
   return (
     <main className={styles.page}>
       {/* Hero */}
@@ -22,6 +36,50 @@ export default function AppHubPage() {
             <p className="lead" style={{ marginTop: "var(--space-4)", maxWidth: "32rem", marginLeft: "auto", marginRight: "auto" }}>
               La tua area personale sulla piattaforma nightlife. Richiedi l’affiliazione del tuo locale per sbloccare, dopo l’approvazione, gli strumenti dedicati alla gestione del venue.
             </p>
+          </div>
+        </div>
+      </section>
+
+      {/* Spaces: personal + clubs */}
+      <section className="section-sm" aria-labelledby="spaces-title">
+        <div className="container">
+          <h2 id="spaces-title" className="h2" style={{ marginBottom: "var(--space-4)" }}>
+            I tuoi spazi
+          </h2>
+          <div className={styles.cardGrid}>
+            <Link
+              href="/app/personal"
+              className={`card panel ${styles.card}`}
+              style={{ textDecoration: "none", color: "inherit" }}
+            >
+              <h3 className="h2" style={{ fontSize: "clamp(18px, 2vw, 22px)" }}>
+                Spazio personale
+              </h3>
+              <p className="small" style={{ marginTop: "var(--space-3)" }}>
+                Il tuo account Tavò, richieste di affiliazione, notifiche e accesso ai locali.
+              </p>
+              <span className="nav-link" style={{ marginTop: "auto", fontWeight: 600 }}>
+                Apri spazio personale →
+              </span>
+            </Link>
+            {clubs.map((club) => (
+              <Link
+                key={club.slug}
+                href={`/app/club/${club.slug}`}
+                className={`card panel ${styles.card}`}
+                style={{ textDecoration: "none", color: "inherit" }}
+              >
+                <h3 className="h2" style={{ fontSize: "clamp(18px, 2vw, 22px)" }}>
+                  {club.name}
+                </h3>
+                <p className="small" style={{ marginTop: "var(--space-3)" }}>
+                  Area operativa del locale: dashboard, richiesta piantina e strumenti di gestione.
+                </p>
+                <span className="nav-link" style={{ marginTop: "auto", fontWeight: 600 }}>
+                  Apri locale →
+                </span>
+              </Link>
+            ))}
           </div>
         </div>
       </section>

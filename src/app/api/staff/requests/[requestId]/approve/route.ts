@@ -13,12 +13,13 @@ type Params = { params: Promise<{ requestId: string }> };
 export async function POST(request: NextRequest, { params }: Params) {
   const requestId = getOrCreateRequestId(request.headers);
   const auth = await requireAuth(request);
-  if (!auth.session) {
+  if (!auth.session || auth.session.userId === undefined) {
     return NextResponse.json(
       jsonError("Unauthorized", requestId),
       { status: 401 }
     );
   }
+  const userId = auth.session.userId;
   const { requestId: reqId } = await params;
   if (!reqId) {
     return NextResponse.json(
@@ -53,7 +54,7 @@ export async function POST(request: NextRequest, { params }: Params) {
       .from(memberships)
       .where(
         and(
-          eq(memberships.userId, auth.session.userId),
+          eq(memberships.userId, userId),
           sql`${memberships.revokedAt} IS NULL`
         )
       );
@@ -64,7 +65,7 @@ export async function POST(request: NextRequest, { params }: Params) {
       );
     }
   }
-  const result = await approveRequest(auth.session.userId, reqId);
+  const result = await approveRequest(userId, reqId);
   if ("error" in result) {
     return NextResponse.json(
       jsonError(result.error, requestId),

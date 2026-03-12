@@ -7,7 +7,9 @@ import styles from "./admin.module.css";
 const navItems = [
   { href: "/app/admin", label: "Dashboard" },
   { href: "/app/admin/affiliations", label: "Richieste di affiliazione" },
-  { href: "/app/admin/layout-requests", label: "Richieste piantina" },
+  { href: "/app/admin/floorplan-requests", label: "Richieste piantina" },
+  { href: "/app/admin/floorplan-templates", label: "Template piantine" },
+  { href: "/app/admin/layout-requests", label: "Layout (legacy)" },
   { href: "/app/admin/clubs", label: "Club" },
   { href: "/app/admin/users", label: "Utenti" },
 ] as const;

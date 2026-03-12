@@ -7,9 +7,11 @@ import path from "path";
 function getDbPath(): string {
   const url = process.env.DATABASE_URL;
   if (url?.startsWith("file:")) {
-    return path.resolve(process.cwd(), url.slice(5).trim());
+    const sub = url.slice(5).trim();
+    return path.isAbsolute(sub) ? path.normalize(sub) : path.resolve(process.cwd(), sub);
   }
-  return path.resolve(process.cwd(), (url as string) || "data/sqlite.db");
+  const relative = (url as string) || "data/sqlite.db";
+  return path.resolve(process.cwd(), relative);
 }
 
 const sqlite = new Database(getDbPath());

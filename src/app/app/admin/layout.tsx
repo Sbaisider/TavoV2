@@ -1,8 +1,14 @@
+import { requireAdminSession } from "@/lib/auth";
 import Link from "next/link";
 import { AdminNav } from "./AdminNav";
 import styles from "./admin.module.css";
 
-export default function AdminLayout({ children }: { children: React.ReactNode }) {
+/**
+ * Server-side admin guard: /app/admin/* requires platform admin (session.role === "admin").
+ * Middleware also enforces this; layout is defense-in-depth.
+ */
+export default async function AdminLayout({ children }: { children: React.ReactNode }) {
+  await requireAdminSession();
   return (
     <div className={styles.adminShell}>
       <header className={styles.adminHeader}>

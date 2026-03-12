@@ -1,8 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
 import { jsonSuccess, jsonErrorStructured, jsonError } from "@/lib/api-response";
 import { getOrCreateRequestId } from "@/lib/request-id";
 import { getCookieName, getCookieOptions } from "@/lib/auth";
 import { login as loginService, AuthError, AuthErrorCode } from "@/services/auth.service";
+
+const bodySchema = z.object({
+  email: z.string().email("Email non valida").transform((s) => s.trim().toLowerCase()),
+  password: z.string().min(1, "Password richiesta"),
+});
 
 export async function POST(request: NextRequest) {
   const requestId = getOrCreateRequestId(request.headers);
@@ -15,8 +21,17 @@ export async function POST(request: NextRequest) {
       { status: 400 }
     );
   }
+  const parsed = bodySchema.safeParse(body);
+  if (!parsed.success) {
+    const first = parsed.error.flatten().fieldErrors;
+    const msg = Object.values(first).flat().join(" ") || "Dati non validi";
+    return NextResponse.json(
+      jsonErrorStructured("VALIDATION_ERROR", msg, requestId, parsed.error.flatten()),
+      { status: 400 }
+    );
+  }
   try {
-    const result = await loginService(body as Record<string, unknown>);
+    const result = await loginService(parsed.data);
     if ("twoFactorRequired" in result && result.twoFactorRequired) {
       return NextResponse.json(
         jsonSuccess({ twoFactorRequired: true, challengeId: result.challengeId }, requestId),

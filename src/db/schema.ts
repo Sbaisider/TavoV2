@@ -1,4 +1,4 @@
-import { sqliteTable, text, integer, primaryKey } from "drizzle-orm/sqlite-core";
+import { sqliteTable, text, integer, primaryKey, index, uniqueIndex } from "drizzle-orm/sqlite-core";
 
 // --- Users & tenants ---
 
@@ -57,10 +57,76 @@ export const locations = sqliteTable("locations", {
   id: text("id").primaryKey(),
   tenantId: text("tenant_id").notNull().references(() => tenants.id),
   name: text("name").notNull(),
-  timezone: text("timezone").notNull(),
+  slug: text("slug").notNull(),
+  kind: text("kind"),
+  timezone: text("timezone"),
   address: text("address"),
   settingsJson: text("settings_json"),
+  isActive: integer("is_active", { mode: "boolean" }).notNull().default(true),
   createdAt: text("created_at").notNull(),
+  updatedAt: text("updated_at").notNull(),
+});
+
+// Platform-admin floorplan templates (structure-only, no tenant). Defined before floorplans (FK).
+export const floorplanTemplates = sqliteTable("floorplan_templates", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  status: text("status", { enum: ["draft", "active"] }).notNull(),
+  canvasW: integer("canvas_w").notNull(),
+  canvasH: integer("canvas_h").notNull(),
+  documentJson: text("document_json").notNull(),
+  createdAt: text("created_at").notNull(),
+  updatedAt: text("updated_at").notNull(),
+});
+
+export const floorplans = sqliteTable("floorplans", {
+  id: text("id").primaryKey(),
+  tenantId: text("tenant_id").notNull().references(() => tenants.id),
+  locationId: text("location_id").notNull().references(() => locations.id),
+  /** Set when floorplan is created by platform-admin assignment from a template. When a club later duplicates this floorplan, the duplicate must have source_template_id cleared (fully independent copy). */
+  sourceTemplateId: text("source_template_id").references(() => floorplanTemplates.id),
+  name: text("name").notNull(),
+  version: text("version").notNull(),
+  width: integer("width").notNull(),
+  height: integer("height").notNull(),
+  backgroundImage: text("background_image"),
+  isActive: integer("is_active", { mode: "boolean" }).notNull().default(true),
+  createdAt: text("created_at").notNull(),
+  updatedAt: text("updated_at").notNull(),
+});
+
+export const floorplanObjects = sqliteTable("floorplan_objects", {
+  id: text("id").primaryKey(),
+  tenantId: text("tenant_id").notNull().references(() => tenants.id),
+  floorplanId: text("floorplan_id").notNull().references(() => floorplans.id),
+  /** Type: structural (LABEL,RECT,ELLIPSE,POLYGON) from template — read-only for club; or operational (TABLE,LABEL,OBSTACLE_RECT) added by club. See src/lib/floorplan-types.ts. */
+  type: text("type").notNull(),
+  /** If true, object is template-derived structural base: visible but not editable/movable/deletable by club. If false, club-added operational object. */
+  isLocked: integer("is_locked", { mode: "boolean" }).notNull().default(false),
+  x: integer("x").notNull(),
+  y: integer("y").notNull(),
+  width: integer("width").notNull(),
+  height: integer("height").notNull(),
+  rotation: integer("rotation").notNull().default(0),
+  label: text("label"),
+  metaJson: text("meta_json"),
+  createdAt: text("created_at").notNull(),
+  updatedAt: text("updated_at").notNull(),
+});
+
+export const venueTables = sqliteTable("venue_tables", {
+  id: text("id").primaryKey(),
+  tenantId: text("tenant_id").notNull().references(() => tenants.id),
+  floorplanId: text("floorplan_id").notNull().references(() => floorplans.id),
+  floorplanObjectId: text("floorplan_object_id").references(() => floorplanObjects.id),
+  code: text("code").notNull(),
+  name: text("name"),
+  capacity: integer("capacity"),
+  zone: text("zone"),
+  sortOrder: integer("sort_order").notNull().default(0),
+  isActive: integer("is_active", { mode: "boolean" }).notNull().default(true),
+  createdAt: text("created_at").notNull(),
+  updatedAt: text("updated_at").notNull(),
 });
 
 export const memberships = sqliteTable("memberships", {
@@ -68,7 +134,7 @@ export const memberships = sqliteTable("memberships", {
   tenantId: text("tenant_id").notNull().references(() => tenants.id),
   userId: text("user_id").notNull().references(() => users.id),
   role: text("role", {
-    enum: ["owner", "admin", "manager", "staff", "cambusa", "pr", "customer"],
+    enum: ["owner", "admin", "manager", "staff", "cambusa", "cassa", "pr", "customer"],
   }).notNull(),
   scopeType: text("scope_type", { enum: ["ALL", "LIMITED"] }).notNull(),
   scopeLocationIdsJson: text("scope_location_ids_json"),
@@ -90,15 +156,24 @@ export const publicClubProfiles = sqliteTable("public_club_profiles", {
 
 // --- Events & PR lists ---
 
+export const formats = sqliteTable("formats", {
+  id: text("id").primaryKey(),
+  tenantId: text("tenant_id").notNull().references(() => tenants.id),
+  name: text("name").notNull(),
+  description: text("description"),
+  createdAt: text("created_at").notNull(),
+});
+
 export const events = sqliteTable("events", {
   id: text("id").primaryKey(),
   tenantId: text("tenant_id").notNull().references(() => tenants.id),
+  formatId: text("format_id").references(() => formats.id),
   locationId: text("location_id").notNull().references(() => locations.id),
   name: text("name").notNull(),
   dateStart: text("date_start").notNull(),
   dateEnd: text("date_end").notNull(),
   status: text("status", {
-    enum: ["draft", "open", "closed", "cancelled"],
+    enum: ["draft", "scheduled", "open", "closed", "cancelled"],
   }).notNull(),
   visibility: text("visibility", {
     enum: ["PUBLIC", "UNLISTED", "PRIVATE"],
@@ -133,6 +208,57 @@ export const prListEntries = sqliteTable("pr_list_entries", {
   }).notNull(),
   createdAt: text("created_at").notNull(),
 });
+
+// --- Event operational: table reservations (per event, not club config) ---
+
+export const tableReservations = sqliteTable(
+  "table_reservations",
+  {
+    id: text("id").primaryKey(),
+    tenantId: text("tenant_id").notNull().references(() => tenants.id),
+    eventId: text("event_id").notNull().references(() => events.id),
+    venueTableId: text("venue_table_id").notNull().references(() => venueTables.id),
+    guestName: text("guest_name"),
+    pax: integer("pax").notNull().default(0),
+    status: text("status", {
+      enum: ["RESERVED", "SEATED", "CANCELLED"],
+    }).notNull().default("RESERVED"),
+    notes: text("notes"),
+    createdAt: text("created_at").notNull(),
+    updatedAt: text("updated_at").notNull(),
+  },
+  (table) => ({
+    eventIdIdx: index("table_reservations_event_id_idx").on(table.eventId),
+  })
+);
+
+// --- Event operational: live table state per (event, table) — single source for map ---
+
+export const eventTableLive = sqliteTable(
+  "event_table_live",
+  {
+    id: text("id").primaryKey(),
+    tenantId: text("tenant_id").notNull().references(() => tenants.id),
+    eventId: text("event_id").notNull().references(() => events.id),
+    venueTableId: text("venue_table_id").notNull().references(() => venueTables.id),
+    liveStatus: text("live_status", {
+      enum: ["FREE", "RESERVED", "ACTIVE"],
+    }).notNull().default("FREE"),
+    peopleCount: integer("people_count").notNull().default(0),
+    payersCount: integer("payers_count").notNull().default(0),
+    paymentSummary: text("payment_summary"),
+    prName: text("pr_name"),
+    notes: text("notes"),
+    createdAt: text("created_at").notNull(),
+    updatedAt: text("updated_at").notNull(),
+  },
+  (table) => ({
+    eventVenueUnique: uniqueIndex("event_table_live_event_venue_unique").on(
+      table.eventId,
+      table.venueTableId
+    ),
+  })
+);
 
 // --- Access requests ---
 
@@ -173,12 +299,33 @@ export const accessRequests = sqliteTable("access_requests", {
   reviewedByUserId: text("reviewed_by_user_id").references(() => users.id),
 });
 
-// --- Platform admin (console/admin/* access) ---
+// --- Platform admin (/app/admin/* access) ---
 
 export const platformAdmins = sqliteTable("platform_admins", {
   userId: text("user_id")
     .primaryKey()
     .references(() => users.id),
+  createdAt: text("created_at").notNull(),
+});
+
+// --- Floorplan requests (club requests, admin reviews/assigns) ---
+
+export const floorplanRequests = sqliteTable("floorplan_requests", {
+  id: text("id").primaryKey(),
+  tenantId: text("tenant_id").notNull().references(() => tenants.id),
+  requestedByUserId: text("requested_by_user_id")
+    .notNull()
+    .references(() => users.id),
+  locationId: text("location_id").references(() => locations.id),
+  noteFromUser: text("note_from_user"),
+  status: text("status", {
+    enum: ["PENDING", "APPROVED", "REJECTED"],
+  }).notNull(),
+  reviewedAt: text("reviewed_at"),
+  reviewedByUserId: text("reviewed_by_user_id").references(() => users.id),
+  noteFromAdmin: text("note_from_admin"),
+  assignedTemplateId: text("assigned_template_id").references(() => floorplanTemplates.id),
+  createdFloorplanId: text("created_floorplan_id").references(() => floorplans.id),
   createdAt: text("created_at").notNull(),
 });
 
@@ -189,7 +336,7 @@ export const invites = sqliteTable("invites", {
   tenantId: text("tenant_id").notNull().references(() => tenants.id),
   email: text("email").notNull(),
   role: text("role", {
-    enum: ["owner", "admin", "manager", "staff", "cambusa", "pr", "customer"],
+    enum: ["owner", "admin", "manager", "staff", "cambusa", "cassa", "pr", "customer"],
   }).notNull(),
   tokenHash: text("token_hash").notNull().unique(),
   expiresAt: integer("expires_at").notNull(),
@@ -226,6 +373,19 @@ export const auditLog = sqliteTable("audit_log", {
   createdAt: text("created_at").notNull(),
 });
 
+// --- In-app notifications ---
+
+export const notifications = sqliteTable("notifications", {
+  id: text("id").primaryKey(),
+  userId: text("user_id").notNull().references(() => users.id),
+  type: text("type").notNull(),
+  title: text("title").notNull(),
+  body: text("body"),
+  metaJson: text("meta_json"),
+  readAt: text("read_at"),
+  createdAt: text("created_at").notNull(),
+});
+
 // Types for use in services
 export type User = typeof users.$inferSelect;
 export type NewUser = typeof users.$inferInsert;
@@ -233,12 +393,27 @@ export type Tenant = typeof tenants.$inferSelect;
 export type NewTenant = typeof tenants.$inferInsert;
 export type Location = typeof locations.$inferSelect;
 export type NewLocation = typeof locations.$inferInsert;
+export type Floorplan = typeof floorplans.$inferSelect;
+export type NewFloorplan = typeof floorplans.$inferInsert;
+export type FloorplanTemplate = typeof floorplanTemplates.$inferSelect;
+export type NewFloorplanTemplate = typeof floorplanTemplates.$inferInsert;
+export type FloorplanRequest = typeof floorplanRequests.$inferSelect;
+export type NewFloorplanRequest = typeof floorplanRequests.$inferInsert;
+export type FloorplanObject = typeof floorplanObjects.$inferSelect;
+export type NewFloorplanObject = typeof floorplanObjects.$inferInsert;
+export type VenueTable = typeof venueTables.$inferSelect;
+export type NewVenueTable = typeof venueTables.$inferInsert;
 export type Membership = typeof memberships.$inferSelect;
 export type NewMembership = typeof memberships.$inferInsert;
 export type PublicClubProfile = typeof publicClubProfiles.$inferSelect;
+export type Format = typeof formats.$inferSelect;
 export type Event = typeof events.$inferSelect;
 export type PrList = typeof prLists.$inferSelect;
 export type PrListEntry = typeof prListEntries.$inferSelect;
+export type TableReservation = typeof tableReservations.$inferSelect;
+export type NewTableReservation = typeof tableReservations.$inferInsert;
+export type EventTableLive = typeof eventTableLive.$inferSelect;
+export type NewEventTableLive = typeof eventTableLive.$inferInsert;
 export type AccessRequest = typeof accessRequests.$inferSelect;
 export type NewAccessRequest = typeof accessRequests.$inferInsert;
 export type PlatformAdmin = typeof platformAdmins.$inferSelect;
@@ -254,3 +429,5 @@ export type NewEmailVerificationToken = typeof emailVerificationTokens.$inferIns
 export type PendingSignup = typeof pendingSignups.$inferSelect;
 export type NewPendingSignup = typeof pendingSignups.$inferInsert;
 export type AuditLogEntry = typeof auditLog.$inferInsert;
+export type Notification = typeof notifications.$inferSelect;
+export type NewNotification = typeof notifications.$inferInsert;

@@ -1,0 +1,166 @@
+import { randomUUID } from "crypto";
+import { db } from "@/db";
+import { auditLog } from "@/db/schema";
+import * as eventsRepo from "@/repos/events.repo";
+import * as formatsRepo from "@/repos/formats.repo";
+import type { InsertEvent } from "@/repos/events.repo";
+
+export type CreateEventPayload = {
+  tenantId: string;
+  locationId: string;
+  name: string;
+  dateStart: string;
+  dateEnd: string;
+  visibility: "PUBLIC" | "UNLISTED" | "PRIVATE";
+  currency: string;
+  formatId?: string | null;
+};
+
+const ALLOWED_TRANSITIONS: Record<string, string[]> = {
+  draft: ["scheduled", "cancelled"],
+  scheduled: ["open", "cancelled"],
+  open: ["closed"],
+  closed: [],
+  cancelled: [],
+};
+
+export const ERROR_CODES = {
+  EVENT_NOT_FOUND: "EVENT_NOT_FOUND",
+  INVALID_TRANSITION: "INVALID_TRANSITION",
+  OPEN_EVENT_CONFLICT: "OPEN_EVENT_CONFLICT",
+  DELETE_NOT_ALLOWED: "DELETE_NOT_ALLOWED",
+} as const;
+
+export type TransitionError = {
+  ok: false;
+  code: (typeof ERROR_CODES)[keyof typeof ERROR_CODES];
+  error: string;
+  details?: unknown;
+};
+
+export type TransitionSuccess = { ok: true };
+
+/**
+ * Create a new event (Serata). Default status is scheduled so it can be opened immediately.
+ * Opening an event is done only via transition API to preserve one-open-per-tenant.
+ * When formatId is provided, validates that the format exists and belongs to the same tenant (service-level tenant safety).
+ */
+export async function createEvent(
+  payload: CreateEventPayload,
+  actorUserId: string
+): Promise<{ ok: true; event: { id: string } & InsertEvent } | { ok: false; error: string }> {
+  if (payload.formatId) {
+    const format = await formatsRepo.getById(payload.formatId);
+    if (!format) {
+      return { ok: false, error: "Format non trovato" };
+    }
+    if (format.tenantId !== payload.tenantId) {
+      return { ok: false, error: "Format non appartiene a questo club" };
+    }
+  }
+  const id = randomUUID();
+  const now = new Date().toISOString();
+  const data: InsertEvent = {
+    id,
+    tenantId: payload.tenantId,
+    locationId: payload.locationId,
+    name: payload.name,
+    dateStart: payload.dateStart,
+    dateEnd: payload.dateEnd,
+    status: "scheduled",
+    visibility: payload.visibility,
+    currency: payload.currency,
+    createdAt: now,
+    formatId: payload.formatId ?? null,
+  };
+  await eventsRepo.create(data);
+  await db.insert(auditLog).values({
+    id: randomUUID(),
+    tenantId: payload.tenantId,
+    actorUserId,
+    action: "event.created",
+    entityType: "event",
+    entityId: id,
+    metaJson: JSON.stringify({ name: payload.name }),
+    createdAt: now,
+  });
+  return { ok: true, event: { ...data, formatId: data.formatId ?? null } as { id: string } & InsertEvent };
+}
+
+const DELETABLE_STATUSES = ["draft", "scheduled"] as const;
+
+export type DeleteEventSuccess = { ok: true };
+export type DeleteEventError = {
+  ok: false;
+  code: (typeof ERROR_CODES)[keyof typeof ERROR_CODES];
+  error: string;
+};
+
+/**
+ * Delete an event. Allowed only when status is draft or scheduled.
+ */
+export async function deleteEvent(
+  eventId: string,
+  _actorUserId: string
+): Promise<DeleteEventSuccess | DeleteEventError> {
+  const event = await eventsRepo.findById(eventId);
+  if (!event) {
+    return { ok: false, code: ERROR_CODES.EVENT_NOT_FOUND, error: "Event not found" };
+  }
+  if (!DELETABLE_STATUSES.includes(event.status as (typeof DELETABLE_STATUSES)[number])) {
+    return {
+      ok: false,
+      code: ERROR_CODES.DELETE_NOT_ALLOWED,
+      error: "Solo le serate in bozza o programmate possono essere eliminate",
+    };
+  }
+  await eventsRepo.deleteById(eventId);
+  const now = new Date().toISOString();
+  await db.insert(auditLog).values({
+    id: randomUUID(),
+    tenantId: event.tenantId,
+    actorUserId: _actorUserId,
+    action: "event.deleted",
+    entityType: "event",
+    entityId: eventId,
+    metaJson: JSON.stringify({}),
+    createdAt: now,
+  });
+  return { ok: true };
+}
+
+/**
+ * Transition event status. Enforces allowed transitions and one-open-per-tenant.
+ */
+export async function transitionEventStatus(
+  eventId: string,
+  newStatus: string,
+  _actorUserId: string
+): Promise<TransitionSuccess | TransitionError> {
+  const event = await eventsRepo.findById(eventId);
+  if (!event) {
+    return { ok: false, code: ERROR_CODES.EVENT_NOT_FOUND, error: "Event not found" };
+  }
+  const allowed = ALLOWED_TRANSITIONS[event.status];
+  if (!allowed?.includes(newStatus)) {
+    return {
+      ok: false,
+      code: ERROR_CODES.INVALID_TRANSITION,
+      error: `Transition from ${event.status} to ${newStatus} is not allowed`,
+      details: { allowed },
+    };
+  }
+  if (newStatus === "open") {
+    const otherOpen = await eventsRepo.findOneOpenEventIdExcluding(event.tenantId, eventId);
+    if (otherOpen) {
+      return {
+        ok: false,
+        code: ERROR_CODES.OPEN_EVENT_CONFLICT,
+        error: "Un solo evento può essere aperto per club alla volta",
+        details: { openEventId: otherOpen },
+      };
+    }
+  }
+  await eventsRepo.updateStatus(eventId, newStatus as eventsRepo.EventStatus);
+  return { ok: true };
+}

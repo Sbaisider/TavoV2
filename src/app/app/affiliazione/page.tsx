@@ -1,9 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import Link from "next/link";
 
+type AffiliationStatus = "PENDING" | "APPROVED" | "REJECTED" | null;
+
 export default function AffiliazionePage() {
+  const [status, setStatus] = useState<AffiliationStatus>(null);
+  const [statusLoading, setStatusLoading] = useState(true);
   const [clubName, setClubName] = useState("");
   const [city, setCity] = useState("");
   const [address, setAddress] = useState("");
@@ -13,6 +17,29 @@ export default function AffiliazionePage() {
   const [loading, setLoading] = useState(false);
   const [success, setSuccess] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    function load() {
+      fetch("/api/me/affiliation-status", { credentials: "include", cache: "no-store" })
+        .then((res) => res.json())
+        .then((json) => {
+          if (cancelled || !json.ok) return;
+          const req = json.data?.request;
+          setStatus(req?.status ?? null);
+        })
+        .finally(() => {
+          if (!cancelled) setStatusLoading(false);
+        });
+    }
+    load();
+    const onFocus = () => load();
+    window.addEventListener("focus", onFocus);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [success]);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -43,11 +70,7 @@ export default function AffiliazionePage() {
         const msg =
           json.error?.message ??
           (typeof json.error === "string" ? json.error : "Errore nell'invio");
-        setError(
-          msg.toLowerCase().includes("already have") || msg.toLowerCase().includes("pending affiliate")
-            ? "Richiesta già inviata per questo locale."
-            : msg
-        );
+        setError(msg);
       }
     } catch {
       setError("Errore di connessione");
@@ -56,11 +79,19 @@ export default function AffiliazionePage() {
     }
   }
 
-  if (success) {
+  if (statusLoading) {
+    return (
+      <main style={{ padding: "var(--space-8)", maxWidth: 480 }}>
+        <p className="small" style={{ color: "var(--muted)" }}>Caricamento…</p>
+      </main>
+    );
+  }
+
+  if (status === "PENDING") {
     return (
       <main style={{ padding: "var(--space-8)", maxWidth: 480 }}>
         <div className="panel" style={{ padding: "var(--space-6)" }}>
-          <h2 className="h2">Richiesta inviata</h2>
+          <h2 className="h2">Richiesta in revisione</h2>
           <p className="small" style={{ marginTop: "var(--space-3)", color: "var(--muted)" }}>
             La tua richiesta di affiliazione è in revisione. Ti contatteremo quando sarà stata esaminata.
           </p>
@@ -72,6 +103,23 @@ export default function AffiliazionePage() {
     );
   }
 
+  if (status === "APPROVED") {
+    return (
+      <main style={{ padding: "var(--space-8)", maxWidth: 480 }}>
+        <div className="panel" style={{ padding: "var(--space-6)" }}>
+          <h2 className="h2">Affiliazione approvata</h2>
+          <p className="small" style={{ marginTop: "var(--space-3)", color: "var(--muted)" }}>
+            La tua richiesta è stata approvata. Puoi accedere agli strumenti del tuo locale dalla home.
+          </p>
+          <Link href="/app" className="btn" style={{ marginTop: "var(--space-6)", display: "inline-block" }}>
+            Vai alla home
+          </Link>
+        </div>
+      </main>
+    );
+  }
+
+  // status === "REJECTED" or null: show form (user can submit again after rejection)
   return (
     <main style={{ padding: "var(--space-8)", maxWidth: 480 }}>
       <Link href="/app" className="nav-link small" style={{ display: "inline-block", marginBottom: "var(--space-6)" }}>
@@ -81,6 +129,11 @@ export default function AffiliazionePage() {
       <p className="small" style={{ marginTop: "var(--space-2)", color: "var(--muted)" }}>
         Compila il modulo per richiedere l&apos;affiliazione del tuo locale a Tavò.
       </p>
+      {status === "REJECTED" && (
+        <p className="small" style={{ marginTop: "var(--space-4)", padding: "var(--space-3)", background: "rgba(212, 175, 55, 0.1)", borderRadius: "var(--r-m)" }}>
+          La tua precedente richiesta è stata rifiutata. Puoi inviare una nuova richiesta. Controlla le <Link href="/app/notifiche" className="nav-link">notifiche</Link> per eventuali dettagli.
+        </p>
+      )}
       <form onSubmit={handleSubmit} className="stack" style={{ marginTop: "var(--space-6)", gap: "var(--space-4)" }}>
         {error && (
           <div role="alert" style={{ padding: "var(--space-3)", background: "rgba(220, 50, 50, 0.15)", borderRadius: "var(--r-m)", fontSize: 14 }}>

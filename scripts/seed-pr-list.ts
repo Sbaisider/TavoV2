@@ -42,7 +42,7 @@ async function main() {
       name: "Serata Test",
       dateStart: dateStart.toISOString(),
       dateEnd: dateEnd.toISOString(),
-      status: "open",
+      status: "draft",
       visibility: "PUBLIC",
       currency: "EUR",
       createdAt: now.toISOString(),

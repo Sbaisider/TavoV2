@@ -2,6 +2,8 @@
  * Server-only auth: JWT session cookie (tavo_session).
  * Uses AUTH_SECRET (min 32 chars). Cookie: httpOnly, sameSite lax, secure in prod, path /, maxAge 7d.
  */
+import { redirect } from "next/navigation";
+import { cookies } from "next/headers";
 import * as jose from "jose";
 import type { SessionPayload } from "./session";
 
@@ -93,6 +95,28 @@ export async function getSessionFromCookies(
   const cookie = cookieStore.get(COOKIE_NAME);
   if (!cookie?.value) return null;
   return verifySessionToken(decodeURIComponent(cookie.value.trim()));
+}
+
+/**
+ * Require session in server components/layouts. Redirects to /accedi if unauthenticated.
+ * Use in /app layout and any protected server component.
+ */
+export async function requireSession(): Promise<SessionPayload> {
+  const cookieStore = await cookies();
+  const session = await getSessionFromCookies(cookieStore);
+  if (!session) redirect("/accedi");
+  return session;
+}
+
+/**
+ * Require platform admin session in server components/layouts.
+ * Redirects to /accedi if unauthenticated, to /app if not admin.
+ * Use in /app/admin layout.
+ */
+export async function requireAdminSession(): Promise<SessionPayload> {
+  const session = await requireSession();
+  if (session.role !== "admin") redirect("/app");
+  return session;
 }
 
 /**

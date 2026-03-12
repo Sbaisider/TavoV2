@@ -1,0 +1,183 @@
+import { NextRequest, NextResponse } from "next/server";
+import { jsonSuccess, jsonErrorStructured } from "@/lib/api-response";
+import { getOrCreateRequestId } from "@/lib/request-id";
+import { requireAuth } from "@/lib/auth";
+import { requireMembership, requireTenantRole } from "@/lib/rbac";
+import { RESERVATION_CREATE_ROLES } from "@/lib/session";
+import * as tenantsRepo from "@/repos/tenants.repo";
+import * as reservationsService from "@/services/reservations.service";
+import { LIVE_CONTEXT_CODES } from "@/services/events/live-context.service";
+
+/**
+ * GET /api/club/[clubSlug]/reservations?eventId=...
+ * List table reservations (read-only). Tenant from clubSlug.
+ * If eventId present: validate event belongs to tenant, return reservations (scheduled/open/closed allowed).
+ * If eventId absent: preferred readable event (open > latest scheduled > latest closed); empty list if none.
+ */
+export async function GET(
+  request: NextRequest,
+  { params }: { params: Promise<{ clubSlug: string }> }
+) {
+  const requestId = getOrCreateRequestId(request.headers);
+  const auth = await requireAuth(request);
+  if (!auth.session) {
+    return NextResponse.json(
+      jsonErrorStructured("UNAUTHORIZED", "Sessione richiesta", requestId),
+      { status: 401 }
+    );
+  }
+
+  const { clubSlug } = await params;
+  const tenant = await tenantsRepo.findBySlug(clubSlug);
+  if (!tenant) {
+    return NextResponse.json(
+      jsonErrorStructured("NOT_FOUND", "Club non trovato", requestId),
+      { status: 404 }
+    );
+  }
+
+  const ctx = await requireMembership(tenant.id, auth.session);
+  if (!ctx) {
+    return NextResponse.json(
+      jsonErrorStructured("FORBIDDEN", "Accesso non autorizzato", requestId),
+      { status: 403 }
+    );
+  }
+
+  const eventId = request.nextUrl.searchParams.get("eventId") || undefined;
+
+  const result = await reservationsService.listReservations(tenant.id, eventId);
+
+  if (result.ok) {
+    return NextResponse.json(
+      jsonSuccess(
+        { eventId: result.eventId, reservations: result.reservations },
+        requestId
+      )
+    );
+  }
+
+  return NextResponse.json(
+    jsonErrorStructured(result.code, result.message, requestId),
+    { status: 404 }
+  );
+}
+
+/**
+ * POST /api/club/[clubSlug]/reservations
+ * Create a table reservation. Tenant from clubSlug.
+ * Body: { venueTableId, guestName?, pax?, notes?, eventId? }
+ * If eventId absent: require active event (409 if none).
+ */
+export async function POST(
+  request: NextRequest,
+  { params }: { params: Promise<{ clubSlug: string }> }
+) {
+  const requestId = getOrCreateRequestId(request.headers);
+  const auth = await requireAuth(request);
+  if (!auth.session) {
+    return NextResponse.json(
+      jsonErrorStructured("UNAUTHORIZED", "Sessione richiesta", requestId),
+      { status: 401 }
+    );
+  }
+
+  const { clubSlug } = await params;
+  const tenant = await tenantsRepo.findBySlug(clubSlug);
+  if (!tenant) {
+    return NextResponse.json(
+      jsonErrorStructured("NOT_FOUND", "Club non trovato", requestId),
+      { status: 404 }
+    );
+  }
+
+  const ctx = await requireTenantRole(tenant.id, auth.session, RESERVATION_CREATE_ROLES);
+  if (!ctx) {
+    return NextResponse.json(
+      jsonErrorStructured("FORBIDDEN", "Solo owner o manager possono creare prenotazioni", requestId),
+      { status: 403 }
+    );
+  }
+
+  let body: Record<string, unknown>;
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json(
+      jsonErrorStructured("BAD_REQUEST", "Invalid JSON body", requestId),
+      { status: 400 }
+    );
+  }
+
+  const venueTableId = typeof body.venueTableId === "string" ? body.venueTableId.trim() : "";
+  if (!venueTableId) {
+    return NextResponse.json(
+      jsonErrorStructured("BAD_REQUEST", "venueTableId is required", requestId),
+      { status: 400 }
+    );
+  }
+
+  const result = await reservationsService.createReservation(tenant.id, {
+    venueTableId,
+    guestName:
+      body.guestName === undefined || body.guestName === null
+        ? null
+        : typeof body.guestName === "string"
+          ? body.guestName
+          : null,
+    pax:
+      body.pax === undefined || body.pax === null
+        ? undefined
+        : Number.isFinite(Number(body.pax))
+          ? Number(body.pax)
+          : undefined,
+    notes:
+      body.notes === undefined || body.notes === null
+        ? null
+        : typeof body.notes === "string"
+          ? body.notes
+          : null,
+    eventId:
+      body.eventId === undefined || body.eventId === null
+        ? null
+        : typeof body.eventId === "string"
+          ? body.eventId
+          : null,
+  });
+
+  if (result.ok) {
+    return NextResponse.json(
+      jsonSuccess(result.reservation, requestId),
+      { status: 201 }
+    );
+  }
+
+  if (result.code === LIVE_CONTEXT_CODES.NO_ACTIVE_EVENT) {
+    return NextResponse.json(
+      jsonErrorStructured(result.code, result.message, requestId),
+      { status: 409 }
+    );
+  }
+
+  if (
+    result.code === LIVE_CONTEXT_CODES.EVENT_NOT_OPEN ||
+    result.code === LIVE_CONTEXT_CODES.EVENT_CLOSED
+  ) {
+    return NextResponse.json(
+      jsonErrorStructured(result.code, result.message, requestId),
+      { status: 409 }
+    );
+  }
+
+  if (result.code === "EVENT_NOT_FOUND" || result.code === LIVE_CONTEXT_CODES.EVENT_NOT_FOUND) {
+    return NextResponse.json(
+      jsonErrorStructured(result.code, result.message, requestId),
+      { status: 404 }
+    );
+  }
+
+  return NextResponse.json(
+    jsonErrorStructured(result.code, result.message, requestId),
+    { status: 400 }
+  );
+}

@@ -1,5 +1,5 @@
+import { db, sqliteDb, dbPathForLogging } from "@/db";
 import { randomUUID } from "crypto";
-import { db } from "@/db";
 import {
   accessRequests,
   tenants,
@@ -9,7 +9,9 @@ import {
   auditLog,
   users,
 } from "@/db/schema";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, sql, desc } from "drizzle-orm";
+import { sendAffiliationRejectionEmail } from "@/lib/mailer";
+import * as usersRepo from "@/repos/users.repo";
 
 const MAX_PENDING_PER_USER = 3;
 const APPROVER_ROLES = ["owner", "admin", "manager"] as const;
@@ -42,30 +44,19 @@ export async function createAffiliateRequest(
     return { error: "Club name is required" };
   }
 
-  const pendingCount = await db
-    .select({ count: sql<number>`count(*)` })
-    .from(accessRequests)
-    .where(
-      and(
-        eq(accessRequests.requestedByUserId, userId),
-        eq(accessRequests.status, "PENDING")
-      )
-    );
-  if (Number(pendingCount[0]?.count ?? 0) >= MAX_PENDING_PER_USER) {
-    return { error: "Maximum pending requests reached. Wait for existing requests to be reviewed." };
-  }
-
-  const existing = await db.query.accessRequests.findFirst({
+  // Block if user already has any PENDING or APPROVED AFFILIATE_CLUB request (allow new only after REJECTED)
+  const active = await db.query.accessRequests.findFirst({
     where: and(
       eq(accessRequests.requestedByUserId, userId),
       eq(accessRequests.type, "AFFILIATE_CLUB"),
-      eq(accessRequests.status, "PENDING"),
-      eq(accessRequests.clubName, clubName)
+      sql`${accessRequests.status} IN ('PENDING', 'APPROVED')`
     ),
-    columns: { id: true },
+    columns: { id: true, status: true },
   });
-  if (existing) {
-    return { error: "You already have a pending affiliate request for this club name." };
+  if (active) {
+    return active.status === "PENDING"
+      ? { error: "You already have a pending affiliation request. Wait for it to be reviewed." }
+      : { error: "Your affiliation was already approved. You cannot submit another request." };
   }
 
   const id = randomUUID();
@@ -153,20 +144,29 @@ export async function approveRequest(
   staffUserId: string,
   requestId: string
 ): Promise<{ ok: true } | { error: string }> {
-  const req = await db.query.accessRequests.findFirst({
-    where: eq(accessRequests.id, requestId),
-    columns: {
-      id: true,
-      type: true,
-      status: true,
-      requestedByUserId: true,
-      targetTenantId: true,
-      requestedRole: true,
-      requestedScopeJson: true,
-      clubName: true,
-    },
-  });
-  if (!req) return { error: "Request not found" };
+  if (process.env.NODE_ENV !== "production") {
+    console.log("[approveRequest] called with requestId:", requestId);
+  }
+  // Load request using the same connection we will write with (sqliteDb) to avoid cross-connection mismatch
+  const rawRow = sqliteDb.prepare(
+    `SELECT id, type, status, requested_by_user_id as requestedByUserId, target_tenant_id as targetTenantId,
+     requested_role as requestedRole, requested_scope_json as requestedScopeJson, club_name as clubName
+     FROM access_requests WHERE id = ?`
+  ).get(requestId) as {
+    id: string;
+    type: string;
+    status: string;
+    requestedByUserId: string;
+    targetTenantId: string | null;
+    requestedRole: string | null;
+    requestedScopeJson: string | null;
+    clubName: string | null;
+  } | undefined;
+  if (!rawRow) return { error: "Request not found" };
+  const req = rawRow;
+  if (process.env.NODE_ENV !== "production") {
+    console.log("[approveRequest] loaded row:", { id: req.id, type: req.type, status: req.status, targetTenantId: req.targetTenantId });
+  }
   if (req.status !== "PENDING") return { error: "Request is not pending" };
 
   const ts = now();
@@ -184,114 +184,208 @@ export async function approveRequest(
     if (existingMembership) {
       return { error: "User is already a member of this club" };
     }
-    await db.transaction(async (tx) => {
-      await tx.insert(memberships).values({
-        id: randomUUID(),
-        tenantId: req.targetTenantId!,
-        userId: req.requestedByUserId,
-        role: (req.requestedRole as "owner" | "admin" | "manager" | "staff" | "cambusa" | "pr") || "staff",
-        scopeType: "ALL",
-        scopeLocationIdsJson: req.requestedScopeJson ?? null,
-        createdAt: ts,
-        revokedAt: null,
-      });
-      await tx
-        .update(accessRequests)
-        .set({
-          status: "APPROVED",
-          reviewedAt: ts,
-          reviewedByUserId: staffUserId,
-        })
-        .where(eq(accessRequests.id, requestId));
-      await tx.insert(auditLog).values({
-        id: randomUUID(),
-        tenantId: req.targetTenantId,
-        actorUserId: staffUserId,
-        action: "access_request.approved",
-        entityType: "access_request",
-        entityId: requestId,
-        metaJson: JSON.stringify({ type: "JOIN_CLUB" }),
-        createdAt: ts,
-      });
-    });
+    const membershipId = randomUUID();
+    const role = (req.requestedRole as "owner" | "admin" | "manager" | "staff" | "cambusa" | "pr") || "staff";
+    try {
+      sqliteDb.transaction(() => {
+        sqliteDb.prepare(
+          `INSERT INTO memberships (id, tenant_id, user_id, role, scope_type, scope_location_ids_json, created_at, revoked_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+        ).run(membershipId, req.targetTenantId, req.requestedByUserId, role, "ALL", req.requestedScopeJson ?? null, ts, null);
+        sqliteDb.prepare(
+          `UPDATE access_requests SET status = ?, reviewed_at = ?, reviewed_by_user_id = ? WHERE id = ?`
+        ).run("APPROVED", ts, staffUserId, requestId);
+        sqliteDb.prepare(
+          `INSERT INTO audit_log (id, tenant_id, actor_user_id, action, entity_type, entity_id, meta_json, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+        ).run(randomUUID(), req.targetTenantId, staffUserId, "access_request.approved", "access_request", requestId, JSON.stringify({ type: "JOIN_CLUB" }), ts);
+      })();
+    } catch (txErr) {
+      console.error("[approveRequest] JOIN_CLUB transaction failed:", txErr);
+      throw txErr;
+    }
     return { ok: true };
   }
 
   if (req.type === "AFFILIATE_CLUB") {
     const clubName = req.clubName || "New Club";
-    await db.transaction(async (tx) => {
-      const tenantId = randomUUID();
-      const locationId = randomUUID();
-      const profileId = randomUUID();
-      const slugBase = clubName.toLowerCase().replace(/\s+/g, "-").replace(/[^a-z0-9-]/g, "");
-      let slug = slugBase;
-      let suffix = 0;
-      while (true) {
-        const [existingTenant, existingProfile] = await Promise.all([
-          tx.query.tenants.findFirst({ where: eq(tenants.slug, slug), columns: { id: true } }),
-          tx.query.publicClubProfiles.findFirst({ where: eq(publicClubProfiles.slug, slug), columns: { id: true } }),
-        ]);
-        if (!existingTenant && !existingProfile) break;
-        suffix += 1;
-        slug = `${slugBase}-${suffix}`;
+
+    if (process.env.NODE_ENV !== "production") {
+      console.log("[approveRequest] AFFILIATE_CLUB writes using sqliteDb, path:", dbPathForLogging);
+    }
+
+    // Idempotency: if request already has a tenant (e.g. from a previous partial run), skip creation and only ensure membership + status
+    if (req.targetTenantId) {
+      if (process.env.NODE_ENV !== "production") {
+        console.log("[approveRequest] AFFILIATE_CLUB idempotency branch (targetTenantId already set)", req.targetTenantId);
       }
-      await tx.insert(tenants).values({
-        id: tenantId,
-        name: clubName,
-        slug,
-        type: "club",
-        status: "active",
-        plan: "default",
-        createdAt: ts,
-      });
-      await tx.insert(locations).values({
-        id: locationId,
-        tenantId,
-        name: "Main",
-        timezone: "Europe/Rome",
-        address: null,
-        settingsJson: null,
-        createdAt: ts,
-      });
-      await tx.insert(memberships).values({
-        id: randomUUID(),
-        tenantId,
-        userId: req.requestedByUserId,
-        role: "owner",
-        scopeType: "ALL",
-        scopeLocationIdsJson: null,
-        createdAt: ts,
-        revokedAt: null,
-      });
-      await tx.insert(publicClubProfiles).values({
-        id: profileId,
-        tenantId,
-        slug,
-        displayName: clubName,
-        logoAssetId: null,
-        isPublished: true,
-        createdAt: ts,
-      });
-      await tx
-        .update(accessRequests)
-        .set({
-          status: "APPROVED",
-          reviewedAt: ts,
-          reviewedByUserId: staffUserId,
-          targetTenantId: tenantId,
-        })
-        .where(eq(accessRequests.id, requestId));
-      await tx.insert(auditLog).values({
-        id: randomUUID(),
-        tenantId: null,
-        actorUserId: staffUserId,
-        action: "access_request.approved",
-        entityType: "access_request",
-        entityId: requestId,
-        metaJson: JSON.stringify({ type: "AFFILIATE_CLUB", newTenantId: tenantId }),
-        createdAt: ts,
-      });
-    });
+      const existingMembership = sqliteDb.prepare(
+        `SELECT id FROM memberships WHERE tenant_id = ? AND user_id = ? AND revoked_at IS NULL`
+      ).get(req.targetTenantId, req.requestedByUserId) as { id: string } | undefined;
+      try {
+        sqliteDb.transaction(() => {
+          if (!existingMembership) {
+            sqliteDb.prepare(
+              `INSERT INTO memberships (id, tenant_id, user_id, role, scope_type, scope_location_ids_json, created_at, revoked_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+            ).run(randomUUID(), req.targetTenantId, req.requestedByUserId, "owner", "ALL", null, ts, null);
+          }
+          sqliteDb.prepare(
+            `UPDATE access_requests SET status = ?, reviewed_at = ?, reviewed_by_user_id = ? WHERE id = ?`
+          ).run("APPROVED", ts, staffUserId, requestId);
+        })();
+      } catch (txErr) {
+        console.error("[approveRequest] AFFILIATE_CLUB idempotency transaction failed:", txErr);
+        throw txErr;
+      }
+      return { ok: true };
+    }
+
+    if (process.env.NODE_ENV !== "production") {
+      console.log("[approveRequest] AFFILIATE_CLUB main branch entered (targetTenantId=null, will create tenant)");
+    }
+
+    const tenantId = randomUUID();
+    const locationId = randomUUID();
+    const profileId = randomUUID();
+    const membershipId = randomUUID();
+    if (process.env.NODE_ENV !== "production") {
+      console.log("[approveRequest] Generated ids:", { tenantId, locationId, profileId, membershipId });
+    }
+    const slugBase = clubName.toLowerCase().replace(/\s+/g, "-").replace(/[^a-z0-9-]/g, "");
+    let slug = slugBase;
+    let suffix = 0;
+    while (true) {
+      const existingTenant = sqliteDb.prepare("SELECT id FROM tenants WHERE slug = ?").get(slug) as { id: string } | undefined;
+      const existingProfile = sqliteDb.prepare("SELECT id FROM public_club_profiles WHERE slug = ?").get(slug) as { id: string } | undefined;
+      if (!existingTenant && !existingProfile) break;
+      suffix += 1;
+      slug = `${slugBase}-${suffix}`;
+    }
+
+    try {
+      sqliteDb.transaction(() => {
+        if (process.env.NODE_ENV !== "production") {
+          console.log("[approveRequest] AFFILIATE_CLUB transaction callback entered");
+        }
+        // Re-read request as first statement in this transaction so we use the same connection for UPDATE
+        const txRow = sqliteDb.prepare(
+          `SELECT id, status, club_name, requested_by_user_id FROM access_requests WHERE id = ?`
+        ).get(requestId) as { id: string; status: string; club_name: string | null; requested_by_user_id: string } | undefined;
+        if (!txRow || txRow.status !== "PENDING") {
+          throw new Error(txRow ? "Request is not pending" : "Request not found in transaction");
+        }
+        const updateWhereId = txRow.id;
+        const txClubName = txRow.club_name || "New Club";
+        const txRequestedByUserId = txRow.requested_by_user_id;
+
+        if (process.env.NODE_ENV !== "production") {
+          console.log("[approveRequest] AFFILIATE_CLUB tx:", { requestId, updateWhereId, requestedByUserId: txRequestedByUserId, tenantId });
+        }
+
+        let r: { changes: number; lastInsertRowid: number | bigint };
+        r = sqliteDb.prepare(
+          `INSERT INTO tenants (id, name, slug, type, status, plan, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`
+        ).run(tenantId, txClubName, slug, "club", "active", "default", ts) as { changes: number; lastInsertRowid: number | bigint };
+        if (process.env.NODE_ENV !== "production") console.log("[approveRequest] 1. INSERT tenants -> result.changes =", r.changes);
+        if (r.changes !== 1) throw new Error(`INSERT tenants failed: changes=${r.changes}`);
+
+        r = sqliteDb.prepare(
+          `INSERT INTO locations (id, tenant_id, name, timezone, address, settings_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`
+        ).run(locationId, tenantId, "Main", "Europe/Rome", null, null, ts) as { changes: number; lastInsertRowid: number | bigint };
+        if (process.env.NODE_ENV !== "production") console.log("[approveRequest] 2. INSERT locations -> result.changes =", r.changes);
+        if (r.changes !== 1) throw new Error(`INSERT locations failed: changes=${r.changes}`);
+
+        r = sqliteDb.prepare(
+          `INSERT INTO memberships (id, tenant_id, user_id, role, scope_type, scope_location_ids_json, created_at, revoked_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+        ).run(membershipId, tenantId, txRequestedByUserId, "owner", "ALL", null, ts, null) as { changes: number; lastInsertRowid: number | bigint };
+        if (process.env.NODE_ENV !== "production") console.log("[approveRequest] 3. INSERT memberships -> result.changes =", r.changes);
+        if (r.changes !== 1) throw new Error(`INSERT memberships failed: changes=${r.changes}`);
+
+        r = sqliteDb.prepare(
+          `INSERT INTO public_club_profiles (id, tenant_id, slug, display_name, logo_asset_id, is_published, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`
+        ).run(profileId, tenantId, slug, txClubName, null, 1, ts) as { changes: number; lastInsertRowid: number | bigint };
+        if (process.env.NODE_ENV !== "production") console.log("[approveRequest] 4. INSERT public_club_profiles -> result.changes =", r.changes);
+        if (r.changes !== 1) throw new Error(`INSERT public_club_profiles failed: changes=${r.changes}`);
+
+        r = sqliteDb.prepare(
+          `UPDATE access_requests SET status = ?, reviewed_at = ?, reviewed_by_user_id = ?, target_tenant_id = ? WHERE id = ?`
+        ).run("APPROVED", ts, staffUserId, tenantId, updateWhereId) as { changes: number; lastInsertRowid: number | bigint };
+        if (process.env.NODE_ENV !== "production") {
+          console.log("[approveRequest] 5. UPDATE access_requests SET status=APPROVED, reviewed_at, reviewed_by_user_id, target_tenant_id WHERE id =", updateWhereId, "-> result.changes =", r.changes);
+        }
+        if (r.changes !== 1) {
+          throw new Error(`UPDATE access_requests failed: changes=${r.changes} (expected 1) for id=${updateWhereId}`);
+        }
+
+        // Verify on same connection before commit
+        const insideTx = sqliteDb.prepare(
+          "SELECT status, reviewed_at, target_tenant_id FROM access_requests WHERE id = ?"
+        ).get(updateWhereId) as { status: string; reviewed_at: string | null; target_tenant_id: string | null } | undefined;
+        if (!insideTx || insideTx.status !== "APPROVED" || !insideTx.reviewed_at || !insideTx.target_tenant_id) {
+          throw new Error(`Verification inside transaction failed: ${JSON.stringify(insideTx)}`);
+        }
+
+        r = sqliteDb.prepare(
+          `INSERT INTO audit_log (id, tenant_id, actor_user_id, action, entity_type, entity_id, meta_json, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+        ).run(randomUUID(), null, staffUserId, "access_request.approved", "access_request", requestId, JSON.stringify({ type: "AFFILIATE_CLUB", newTenantId: tenantId }), ts) as { changes: number; lastInsertRowid: number | bigint };
+        if (process.env.NODE_ENV !== "production") console.log("[approveRequest] 6. INSERT audit_log -> result.changes =", r.changes);
+
+        if (process.env.NODE_ENV !== "production") {
+          console.log("[approveRequest] AFFILIATE_CLUB transaction callback finishing (commit will run next)");
+        }
+      })();
+    } catch (txErr) {
+      console.error("[approveRequest] AFFILIATE_CLUB transaction failed:", txErr);
+      throw txErr;
+    }
+
+    if (process.env.NODE_ENV !== "production") {
+      console.log("[approveRequest] Transaction completed (no throw). Running post-tx verification SELECT.");
+    }
+
+    // Post-transaction verification on same connection: must see our writes
+    const afterRow = sqliteDb.prepare(
+      "SELECT id, status, reviewed_at, reviewed_by_user_id, target_tenant_id FROM access_requests WHERE id = ?"
+    ).get(requestId) as { id: string; status: string; reviewed_at: string | null; reviewed_by_user_id: string | null; target_tenant_id: string | null } | undefined;
+    if (!afterRow || afterRow.status !== "APPROVED" || !afterRow.reviewed_at || !afterRow.reviewed_by_user_id || !afterRow.target_tenant_id) {
+      const msg = `Post-tx verification failed: access_requests row not APPROVED. ${JSON.stringify(afterRow)}`;
+      console.error("[approveRequest]", msg);
+      return { error: msg };
+    }
+    const membershipRow = sqliteDb.prepare(
+      "SELECT id, tenant_id, user_id, role FROM memberships WHERE tenant_id = ? AND user_id = ? AND revoked_at IS NULL"
+    ).get(afterRow.target_tenant_id, req.requestedByUserId) as { id: string; tenant_id: string; user_id: string; role: string } | undefined;
+    if (!membershipRow || membershipRow.role !== "owner") {
+      const msg = `Post-tx verification failed: no owner membership for tenant=${afterRow.target_tenant_id} user=${req.requestedByUserId}. ${JSON.stringify(membershipRow)}`;
+      console.error("[approveRequest]", msg);
+      return { error: msg };
+    }
+
+    // In-app notification for the requesting user (approval)
+    const notifId = randomUUID();
+    const notifTitle = "Affiliazione approvata";
+    const notifBody = `La tua richiesta di affiliazione${req.clubName ? ` per "${req.clubName}"` : ""} è stata approvata. Puoi ora accedere all'area del tuo locale da Tavò.`;
+    sqliteDb.prepare(
+      `INSERT INTO notifications (id, user_id, type, title, body, meta_json, read_at, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(
+      notifId,
+      req.requestedByUserId,
+      "affiliation_approved",
+      notifTitle,
+      notifBody,
+      JSON.stringify({ requestId, clubName: req.clubName, tenantId: afterRow.target_tenant_id }),
+      null,
+      ts
+    );
+
+    if (process.env.NODE_ENV !== "production") {
+      console.log("[approveRequest] AFFILIATE_CLUB success:", { requestId: afterRow.id, target_tenant_id: afterRow.target_tenant_id, membershipId: membershipRow.id });
+    }
     return { ok: true };
   }
 
@@ -302,37 +396,66 @@ export async function rejectRequest(
   staffUserId: string,
   requestId: string,
   noteFromAdmin?: string
-): Promise<{ ok: true } | { error: string }> {
-  const req = await db.query.accessRequests.findFirst({
-    where: eq(accessRequests.id, requestId),
-    columns: { id: true, status: true, targetTenantId: true },
-  });
-  if (!req) return { error: "Request not found" };
+): Promise<{ ok: true; requestedByUserId: string } | { error: string }> {
+  // Load with sqliteDb so we use the same connection we write to (avoid split-brain with getLatestAffiliationRequestForUser reads)
+  const rawRow = sqliteDb.prepare(
+    `SELECT id, status, target_tenant_id as targetTenantId, requested_by_user_id as requestedByUserId, type, club_name as clubName
+     FROM access_requests WHERE id = ?`
+  ).get(requestId) as {
+    id: string;
+    status: string;
+    targetTenantId: string | null;
+    requestedByUserId: string;
+    type: string;
+    clubName: string | null;
+  } | undefined;
+  if (!rawRow) return { error: "Request not found" };
+  const req = rawRow;
   if (req.status !== "PENDING") return { error: "Request is not pending" };
 
-  const ts = new Date().toISOString();
-  await db.transaction(async (tx) => {
-    await tx
-      .update(accessRequests)
-      .set({
-        status: "REJECTED",
-        reviewedAt: ts,
-        reviewedByUserId: staffUserId,
-        noteFromAdmin: noteFromAdmin?.trim() || null,
-      })
-      .where(eq(accessRequests.id, requestId));
-    await tx.insert(auditLog).values({
-      id: randomUUID(),
-      tenantId: req.targetTenantId ?? undefined,
-      actorUserId: staffUserId,
-      action: "access_request.rejected",
-      entityType: "access_request",
-      entityId: requestId,
-      metaJson: noteFromAdmin ? JSON.stringify({ noteFromAdmin }) : "{}",
-      createdAt: ts,
-    });
+  const ts = now();
+  sqliteDb.transaction(() => {
+    sqliteDb.prepare(
+      `UPDATE access_requests SET status = ?, reviewed_at = ?, reviewed_by_user_id = ?, note_from_admin = ? WHERE id = ?`
+    ).run("REJECTED", ts, staffUserId, noteFromAdmin?.trim() || null, requestId);
+    sqliteDb.prepare(
+      `INSERT INTO audit_log (id, tenant_id, actor_user_id, action, entity_type, entity_id, meta_json, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(randomUUID(), req.targetTenantId ?? null, staffUserId, "access_request.rejected", "access_request", requestId, noteFromAdmin ? JSON.stringify({ noteFromAdmin }) : "{}", ts);
+  })();
+
+  // In-app notification for the requesting user
+  const notifId = randomUUID();
+  const title = "Richiesta di affiliazione rifiutata";
+  const body = noteFromAdmin?.trim()
+    ? `La tua richiesta di affiliazione${req.clubName ? ` per "${req.clubName}"` : ""} è stata rifiutata. Puoi inviare una nuova richiesta. Note: ${noteFromAdmin}`
+    : `La tua richiesta di affiliazione${req.clubName ? ` per "${req.clubName}"` : ""} è stata rifiutata. Puoi inviare una nuova richiesta quando vuoi.`;
+  sqliteDb.prepare(
+    `INSERT INTO notifications (id, user_id, type, title, body, meta_json, read_at, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+  ).run(notifId, req.requestedByUserId, "affiliation_rejected", title, body, JSON.stringify({ requestId, clubName: req.clubName }), null, ts);
+
+  // Email: integration point (optional; send if mailer is configured)
+  sendAffiliationRejectionEmailIfConfigured(req.requestedByUserId, { requestId, clubName: req.clubName, noteFromAdmin }).catch((err) => {
+    if (process.env.NODE_ENV !== "production") console.warn("[requests] sendAffiliationRejectionEmailIfConfigured failed:", err);
   });
-  return { ok: true };
+
+  return { ok: true, requestedByUserId: req.requestedByUserId };
+}
+
+/** Optional: send rejection email if SMTP configured. Non-blocking. */
+async function sendAffiliationRejectionEmailIfConfigured(
+  requestedByUserId: string,
+  ctx: { requestId: string; clubName: string | null; noteFromAdmin?: string | null }
+): Promise<void> {
+  const user = await usersRepo.findById(requestedByUserId);
+  if (!user?.email) return;
+  await sendAffiliationRejectionEmail({
+    to: user.email,
+    displayName: user.displayName,
+    clubName: ctx.clubName,
+    noteFromAdmin: ctx.noteFromAdmin,
+  });
 }
 
 export type StaffAccessRequestItem = {
@@ -404,32 +527,55 @@ export async function listStaffAccessRequests(
   return filtered as StaffAccessRequestItem[];
 }
 
-/** List PENDING AFFILIATE_CLUB requests (admin only). */
+/** List PENDING AFFILIATE_CLUB requests (admin only). Uses sqliteDb so reads see the same DB as approveRequest writes. */
 export async function listPendingAffiliationRequests(): Promise<StaffAccessRequestItem[]> {
-  const rows = await db
-    .select({
-      id: accessRequests.id,
-      type: accessRequests.type,
-      status: accessRequests.status,
-      requestedByUserId: accessRequests.requestedByUserId,
-      targetTenantId: accessRequests.targetTenantId,
-      requestedRole: accessRequests.requestedRole,
-      clubName: accessRequests.clubName,
-      city: accessRequests.city,
-      address: accessRequests.address,
-      instagram: accessRequests.instagram,
-      contactPhone: accessRequests.contactPhone,
-      noteFromUser: accessRequests.noteFromUser,
-      createdAt: accessRequests.createdAt,
-      requestedByEmail: users.email,
-    })
-    .from(accessRequests)
-    .innerJoin(users, eq(accessRequests.requestedByUserId, users.id))
-    .where(
-      and(
-        eq(accessRequests.status, "PENDING"),
-        eq(accessRequests.type, "AFFILIATE_CLUB")
-      )
-    );
-  return rows as StaffAccessRequestItem[];
+  if (process.env.NODE_ENV !== "production") {
+    console.log("[requests] listPendingAffiliationRequests using sqliteDb, path:", dbPathForLogging);
+  }
+  const stmt = sqliteDb.prepare(`
+    SELECT
+      ar.id,
+      ar.type,
+      ar.status,
+      ar.requested_by_user_id AS requestedByUserId,
+      ar.target_tenant_id AS targetTenantId,
+      ar.requested_role AS requestedRole,
+      ar.club_name AS clubName,
+      ar.city,
+      ar.address,
+      ar.instagram,
+      ar.contact_phone AS contactPhone,
+      ar.note_from_user AS noteFromUser,
+      ar.created_at AS createdAt,
+      u.email AS requestedByEmail
+    FROM access_requests ar
+    INNER JOIN users u ON ar.requested_by_user_id = u.id
+    WHERE ar.status = 'PENDING' AND ar.type = 'AFFILIATE_CLUB'
+  `);
+  const rows = stmt.all() as StaffAccessRequestItem[];
+  if (process.env.NODE_ENV !== "production" && rows.length > 0) {
+    console.log("[requests] listPendingAffiliationRequests returned", rows.length, "rows, ids:", rows.map((r) => r.id));
+  }
+  return rows;
+}
+
+/** Latest AFFILIATE_CLUB request for a user (for client status display). Uses sqliteDb so reads see the same DB as approveRequest writes. */
+export async function getLatestAffiliationRequestForUser(
+  userId: string
+): Promise<{ id: string; status: string; clubName: string | null; createdAt: string } | null> {
+  if (process.env.NODE_ENV !== "production") {
+    console.log("[requests] getLatestAffiliationRequestForUser using sqliteDb, path:", dbPathForLogging, "userId:", userId);
+  }
+  const stmt = sqliteDb.prepare(`
+    SELECT id, status, club_name AS clubName, created_at AS createdAt
+    FROM access_requests
+    WHERE requested_by_user_id = ? AND type = 'AFFILIATE_CLUB'
+    ORDER BY created_at DESC, id DESC
+    LIMIT 1
+  `);
+  const row = stmt.get(userId) as { id: string; status: string; clubName: string | null; createdAt: string } | undefined;
+  if (process.env.NODE_ENV !== "production") {
+    console.log("[requests] getLatestAffiliationRequestForUser result:", row ? { id: row.id, status: row.status } : null);
+  }
+  return row ?? null;
 }

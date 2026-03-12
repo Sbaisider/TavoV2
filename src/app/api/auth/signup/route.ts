@@ -29,7 +29,7 @@ export async function POST(request: NextRequest) {
       password: String(password),
     });
     return NextResponse.json(
-      jsonSuccess({ message: result.message }, requestId),
+      jsonSuccess({ status: result.status }, requestId),
       { status: 201 }
     );
   } catch (e) {

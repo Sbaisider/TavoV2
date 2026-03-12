@@ -1,9 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
 import { jsonSuccess, jsonErrorStructured, jsonError } from "@/lib/api-response";
 import { getOrCreateRequestId } from "@/lib/request-id";
 import { register as registerService, AuthError, AuthErrorCode } from "@/services/auth.service";
 
 export const runtime = "nodejs";
+
+const bodySchema = z.object({
+  displayName: z.string().min(1, "Nome richiesto").transform((s) => s.trim()),
+  email: z.string().email("Email non valida").transform((s) => s.trim().toLowerCase()),
+  password: z.string().min(8, "Password almeno 8 caratteri"),
+});
 
 export async function POST(request: NextRequest) {
   const requestId = getOrCreateRequestId(request.headers);
@@ -16,8 +23,17 @@ export async function POST(request: NextRequest) {
       { status: 400 }
     );
   }
+  const parsed = bodySchema.safeParse(body);
+  if (!parsed.success) {
+    const first = parsed.error.flatten().fieldErrors;
+    const msg = Object.values(first).flat().join(" ") || "Dati non validi";
+    return NextResponse.json(
+      jsonErrorStructured("VALIDATION_ERROR", msg, requestId, parsed.error.flatten()),
+      { status: 400 }
+    );
+  }
   try {
-    const result = await registerService(body as Record<string, unknown>);
+    const result = await registerService(parsed.data);
     return NextResponse.json(
       jsonSuccess({ status: result.status }, requestId),
       { status: 201 }

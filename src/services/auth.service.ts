@@ -6,8 +6,7 @@
 import { hash, compare } from "bcryptjs";
 import { randomUUID } from "crypto";
 import { z } from "zod";
-import * as otplib from "otplib";
-const { authenticator } = otplib;
+import { generateSecret, generateURI, verify } from "otplib";
 import * as usersRepo from "@/repos/users.repo";
 import * as tenantsRepo from "@/repos/tenants.repo";
 import * as userTenantsRepo from "@/repos/userTenants.repo";
@@ -175,7 +174,7 @@ export async function login(input: z.infer<typeof loginSchema>): Promise<LoginRe
       tenant: { id: "system", name: "Admin", slug: "admin", type: "club" },
       role: "admin",
       sessionToken,
-      redirectTo: "/console/admin",
+      redirectTo: "/app/admin",
     };
   }
 
@@ -185,7 +184,7 @@ export async function login(input: z.infer<typeof loginSchema>): Promise<LoginRe
     const tenant = await tenantsRepo.findById(m.tenantId);
     if (tenant) tenantsWithMembership.push({ tenant, role: m.role });
   }
-  tenantsWithMembership.sort((a, b) => (a.tenant?.type === "personal" ? -1 : b.tenant?.type === "personal" ? 1 : 0));
+  tenantsWithMembership.sort((a, b) => (a.tenant?.type === "club" ? -1 : b.tenant?.type === "club" ? 1 : 0));
   const chosen = tenantsWithMembership[0];
 
   if (membershipsList.length === 0) {
@@ -208,6 +207,9 @@ export async function login(input: z.infer<typeof loginSchema>): Promise<LoginRe
 
   if (!chosen) throw new AuthError(AuthErrorCode.INVALID_CREDENTIALS, "Tenant non trovato");
 
+  if (!chosen.tenant) throw new AuthError(AuthErrorCode.INVALID_CREDENTIALS, "Tenant non trovato");
+  const tenant = chosen.tenant;
+
   if (user.totpEnabled) {
     const challengeId = randomUUID();
     const expiresAt = now + 5 * 60 * 1000;
@@ -228,17 +230,17 @@ export async function login(input: z.infer<typeof loginSchema>): Promise<LoginRe
     uid: user.id,
     email: user.email,
     name: user.displayName,
-    tenantId: chosen.tenant.id,
+    tenantId: tenant.id,
     role: chosen.role,
   });
 
   return {
     user: { id: user.id, email: user.email, displayName: user.displayName },
     tenant: {
-      id: chosen.tenant.id,
-      name: chosen.tenant.name,
-      slug: chosen.tenant.slug,
-      type: chosen.tenant.type,
+      id: tenant.id,
+      name: tenant.name,
+      slug: tenant.slug,
+      type: tenant.type,
     },
     role: chosen.role,
     sessionToken,
@@ -290,8 +292,8 @@ export async function verify2fa(input: z.infer<typeof verify2faSchema>): Promise
     throw new AuthError(AuthErrorCode.TWO_FACTOR_INVALID, "Configurazione 2FA non valida.");
   }
 
-  const valid = authenticator.verify({ token: code, secret });
-  if (!valid) {
+  const result = await verify({ token: code, secret });
+  if (!result.valid) {
     throw new AuthError(AuthErrorCode.TWO_FACTOR_INVALID, "Codice non valido.");
   }
 
@@ -312,7 +314,7 @@ export async function verify2fa(input: z.infer<typeof verify2faSchema>): Promise
       tenant: { id: "system", name: "Admin", slug: "admin", type: "club" },
       role: "admin",
       sessionToken,
-      redirectTo: "/console/admin",
+      redirectTo: "/app/admin",
     };
   }
 
@@ -322,10 +324,10 @@ export async function verify2fa(input: z.infer<typeof verify2faSchema>): Promise
     const tenant = await tenantsRepo.findById(m.tenantId);
     if (tenant) tenantsWithMembership.push({ tenant, role: m.role });
   }
-  tenantsWithMembership.sort((a, b) => (a.tenant?.type === "personal" ? -1 : b.tenant?.type === "personal" ? 1 : 0));
+  tenantsWithMembership.sort((a, b) => (a.tenant?.type === "club" ? -1 : b.tenant?.type === "club" ? 1 : 0));
   const chosen = tenantsWithMembership[0];
 
-  if (membershipsList.length === 0 || !chosen) {
+  if (membershipsList.length === 0 || !chosen || !chosen.tenant) {
     const sessionToken = await createSessionToken({
       uid: user.id,
       email: user.email,
@@ -342,21 +344,22 @@ export async function verify2fa(input: z.infer<typeof verify2faSchema>): Promise
     };
   }
 
+  const tenant = chosen.tenant;
   const sessionToken = await createSessionToken({
     uid: user.id,
     email: user.email,
     name: user.displayName,
-    tenantId: chosen.tenant.id,
+    tenantId: tenant.id,
     role: chosen.role,
   });
 
   return {
     user: { id: user.id, email: user.email, displayName: user.displayName },
     tenant: {
-      id: chosen.tenant.id,
-      name: chosen.tenant.name,
-      slug: chosen.tenant.slug,
-      type: chosen.tenant.type,
+      id: tenant.id,
+      name: tenant.name,
+      slug: tenant.slug,
+      type: tenant.type,
     },
     role: chosen.role,
     sessionToken,
@@ -372,7 +375,7 @@ export type MeResult = {
   totpEnabled: boolean;
 };
 
-export async function me(session: { uid: string; role?: string }): Promise<MeResult> {
+export async function me(session: { uid: string; role?: string; tenantId?: string }): Promise<MeResult> {
   const user = await usersRepo.findById(session.uid);
   if (!user) throw new AuthError(AuthErrorCode.INVALID_CREDENTIALS, "Sessione non valida");
   if (user.disabledAt) throw new AuthError(AuthErrorCode.INVALID_CREDENTIALS, "Account disabilitato");
@@ -387,8 +390,7 @@ export async function me(session: { uid: string; role?: string }): Promise<MeRes
     };
   }
 
-  const membership = await userTenantsRepo.findFirstByUserId(session.uid);
-  if (!membership) {
+  if (session.tenantId === "system" || !session.tenantId) {
     return {
       user: { id: user.id, email: user.email, displayName: user.displayName },
       tenant: { id: "system", name: "Customer", slug: "customer", type: "personal" },
@@ -398,13 +400,36 @@ export async function me(session: { uid: string; role?: string }): Promise<MeRes
     };
   }
 
-  const tenant = await tenantsRepo.findById(membership.tenantId);
-  if (!tenant) throw new AuthError(AuthErrorCode.INVALID_CREDENTIALS, "Tenant non trovato");
+  const membership = await userTenantsRepo.findByUserAndTenant(session.uid, session.tenantId);
+  const tenant = await tenantsRepo.findById(session.tenantId);
+  if (membership && tenant) {
+    return {
+      user: { id: user.id, email: user.email, displayName: user.displayName },
+      tenant: { id: tenant.id, name: tenant.name, slug: tenant.slug, type: tenant.type },
+      role: membership.role,
+      emailVerified: Boolean(user.emailVerifiedAt),
+      totpEnabled: Boolean(user.totpEnabled),
+    };
+  }
+
+  const fallbackMembership = await userTenantsRepo.findFirstByUserId(session.uid);
+  if (!fallbackMembership) {
+    return {
+      user: { id: user.id, email: user.email, displayName: user.displayName },
+      tenant: { id: "system", name: "Customer", slug: "customer", type: "personal" },
+      role: "customer",
+      emailVerified: Boolean(user.emailVerifiedAt),
+      totpEnabled: Boolean(user.totpEnabled),
+    };
+  }
+
+  const fallbackTenant = await tenantsRepo.findById(fallbackMembership.tenantId);
+  if (!fallbackTenant) throw new AuthError(AuthErrorCode.INVALID_CREDENTIALS, "Tenant non trovato");
 
   return {
     user: { id: user.id, email: user.email, displayName: user.displayName },
-    tenant: { id: tenant.id, name: tenant.name, slug: tenant.slug, type: tenant.type },
-    role: membership.role,
+    tenant: { id: fallbackTenant.id, name: fallbackTenant.name, slug: fallbackTenant.slug, type: fallbackTenant.type },
+    role: fallbackMembership.role,
     emailVerified: Boolean(user.emailVerifiedAt),
     totpEnabled: Boolean(user.totpEnabled),
   };
@@ -613,9 +638,9 @@ export type TwoFASetupResult = { otpauthUrl: string; secret: string };
 export async function twoFASetup(userId: string): Promise<TwoFASetupResult> {
   const user = await usersRepo.findById(userId);
   if (!user) throw new AuthError(AuthErrorCode.INVALID_CREDENTIALS, "Utente non trovato");
-  const secret = authenticator.generateSecret();
+  const secret = generateSecret();
   const appName = "Tavo";
-  const otpauthUrl = authenticator.keyuri(user.email, appName, secret);
+  const otpauthUrl = generateURI({ issuer: appName, label: user.email, secret });
   const enc = encryptPlaintext(secret);
   await usersRepo.setTotpSecret(userId, enc);
   return { otpauthUrl, secret };
@@ -630,8 +655,8 @@ export async function twoFAEnable(userId: string, code: string): Promise<void> {
   } catch {
     throw new AuthError(AuthErrorCode.TWO_FACTOR_INVALID, "Configurazione non valida.");
   }
-  const valid = authenticator.verify({ token: code, secret });
-  if (!valid) throw new AuthError(AuthErrorCode.TWO_FACTOR_INVALID, "Codice non valido.");
+  const result = await verify({ token: code, secret });
+  if (!result.valid) throw new AuthError(AuthErrorCode.TWO_FACTOR_INVALID, "Codice non valido.");
   await usersRepo.setTotpEnabled(userId, true);
 }
 
@@ -646,7 +671,7 @@ export async function twoFADisable(userId: string, code: string): Promise<void> 
   } catch {
     throw new AuthError(AuthErrorCode.TWO_FACTOR_INVALID, "Configurazione non valida.");
   }
-  const valid = authenticator.verify({ token: code, secret });
-  if (!valid) throw new AuthError(AuthErrorCode.TWO_FACTOR_INVALID, "Codice non valido.");
+  const result = await verify({ token: code, secret });
+  if (!result.valid) throw new AuthError(AuthErrorCode.TWO_FACTOR_INVALID, "Codice non valido.");
   await usersRepo.setTotpEnabled(userId, false);
 }

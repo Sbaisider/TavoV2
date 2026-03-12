@@ -1,0 +1,432 @@
+# Tavò — Safe Implementation Roadmap (Spec alignment)
+
+This document maps the current codebase to **TAVO_SYSTEM_SPEC.md**, lists what to preserve, identifies gaps, and recommends a low-risk implementation order.
+
+---
+## 0. Roadmap status (current)
+
+### Completed steps
+
+- **Step 1: Slug-based club routes with backward-compatible redirects** — Club area is slug-based; `clubSlug` → tenant resolution and membership check in layout; ClubNav uses slug for links.
+- **Step 2: Hub — personal workspace + spaces list** — `/app/personal` added as personal workspace landing; hub shows “I tuoi spazi” with Spazio personale card and club cards (from memberships), linking to `/app/club/[clubSlug]`.
+- **Step 3: Space switcher (topbar)** — A compact space switcher was added to the shared `AppHeader`. It is visible only where `AppHeader` is already shown (hub, personal, notifiche, etc.). The switcher is navigation-only: it does not mutate session or current-tenant state. Current context and label are derived from the route/pathname only. Personal workspace and club spaces (from memberships) are listed; club entries link to `/app/club/[clubSlug]`. Admin and club layouts are unchanged (no switcher on those routes).
+- **Step 4: One open event per tenant** — **Status: Completed.** Ensures that each tenant (club) can have at most one event with `status = "open"` at a time. **Implementation:** (1) Service-level guard in `event.service.ts`: `transitionEventStatus` validates allowed status transitions and prevents opening a second event when another is already open; returns `OPEN_EVENT_CONFLICT` and API responds with 409. (2) Database-level enforcement: partial unique index on `events(tenant_id) WHERE status = 'open'` in migration `drizzle/0010_events_one_open_per_tenant.sql`. **Invariant:** A tenant cannot have more than one event with `status = "open"`; enforced at both service layer and database layer.
+
+- **Event creation flow (post–Step 4)** — **Status: Completed.** A full event creation flow is in place. **API:** POST `/api/events` (`src/app/api/events/route.ts`) — requires authenticated session and tenant role **owner or manager** (per TAVO_SYSTEM_SPEC §8.7; platform admin is not a club operational role); accepts JSON payload (tenantId, locationId, name, dateStart, dateEnd, visibility, currency); returns standard envelope `{ "ok": true, "data": ..., "requestId": "..." }`. **Service:** `event.service.ts` — `createEvent(payload, actorUserId)` generates event ID, sets default status to `draft`, calls repository create, and writes audit log with `action: "event.created"`. **Repository:** `events.repo.ts` — `create(data)` performs the database insert. **Domain rule:** New events are never created with status `open`; default status is `draft`. Opening an event is done only via POST `/api/events/[eventId]/transition`, which is validated by `transitionEventStatus` and the partial unique index, preserving the one-open-per-tenant invariant. **Seed script:** `scripts/seed-pr-list.ts` creates events with `status: "draft"` (no longer `open`) so the seed does not violate the invariant.
+
+- **Step 5: Serate UI (list + detail)** — **Status: Completed.** First full Serate UI for clubs. **Club navigation:** ClubNav now includes “Serate” linking to `/app/club/[clubSlug]/serate`. **List page** (`src/app/app/club/[clubSlug]/serate/page.tsx`): lists events for the current tenant with status badge, “Crea serata” button, open/close actions per status, and link to detail. **Detail page** (`src/app/app/club/[clubSlug]/serate/[eventId]/page.tsx`): displays event name, dateStart, dateEnd, status, visibility, currency; “Apri serata” / “Chiudi serata” when allowed. **Create event UI:** Inline form on list page (name, dateStart, dateEnd, locationId, visibility, currency); submits to POST `/api/events`, redirects to event detail; new events created with `status = "draft"`. **Backend APIs used:** GET `/api/events?tenantId=...` (list), POST `/api/events` (create), POST `/api/events/[eventId]/transition` (open/close), GET `/api/locations?tenantId=...` (locations for create form). **Verification (smoke test):** Events flow was verified: list loads only tenant events; create works and defaults to draft; detail is tenant-scoped; open and close work; one-open-per-tenant conflict returns 409 and is handled; read-only roles cannot manage (owner and manager only see create and open/close). **Stabilization fix:** Backend allows only `scheduled → open` (not `draft → open`). UI previously showed “Apri” for both draft and scheduled; it now shows “Apri” / “Apri serata” only when event status is `scheduled`, so UI and backend are aligned.
+
+- **Step 9: Event Close / Archive Flow** — **Status: Completed.** Lifecycle **scheduled → open → closed** is fully implemented. **Backend:** `event.service.ts` enforces allowed transitions (scheduled→open, open→closed); invalid transitions (e.g. scheduled→closed, closed→open) are rejected with `INVALID_TRANSITION`. One-open-per-tenant is enforced on open; active event resolver (`getActiveEventForTenant` / `findOpenByTenantId`) returns only events with `status = 'open'`, so after close the event is no longer “active”. **API:** POST `/api/events/[eventId]/transition` requires auth, tenant scope, and RBAC (owner/manager via `SERATA_OPERATIONAL_ROLES`); validates status and delegates to service; returns standard envelope. **UI:** Serate list shows draft/scheduled/open/closed/cancelled with distinct badges; “Apri” only for scheduled, “Chiudi” only for open; closed events remain visible as history with “Dettaglio” link and no open/close buttons. Detail page: “Apri serata” when scheduled, “Chiudi serata” when open; closed events show Panoramica only, no live operational actions. **Note:** Local DB schema recovery (e.g. `formats` table) was resolved separately via `pnpm run db:migrate:formats-recovery` and is not part of Step 9 logic.
+
+- **Step 10: Post-close hardening** — **Status: Completed.** Ensures consistent event state checks and safe reservation reads after close. **Guards:** `requireOpenEvent(tenantId)` resolves the currently open event only (no open event → `NO_ACTIVE_EVENT`); `requireEventOpen(tenantId, eventId)` strictly validates explicit eventId (missing/wrong tenant → `EVENT_NOT_FOUND`, closed → `EVENT_CLOSED`, not open → `EVENT_NOT_OPEN`). **Reservation listing:** With `eventId` — read allowed for scheduled/open/closed; without `eventId` — preferred readable event (open > latest scheduled > latest closed) via `findPreferredReadableEventByTenantId`; no event → empty list (no `NO_ACTIVE_EVENT` on read). **API:** Live-context errors map to 409 (NO_ACTIVE_EVENT, EVENT_NOT_OPEN, EVENT_CLOSED) and 404 (EVENT_NOT_FOUND). This step stabilizes event lifecycle logic and cleanly separates mutation guards from read-safe fallbacks.
+
+### Canonical club routing (current behaviour)
+
+- **Canonical routes:** `/app/club/[clubSlug]` (dashboard), `/app/club/[clubSlug]/serate` (event list), `/app/club/[clubSlug]/serate/[eventId]` (event detail), `/app/club/[clubSlug]/layout-request`. Context from URL; layout resolves tenant by slug and enforces membership; only `type === "club"` allowed.
+- **Club shell:** Header + ClubNav + main under `[clubSlug]/layout.tsx`; ClubNav uses `useParams().clubSlug` for in-club links.
+
+### Backward-compatible redirects in place
+
+- **`/app/club`** — One club membership → `/app/club/{clubSlug}`; otherwise → `/app`. Only club tenants counted.
+- **`/app/club/layout-request`** — One club → `/app/club/{clubSlug}/layout-request`; otherwise → `/app`. No duplicate content; canonical under slug route.
+
+### Next recommended step
+
+- **Step 11: Floor plan request + club capability gating** — Step 10 (post-close hardening) is complete. Next: introduce floor plan requests and gate live tables / reservations on club capability (see §7 below).
+
+### Step 6 — Fully Completed (100%)
+
+- **Functionality:** Introduced **Format** as organizational container per spec §8.2–8.3. Added `formats` table (id, tenant_id, name, description, created_at); added optional `format_id` to `events`. GET `/api/formats?tenantId=...` lists formats (ordered by name ASC); POST `/api/formats` creates format (owner/admin/manager). Event create accepts optional `formatId` (validated tenant-scoped in API and service); list and detail show Format. Create-event form has optional Format dropdown and “Aggiungi format” inline.
+- **Hardening (completion pass):** (1) **DB:** Migration `0012_formats_tenant_name_unique.sql` — UNIQUE(tenant_id, name) on `formats`. (2) **Validation:** Format name required, trimmed, 2–80 chars; description optional, max 500 chars; empty/whitespace-only name rejected. (3) **Service-level tenant safety:** `createEvent` in `event.service.ts` validates that when `formatId` is provided, the format exists and `format.tenantId === payload.tenantId`. (4) **Duplicate format:** POST `/api/formats` checks for existing (tenant_id, name) via `findByNameAndTenantId` before insert and returns 409 `DUPLICATE_FORMAT_NAME`; try/catch on create as fallback for race; UI shows “Un format con questo nome esiste già”. (5) **GET /api/formats:** Results ordered by `name ASC`. (6) **Referential integrity:** Migration `0013_events_format_id_on_delete_set_null.sql` — recreated `events` table with `format_id` FK to `formats(id)` **ON DELETE SET NULL**; deleting a format sets `events.format_id` to NULL for affected rows; partial unique index `events_one_open_per_tenant` restored.
+- **Key decisions:** Format is tenant-scoped only; `format_id` on events nullable; Event remains the Serata instance linked to optional Format.
+- **Files:** `src/db/schema.ts`, `drizzle/0011_formats_and_event_format_id.sql`, `drizzle/0012_formats_tenant_name_unique.sql`, `drizzle/0013_events_format_id_on_delete_set_null.sql`, `src/repos/formats.repo.ts` (incl. `findByNameAndTenantId`), `src/repos/events.repo.ts`, `src/services/event.service.ts`, `src/app/api/formats/route.ts`, `src/app/api/events/route.ts`, Serate pages and clients.
+- **Verification:** Format list/create API returns envelope; tenant isolation (formats and events scoped by tenant); RBAC (only owner/admin/manager create formats and pass formatId on event create); Serate list shows Format column; detail Panoramica shows Format when set; create form has Format dropdown and “Aggiungi format”; build passes; no regressions to event flow (draft default, open from scheduled, one-open-per-tenant).
+
+**Verification (Step 6)**
+
+- Format list/create API returns standard envelope `{ ok, data, requestId }`.
+- Tenant isolation: formats and events scoped by tenant; formatId validated on event create (API and service).
+- RBAC: only owner/admin/manager can create formats and create events with formatId.
+- Serate list: Format column visible; create form has optional Format dropdown and “Aggiungi format”.
+- Serate detail: Panoramica shows Format when event has formatId.
+- No regressions: event creation (draft default), open/close (scheduled → open, one-open-per-tenant) unchanged.
+
+**Smoke test checklist (Step 6 — hardening)**
+
+- Format creation works (name 2–80 chars, description optional max 500).
+- Duplicate format name (same tenant) rejected with 409 and message “Un format con questo nome esiste già”; UI displays the message.
+- Cross-tenant format usage blocked (event create with formatId of another tenant fails; service and API enforce).
+- Events can be created with or without format; events without format render correctly in list and detail.
+- UI shows format correctly in list column and detail Panoramica; dropdown lists only current-tenant formats ordered by name.
+- Event lifecycle unaffected (draft default, scheduled → open, one-open-per-tenant).
+- GET /api/formats returns formats ordered by name ASC.
+
+**Final completion (100%)**
+
+- **Referential integrity:** Migration `0013_events_format_id_on_delete_set_null.sql`: `events` table recreated with `format_id REFERENCES formats(id) ON DELETE SET NULL`; data preserved; partial unique index `events_one_open_per_tenant` recreated. Deleting a format sets `events.format_id` to NULL for linked events.
+- **Duplicate handling:** Explicit check before insert via `formatsRepo.findByNameAndTenantId(tenantId, trimmedName)`; 409 `DUPLICATE_FORMAT_NAME` returned without relying on DB error parsing; try/catch retained as fallback for concurrent inserts.
+- **Final verification:** Format create; duplicate (same tenant) → 409; same name in different tenants allowed; event create with/without format; cross-tenant format blocked; delete format → events.format_id set to NULL; event lifecycle unchanged; UI list/detail/create correct.
+
+### Temporary assumptions (unchanged)
+
+- Session remains single-tenant; slug used for routing/layout only, not in session.
+- Multiple-club users hitting `/app/club` or `/app/club/layout-request` go to `/app`; they can use the space switcher (or direct links) for a specific club.
+- AppHeader (with space switcher) is shown on hub, personal, notifiche, etc.; it remains hidden on `/app/admin` and `/app/club` (admin and club layouts unchanged).
+
+---
+
+## 1. Map of what already exists
+
+### 1.1 Routing and layout
+
+| Area | Current routes / behaviour |
+|------|----------------------------|
+| **Public** | `/` (home), `/discoteche`, `/discoteche/[slug]` (club detail + PR lists), `/accedi`, `/registrati`, `/verifica-email` |
+| **App shell** | `/app` as hub (no auto-redirect); single layout under `src/app/app/layout.tsx` with `AppHeader` |
+| **Hub content** | Hub page: hero, then "I tuoi spazi" (Spazio personale card + club cards from memberships, links to `/app/personal` and `/app/club/[slug]`), then content cards. AppHeader includes a compact space switcher (personal + clubs from memberships); route/pathname is the source of truth for current context; switcher is navigation-only, no session/tenant mutation. |
+| **Club area** | **Canonical:** `/app/club/[clubSlug]` (dashboard), `/app/club/[clubSlug]/serate` (event list), `/app/club/[clubSlug]/serate/[eventId]` (event detail), `/app/club/[clubSlug]/layout-request`. Layout resolves slug to tenant, requires membership; ClubNav uses slug for links. **Redirects:** `/app/club` and `/app/club/layout-request` to single-club slug route or `/app`. Club context from URL. |
+| **Personal / account** | `/app/personal` exists (personal workspace landing). No `/app/account`, `/app/spaces`, or `/app/requests` yet. |
+| **Admin** | `/app/admin`, `/app/admin/affiliations`, `/app/admin/layout-requests`, `/app/admin/clubs`, `/app/admin/users`. Admin layout with `AdminNav`; dashboard links to all four. **Missing:** `/app/admin/floorplans/editor` (spec: Piantine / Admin editor) |
+
+### 1.2 Auth and session
+
+- **Login/register:** Email+password, double opt-in (pending signup → email verify → user + optional personal tenant). 2FA (TOTP) supported.
+- **Session:** JWT in cookie `tavo_session`; payload: `uid`, `email`, `name`, `tenantId`, `role`. **Single tenant per session.** Platform admin: `tenantId: "system"`, `role: "admin"`.
+- **Login behaviour:** Admin → redirect `/app/admin`. Otherwise first membership chosen (club preferred over personal); if no memberships, session is “customer” with `tenantId: "system"`.
+- **APIs:** `/api/auth/login`, `logout`, `me`, `register`, `signup`, `email/verify`, `email/resend`, 2FA setup/verify/enable/disable. `/api/me/memberships` returns user’s tenants + slug/role.
+
+### 1.3 Data model (schema)
+
+- **Users:** `users`, `pendingUsers`, `emailVerificationTokens`; 2FA and lockout fields.
+- **Tenants:** `tenants` (id, name, slug, type `club`|`personal`, status, plan). **Slug exists and is unique.**
+- **Memberships:** `memberships` (tenantId, userId, role, scopeType, scopeLocationIdsJson, revokedAt). Roles: `owner`, `admin`, `manager`, `staff`, `cambusa`, `cassa`, `pr`, `customer`.
+- **Locations:** `locations` (tenantId, name, timezone, address, settingsJson).
+- **Public club:** `publicClubProfiles` (tenantId, slug, displayName, logoAssetId, isPublished).
+- **Events:** `events` (tenantId, locationId, name, dateStart, dateEnd, status, visibility, currency). Status: `draft`, `scheduled`, `open`, `closed`, `cancelled`. **One-open-per-tenant invariant:** at most one event per tenant can have `status = 'open'`; enforced by service (`event.service.ts`) and by partial unique index `events_one_open_per_tenant` (migration `0010_events_one_open_per_tenant.sql`). **Event creation:** New events are created via POST `/api/events` (route in `src/app/api/events/route.ts`); service `createEvent` and repo `events.repo.create`; default status is `draft`. Opening an event is done only via POST `/api/events/[eventId]/transition`, preserving the invariant.
+- **PR:** `prLists` (tenantId, locationId, eventId, name, visibility). `prListEntries` (tenantId, eventId, prListId, userId, guestName, pax, status: REQUESTED|APPROVED|REJECTED|CHECKED_IN|CANCELLED).
+- **Access requests:** `accessRequests` (type AFFILIATE_CLUB | JOIN_CLUB, status PENDING|APPROVED|REJECTED|CANCELLED, targetTenantId, requestedRole, clubName, city, address, …).
+- **Platform / invites / audit:** `platformAdmins`, `invites`, `auditLog`, `notifications`, `authChallenges`.
+
+**Not in schema:** Serata (as separate entity from Event), magazzino (products, stock, locations), beverage recipes, comande, event–staff assignments, analytics aggregates.
+
+### 1.4 Services and APIs
+
+- **auth.service:** register, login, 2FA, email verify, `me`, personal workspace creation, etc.
+- **requests.service:** `createAffiliateRequest`, `createJoinRequest`, `approveRequest`, `rejectRequest`, `listStaffAccessRequests`, `listPendingAffiliationRequests`, `getLatestAffiliationRequestForUser`.
+- **pr.service:** `createEntry`, `approveEntry`, `rejectEntry`, `checkinEntry`, `findMySignup`, `joinPrList`.
+- **public.service:** `listPublishedClubs`, `listClubs`, `getClubBySlug`, `listPublicEventsForClub`.
+- **reservations.service:** Event-scoped table reservations for tavoli; uses Active Event resolver (`getActiveEventForTenant`, `requireActiveEventForTenant`), validates tenant/event/table ownership, and exposes list/create operations behind `/api/club/[clubSlug]/reservations`.
+- **live-table.service:** Live operational state for tavoli per (tenant, event, table) in `event_table_live`; used by `/api/club/[clubSlug]/live-tables` (GET) and `/api/club/[clubSlug]/live-tables/[venueTableId]` (PATCH) to read and update live status, counts, PR name, notes, and payment summary during an open event.
+- **event.service:** `createEvent(payload, actorUserId)` — creates a new event with default status `draft`, writes audit log `event.created`; `transitionEventStatus` — validates allowed event status transitions and enforces one-open-per-tenant; returns structured errors (`OPEN_EVENT_CONFLICT`, `INVALID_TRANSITION`, etc.).
+- **invites.service:** create invite, accept by token (membership created).
+- **Repos:** users, tenants, userTenants (memberships), **events** (create, findById, updateStatus, countOpenByTenantId, etc.), locations, pendingUsers, emailVerificationTokens, platformAdmins, pendingSignups, authChallenges, invites, notifications (read/update).
+
+**API routes (summary):** auth (me, login, logout, register, signup, email verify/resend, 2FA), me/memberships, me/affiliation-status, me/notifications; **events** (GET list with `?tenantId=...`, POST create), **events/[eventId]/transition** (POST, status transition); **locations** (GET list with `?tenantId=...`); affiliations/request; requests/affiliate, requests/join; clubs/join; staff/requests (list, approve, reject), staff/pr-entries (approve, reject, checkin); admin/affiliations (pending, [id]/approve, [id]/reject); public/clubs, public/clubs/[slug], public/clubs/[slug]/events, public/pr-lists/[prListId]/entries; invites/accept; pr-lists/[listId]/me, pr-lists/[listId]/join; **club reservations and live tables** (`/api/club/[clubSlug]/reservations`, `/api/club/[clubSlug]/live-tables`, `/api/club/[clubSlug]/live-tables/[venueTableId]`).
+
+### 1.5 UI components and behaviour
+
+- **AppHeader (hub / shared routes):** Tavò logo, **compact space switcher** (dropdown: Spazio personale → `/app/personal`, club spaces from memberships → `/app/club/[clubSlug]`), Notifiche link, “Cambia account” (logout). Visible on hub, `/app/personal`, notifiche, etc. **Hidden on `/app/admin` and `/app/club`** — admin and club layouts unchanged; no switcher in those shells. Switcher is navigation-only; it does not mutate session or current-tenant state; label and context are derived from the current route/pathname only.
+- **Club header:** “Tavò”, “Spazio affiliato”, “Torna all’area personale”.
+- **ClubNav:** Dashboard, **Serate** (→ `/app/club/[clubSlug]/serate`), Richiesta piantina.
+- **Serate list page:** `/app/club/[clubSlug]/serate` — lists events for the tenant with status badge (draft/scheduled/open/closed/cancelled), “Crea serata” button (owner/manager), open event (scheduled → open), close event (open → closed), link to detail. Create-event form (name, dateStart, dateEnd, locationId, visibility, currency) submits to POST `/api/events` and redirects to event detail.
+- **Serate detail page:** `/app/club/[clubSlug]/serate/[eventId]` — event name, dateStart, dateEnd, status, visibility, currency; “Apri serata” (only when status is scheduled) and “Chiudi serata” (when open) for owner/manager; transitions via POST `/api/events/[eventId]/transition`. Tenant-scoped; no cross-tenant access.
+- **Admin header:** “Tavò”, “Area amministrativa”, “Torna all’area personale”.
+- **Notifiche page:** Lists in-app notifications (affiliation updates, etc.).
+- **Affiliazione page:** Form + status (PENDING / APPROVED / REJECTED); uses `/api/affiliations/request` and `/api/me/affiliation-status`.
+- **Layout request (club):** Form (venue name, city, request type, submission mode, notes); submit button disabled “a breve”.
+- **Admin layout-requests:** Placeholder table (no backend for layout requests yet).
+- **Admin clubs / users:** Placeholder tables (no data loading yet).
+
+### 1.6 What does not exist
+
+- **Routing:** No `/app/account`, `/app/spaces`, `/app/requests`. (Slug-based club routes and `/app/personal` in place.)
+- **Shell:** Space switcher is in place in AppHeader (where header is visible). Sidebar that changes by context (hub vs personal vs club vs admin) not yet unified; role-based club home redirect not implemented.
+- **Serate/Format:** **Format entity added (Step 6):** `formats` table, optional `format_id` on events; GET/POST `/api/formats`; Serate list shows Format column, create form has Format dropdown and “Aggiungi format”, detail Panoramica shows Format. **Serate UI in place:** list, detail, create, open/close; draft default; open only from scheduled; one-open-per-tenant; RBAC. No archive; no full dettaglio (5 sections); no calendar.
+- **Piantine/tavoli:** Floorplan, tavoli, reservations, and live table state foundations now exist (floorplans, venue_tables, `table_reservations`, `event_table_live`), but there is still **no admin floorplan editor route**, no per-serata snapshot/duplication flow, no drag/drop live overrides, and no full Tavoli module beyond the current basic Tavoli + live map screens.
+- **PR spec alignment:** Spec says one list per PR per event; current model is multiple lists per event, entries per list. No PR–reservation link (reservation.pr_id). No performance metrics.
+- **Magazzino, beverage, comande, cambusa, cassa:** None.
+- **Staff/event assignments:** No StaffMember / EventStaffAssignment model.
+- **Analytics:** No module.
+- **Push notifications:** Only in-app notifications exist; no push for Cambusa/Cameriere/Manager.
+
+---
+
+## 2. Comparison against TAVO_SYSTEM_SPEC.md
+
+| Spec section | Spec expectation | Current state | Gap / note |
+|--------------|-------------------|---------------|------------|
+| **§4 Application shell** | `/app` hub; personal workspace visible; sidebar per context; topbar with space switcher, title, notifications, user menu | Hub has personal + spaces list; `/app/personal` in place; **space switcher in AppHeader** (hub, personal, notifiche; hidden on admin/club); different headers per area (club/admin unchanged) | Unify topbar where possible; sidebar per context |
+| **§5 Routing** | `/app`, `/app/personal`, `/app/account`, `/app/spaces`, `/app/requests`; `/app/club/[clubSlug]` and children; `/app/admin` and children including floorplans/editor | Club slug-based with redirects; `/app/personal` in place; hub shows spaces list; missing account, spaces, requests; admin missing floorplans/editor | Add account/spaces/requests if needed; add admin floorplans/editor |
+| **§7 Sidebar club** | Dashboard, Serate, Tavoli, PR, Staff, Magazzino, Analytics, Impostazioni | ClubNav: Dashboard, **Serate**, Richiesta piantina | Add Tavoli, PR, Staff, Magazzino, Analytics, Impostazioni; “Clienti” excluded per spec |
+| **§8 Serate** | Format + Serata; states Draft, Scheduled, Open, Closed, Cancelled; one Open per club; only Owner/Manager open/close; archive; chiusura con warning; modifiche limitate post-Closed | Events with draft/scheduled/open/closed/cancelled; **one-open-per-tenant enforced**; **Format added:** formats table, optional format_id on events; GET/POST formats API; Serate list/detail/create show Format. **Serate UI:** list + detail + create + open/close; transition API; open only from scheduled (UI aligned); **owner and manager only** (per §8.7; platform admin excluded) | Archive view; close warning + limited edits |
+| **§10 Piantine** | Multiple floorplans per club; selection per serata; snapshot per serata; edit only in event context | No floorplan model or editor in repo | New module; can align with FLOORPLAN_TEMPLATE_LOGIC.md later |
+| **§11–12 Tavoli / prenotazioni** | Tavoli from floorplan; states Free/Reserved/Occupied; payment separate; prenotazioni with per-person payment; walk-in → prenotazione rapida | None | New module |
+| **§13 PR** | One list per PR per event; list entries (invitati); performance (invitati, entrati, conversione, tavoli, valore); PR on reservation, not on table | Multiple lists per event; entries; approve/reject/checkin; no performance; no reservation link | Add UNIQUE(event_id, pr_id) or equivalent; add performance metrics; later link PR to reservations |
+| **§14–15 Ruoli / permessi** | owner, manager, pr, cameriere, cambusa, cassa; Owner ≠ Manager; one role per club; home club role-aware | Roles: owner, admin, manager, staff, cambusa, pr, customer (no cassa); “admin” used for platform; no role-based club landing | Add cassa; clarify admin vs owner; role-based redirect at `/app/club/[clubSlug]` |
+| **§17 Dettaglio serata** | 5 sections: Panoramica, Tavoli, Liste PR, Staff, Note | Serate detail page with Panoramica-style fields (name, dates, status, visibility, currency); open/close actions | Add full 5 sections (Tavoli, Liste PR, Staff, Note) |
+| **§18 Staff/assegnazioni** | StaffMember, StaffRole, EventStaffAssignment | None | New model + UI later |
+| **§19 Push** | Push for Cambusa, Cameriere, Manager | In-app only | Add push later |
+| **§20–26 Magazzino / OCR / beverage / inventari / statistiche** | Central + bar + cambusa; OCR bozza + conferma; catalogo unico; categorie; ricette; comande; inventari; reintegro | None | New modules |
+| **§27 Analytics** | Trend aggregati (serate, tavoli, PR, consumi) | None | New module |
+| **§28 Admin** | Dashboard, Affiliazioni, Club, Utenti, Piantine richieste, Piantine/Admin editor | All except floorplan editor and real data for clubs/users/layout-requests | Add admin floorplans/editor; wire clubs/users (and layout-requests) to data |
+
+---
+
+## 3. Modules/features to preserve
+
+- **Auth pipeline:** Registration (double opt-in), login, 2FA, email verification, session cookie, logout. No rewrite.
+- **Session shape:** Keep `uid`, `email`, `name`, `tenantId`, `role`; extend later (e.g. current space slug for UX) without breaking existing consumers.
+- **Tenants and slug:** `tenants.slug` is unique and used in public club URLs and memberships API; keep as source of truth for “club identity”.
+- **Memberships and RBAC:** `requireMembership`, `requireRole`, `requireTenantRole`, `requireApproverRole`; keep and reuse for club-scoped APIs. Extend roles (e.g. cassa) in schema without removing existing ones.
+- **Access requests:** AFFILIATE_CLUB and JOIN_CLUB flow (create, approve, reject, list pending, list staff, notifications). Full flow preserved.
+- **PR lists and entries:** Create entry, approve/reject/checkin by staff; join by user; list by event/club. Keep API and service; evolve toward “one list per PR per event” where needed.
+- **Public club and events:** `getClubBySlug`, `listPublicEventsForClub`, public clubs/events/PR list APIs. Used by `/discoteche/[slug]`; keep.
+- **Invites:** Create and accept invite → membership. Keep.
+- **Admin structure:** Layout, nav, dashboard, affiliations (with real approve/reject). Keep; add only new pages and data wiring.
+- **Club area structure:** Layout, ClubNav, dashboard page, layout-request page. Keep; extend with slug and new nav items.
+- **Hub page and affiliazione:** Keep; extend hub with “my spaces” and links to personal/clubs.
+- **Notifiche:** Keep; extend for more types if needed.
+- **Policies:** `requireVerifiedEmail` and any other policy helpers. Keep.
+- **DB/repos:** All existing tables and repos; add new tables and migrations incrementally.
+
+---
+
+## 4. Gaps (concise)
+
+1. **Routing:** No `/app/account`, `/app/spaces`, `/app/requests`.
+2. **Shell:** Space switcher is in place in AppHeader (where header is visible). Remaining gaps: no unified “current space” indicator in topbar independent of route; no sidebar that switches by context (hub / personal / club / admin).
+3. **Multi-club UX:** Session is single-tenant; no “switch space” that keeps page or falls back to dashboard.
+4. **Serate/Event:** **Serate UI in place:** list, detail, create, open/close; **Format added (Step 6):** formats table, optional format_id, formats API, UI. Create defaults to `draft`; open only from `scheduled`; one-open-per-tenant enforced (service + DB). No archive; no full dettaglio (5 sections); no calendar.
+5. **Sidebar club:** Dashboard and **Serate** and Richiesta piantina in ClubNav; missing Tavoli, PR, Staff, Magazzino, Analytics, Impostazioni.
+6. **Roles:** Roles: owner, admin, manager, staff, cambusa, cassa, pr, customer; “admin” used for platform — align naming with spec (owner vs manager; platform admin separate).
+7. **Role-based club home:** No redirect to PR/cameriere/cambusa/cassa area by role at `/app/club/[clubSlug]`.
+8. **Piantine/tavoli:** No data model, no editor, no snapshot-per-serata, no tavoli or reservations.
+9. **PR:** No “one list per PR per event”; no performance metrics; no link to reservations (reservation.pr_id).
+10. **Magazzino, beverage, comande, cambusa, cassa, inventari, analytics:** All missing.
+11. **Admin:** No floorplan editor route; clubs/users/layout-requests not wired to real data.
+12. **Push:** Only in-app notifications; no push for Cambusa/Cameriere/Manager.
+
+---
+
+## 5. Recommended implementation order (low risk)
+
+Order is incremental: each step builds on the previous and avoids big-bang rewrites.
+
+1. **Slug-based club routes (compat)** ✅ **Done**  
+   - Canonical routes: `/app/club/[clubSlug]`, `/app/club/[clubSlug]/layout-request`. Layout resolves slug → tenant, requires membership.  
+   - Redirects: `/app/club` and `/app/club/layout-request` → single-club slug route or `/app`. Only club tenants counted.  
+   - **Risk:** Low. No change to auth or session shape; only routing and redirects.
+
+2. **Hub: personal + spaces list** ✅ **Done**  
+   - `/app/personal` added as personal workspace landing. Hub shows “I tuoi spazi”: Spazio personale card (→ `/app/personal`) and one card per club (→ `/app/club/[slug]`) from memberships.  
+   - **Risk:** Low. Additive routes and UI; no auth/session change.
+
+3. **Space switcher (topbar)** ✅ **Done**  
+   - Compact space switcher added to shared `AppHeader`. Visible where AppHeader is shown (hub, personal, notifiche, etc.); hidden on `/app/admin` and `/app/club`. Navigation-only: no session or current-tenant mutation; route/pathname is the source of truth for label and context. Dropdown: Spazio personale (→ `/app/personal`) + clubs from memberships (→ `/app/club/[clubSlug]`).  
+   - **Audit gaps addressed:** (1) **§4.7 Cambio spazio:** Club layout includes **ClubSpaceSwitcher**; `getSpaceSwitchHref(pathname, target)` preserves /serate and /layout-request when switching between clubs; event IDs not carried across tenants. (2) **§4.5 Page title:** AppHeader shows page title (getAppPageTitle) for /app, /app/personal, /app/notifiche.  
+   - **Risk:** Low. UI + navigation only; session unchanged.
+
+4. **Event status + one Open per club** ✅ **Done**  
+   - **One-open-per-tenant invariant:** Each tenant can have at most one event with `status = 'open'`. Enforced in two layers: (1) Service: `transitionEventStatus` in `event.service.ts` validates allowed transitions and blocks opening a second event when one is already open; returns `OPEN_EVENT_CONFLICT` (API responds 409). (2) Database: partial unique index on `events(tenant_id) WHERE status = 'open'` in migration `drizzle/0010_events_one_open_per_tenant.sql`. Event status enum includes `scheduled`; transition API at POST `/api/events/[eventId]/transition` (**owner and manager only**, per spec §8.7).  
+   - **Event creation flow:** POST `/api/events` (`src/app/api/events/route.ts`), `createEvent(payload, actorUserId)` in `event.service.ts`, `create(data)` in `events.repo.ts`. New events default to `status = 'draft'`; opening only via transition API. **RBAC:** Only **owner** and **manager** can create events and perform status transitions (platform admin is not a club operational role; see TAVO_SYSTEM_SPEC §8.7, §15.1–15.2). Seed script `scripts/seed-pr-list.ts` uses `draft` (no longer `open`).  
+   - **Risk:** Low. Business rule + DB guard; no auth/session change.
+
+5. **Serate UI (list + detail skeleton)** ✅ **Done**  
+   - **Club navigation:** “Serate” added to ClubNav under `/app/club/[clubSlug]/serate`.  
+   - **List page** (`src/app/app/club/[clubSlug]/serate/page.tsx`): Lists events for the tenant with status badge; “Crea serata” button; open event (scheduled → open), close event (open → closed); link to detail. Uses GET `/api/events?tenantId=...`, POST `/api/events`, POST `/api/events/[eventId]/transition`, GET `/api/locations?tenantId=...`.  
+   - **Detail page** (`src/app/app/club/[clubSlug]/serate/[eventId]/page.tsx`): Event name, dateStart, dateEnd, status, visibility, currency; “Apri serata” (only when status is scheduled), “Chiudi serata” (when open); tenant-scoped.  
+   - **Create event UI:** Inline form (name, dateStart, dateEnd, locationId, visibility, currency); POST `/api/events`; new events created with `status = "draft"`; redirect to event detail.  
+   - **Verification (smoke test):** Events flow verified: list tenant-only; create → draft; detail tenant-scoped; open/close work; one-open-per-tenant conflict (409) handled; RBAC enforced (**owner and manager only** can create and open/close; platform admin cannot). **Stabilization:** UI shows “Apri” / “Apri serata” only for `scheduled` events (backend allows only scheduled → open).  
+   - **Detail page (§17):** Explicit Panoramica section (heading + card) with format, sede (location name), date/time, stato, visibilità, valuta, and open/close actions; short note that Tavoli, Liste PR, Staff, Note will be available in future versions. No fake sections.
+   - **Risk:** Low. New pages and UI; reuses existing APIs.
+
+6. **Format (optional entity)** ✅ **Fully done (100%)**  
+   - **Spec alignment:** Spec §8.1–8.3 requires Format + Serata; Format is “solo organizzativo”. Implemented: `formats` table (tenant-scoped), optional `format_id` on `events`.  
+   - **APIs:** GET `/api/formats?tenantId=...` (list, ORDER BY name ASC), POST `/api/formats` (create format; owner/admin/manager; name 2–80 chars, description max 500; duplicate → explicit check + 409). POST `/api/events` accepts optional `formatId` (validated same-tenant in API and service).  
+   - **UI:** Serate list shows Format column; create-event form has optional Format dropdown and “Aggiungi format” inline; duplicate format error shown; detail Panoramica shows Format when set.  
+   - **DB:** UNIQUE(tenant_id, name) on formats (0012); **events.format_id** FK with **ON DELETE SET NULL** (0013: table recreated, data preserved, one-open-per-tenant index restored).  
+   - **Risk:** Low. Additive schema and API; Event remains Serata; backward compatible (formatId nullable).
+
+7. **Reservation system foundation (event-scoped Tavoli)** ✅ **Foundation in place**  
+   - Establishes the core **Reservation** domain for tavoli, scoped to an event and a venue table.  
+   - **Reservation entity:** `table_reservations` row with: reference to **event** (serata), reference to **venue table**, `guestName` (nome ospite), `pax` / people count, `notes`, timestamps, and a reservation `status`.  
+   - **Reservation status:** roadmap-level model uses `draft`, `confirmed`, `cancelled` to describe the lifecycle; current implementation uses a simple `status` field (initial value equivalent to “confirmed” for operational use) and is ready to evolve toward the full tri-state model without breaking data.  
+   - **Core behaviour:**  
+     - Every reservation is linked to **one event** (via `eventId`), and to **one venue table** (via `venueTableId`).  
+     - Reservations can be created either for the **currently open event** (using the Active Event resolver) or for an explicit `eventId` (historical / detail context).  
+     - On creation, the reservation **initializes / updates** the corresponding live table row in the `event_table_live` layer (see Step 8) with people count and notes, and sets the live status to “reserved” / **PRENOTATO**.  
+   - **Important domain clarification:**  
+     - **Guest name** (`guestName`) and **PR name** (`prName`) are **distinct concepts**.  
+       - Guest name = **customer / ospite** attached to the reservation.  
+       - PR name = **promoter responsible for the table** in the live event context.  
+     - A previous bug incorrectly copied `guestName` into `prName`; this has been fixed. The roadmap (and code) now guarantees that reservation guest names **do not** populate PR name automatically. Staff can set PR name explicitly in the live table view.  
+   - **APIs and RBAC:**  
+     - `src/services/reservations.service.ts` and `/api/club/[clubSlug]/reservations` expose reservation creation and listing, using the shared Active Event resolver (`getActiveEventForTenant`, `requireActiveEventForTenant`) for default context.  
+     - Creating reservations is restricted to **owner** and **manager** via `RESERVATION_CREATE_ROLES`.  
+   - **Risk:** Low. Additive schema + APIs; aligned with one-open-event invariant and ready for future expansion of reservation statuses.
+  
+8. **Live Event Table Context (event_table_live)** ✅ **Completed**  
+   - Introduces the **live operational state** for tavoli during an **open event**, separate from reservations but linked to the same event and venue tables.  
+   - **Data model (single source of truth):** `event_table_live` table with one row per `(tenantId, eventId, venueTableId)`, storing:  
+     - `liveStatus` — operational status of the table for that event: **LIBERO** (`FREE`), **PRENOTATO** (`RESERVED`), **ATTIVO** (`ACTIVE`).  
+     - `peopleCount` — current number of people at the table.  
+     - `payersCount` — number of paying guests associated with the table.  
+     - `paymentSummary` — short **payment note** (es. “contanti”, “carta”, “misto”).  
+     - `prName` — name of the PR responsible for the table (if any).  
+     - `notes` — free-form operational notes.  
+     - Timestamps (`createdAt`, `updatedAt`) for auditing.  
+   - **Relationship with reservations:**  
+     - Reservations **do not duplicate** live state; instead, reservation creation **initializes** the live row by setting status to **PRENOTATO** / `RESERVED`, copying people count and notes into the live layer.  
+     - After initialization, staff may adjust the live row **independently** from the reservation (e.g. change status to **ATTIVO**, adjust counts, payment notes, or PR name).  
+     - The live table layer is therefore **separate from reservations** but kept in sync at key points (reservation creation, and manual staff edits during the serata).  
+   - **Live operations (examples):**  
+     - Mark a table as **ATTIVO** when guests are seated.  
+     - Change `peopleCount` / `payersCount` as guests arrive or leave.  
+     - Assign or change **PR name** without touching the reservation’s guest name.  
+     - Add or update **notes** (e.g. bottle service details, special requests).  
+     - Write **paymentSummary** notes (e.g. “contanti”, “carta”, “misto”) as a lightweight, non-POS payment trace.  
+   - **Runtime access and UI:**  
+     - Tavoli page under `/app/club/[clubSlug]/tavoli` now loads the active event, resolves the correct floorplan for the event’s location, and renders a **live floor map** overlayed with tavoli colored by status: LIBERO (green), PRENOTATO (amber), ATTIVO (gold).  
+     - A compact **legend** on the map explains the meaning of the three colors.  
+     - Clicking a table (for authorized roles) opens a compact edit panel where staff can adjust `liveStatus`, `peopleCount`, `payersCount`, `paymentSummary`, `prName`, and `notes`.  
+     - Live state survives reloads; the map always reflects the latest `event_table_live` rows.  
+   - **RBAC and safety:**  
+     - Read access follows the existing club membership model.  
+     - Editing live table state is restricted to **owner**, **manager**, and **cassa** via `LIVE_TABLE_EDIT_ROLES` and `requireTenantRole` in the PATCH route (`/api/club/[clubSlug]/live-tables/[venueTableId]`).  
+     - Backend enforces tenant and event scope, and rejects edits when there is no active event or when the table does not belong to the tenant.  
+   - **Table “merging” behaviour in V1:**  
+     - There is **no real table merge model** in V1. The system **does not** create merged table entities or derived reservations.  
+     - When two physical tables are used together during the event, staff simply:  
+       - Move/arrange tables visually on the floor map (using the existing floorplan tools), and  
+       - Update `peopleCount`, `payersCount`, and `notes` manually on the relevant live rows.  
+     - Because the system uses a **visual floor map** as the primary operational tool, **positioning + counts + notes** replace the need for merge logic. This is a deliberate design choice for V1 to keep the live layer simple and robust.  
+  
+   **Verification / Smoke test (Step 8 — Live Event Table Context)**  
+   - Create a reservation for the open event on a given tavolo; verify that:  
+     - The reservation row is created with the correct event and venue table references.  
+     - A corresponding `event_table_live` row exists or is updated with status **PRENOTATO**, matching people count and notes.  
+   - Open the Tavoli page for the same club and event; confirm that:  
+     - The floor map loads for the event’s location (or shows a clear fallback if no floorplan/tavoli exist).  
+     - The reserved table appears as **PRENOTATO** (amber) in the live map.  
+   - As **owner/manager/cassa**, click the table and:  
+     - Change status to **ATTIVO**, adjust `peopleCount` and `payersCount`, and add a `paymentSummary` note (e.g. “carta”) and `prName`.  
+     - Save and confirm that the live map updates immediately and persists after a page reload.  
+   - Verify that **PR name is independent from guest name**:  
+     - Create a new reservation with a guest name; confirm that the live row does **not** auto-fill `prName` with that guest name.  
+     - Set `prName` manually in the live edit panel and confirm that it persists and is not overwritten by reservation changes.  
+   - Confirm status transitions and safety rails:  
+     - `LIBERO → PRENOTATO` (via reservation or manual change), `PRENOTATO → ATTIVO`, `ATTIVO → LIBERO` all work and preserve counts/notes appropriately.  
+     - Unauthorized roles cannot change live state via the UI and receive 403/401 when calling the PATCH route directly.  
+     - Tenant isolation and event scoping hold: editing a table in one club or event does not affect another tenant/event.
+
+9. **PR: one list per PR per event**  
+   - Model change or constraint: ensure one list per (event_id, pr_user_id) or (event_id, pr_entity_id).  
+   - Migrate existing data if needed; adjust UI to “my list” for PR role.  
+   - **Risk:** Medium. Schema/API change; do after slug and serate are stable.
+
+10. **Piantine and tavoli (phased)**  
+    - Introduce floorplan model and admin editor (e.g. under `/app/admin/floorplans/editor`).  
+    - Then club-side: request flow, approval, selection per serata, snapshot, tavoli and states (Free/Reserved/Occupied), then prenotazioni.  
+    - **Risk:** High. New domain; use FLOORPLAN_TEMPLATE_LOGIC.md and keep scope to “template + snapshot” first.
+
+11. **Role “cassa” and role-based club home**  
+   - Use the existing `cassa` role in membership enum to drive role-specific landing and UIs; redirect `/app/club/[clubSlug]` to role-specific landing (dashboard vs PR vs cassa vs etc.).  
+   - **Risk:** Low for redirect wiring; medium for new role UIs.
+
+12. **Magazzino, comande, cambusa, analytics, push**  
+    - After 1–11: implement per spec phases (catalogo, locations, OCR bozza, comande flow, inventari, analytics, push).  
+    - **Risk:** High per module; do one domain at a time.
+
+---
+
+
+## 6. Next concrete implementation step
+
+**Steps 9 and 10 are complete.** Event lifecycle (scheduled → open → closed), delete rules, and post-close hardening (live-context guards, safe reservation listing, 409/404 mapping) are in place.
+
+**Next:** Step 11 — Floor plan request + club capability gating (see §7).
+
+---
+
+## 7. Step 11 — Floor plan request + club capability gating
+
+This step introduces the **first real operational constraint** in the Tavò system.
+
+Until now the system allows clubs to create events and reservations even without a physical venue configuration. From this step forward, **clubs without a floor plan have limited capabilities.** This ensures that the live tables system always reflects a **real venue layout**.
+
+### 7.1 Problem this step solves
+
+Nightclubs differ radically in table structure. Examples: clubs with fixed VIP areas, clubs with movable tables, clubs with multiple zones, clubs without tables (dance-only venues). Because of this, **Tavò cannot auto-generate a correct table structure.** A **floor plan must first be approved**.
+
+### 7.2 New concept: club capabilities
+
+Introduce a concept of **club capabilities**. Example capabilities:
+
+- `tables_live_enabled`
+- `reservations_enabled`
+- `pr_lists_enabled`
+
+For V1 we only gate **`tables_live_enabled`**.
+
+A club **without a floor plan** has **`tables_live_enabled = false`**.
+
+### 7.3 Floor plan request system
+
+A club must explicitly request a floor plan setup.
+
+**Flow:** Owner / Manager → “Richiedi piantina” → system creates a **floor plan request**.
+
+**Entity (conceptual):** `floor_plan_requests`
+
+**Status:** `PENDING` | `APPROVED` | `REJECTED`
+
+**Fields (conceptual):**
+
+- `id`
+- `tenant_id`
+- `requested_by_user_id`
+- `status`
+- `notes`
+- `created_at`
+- `updated_at`
+
+**Status lifecycle:** `PENDING` → `APPROVED`; `PENDING` → `REJECTED`.
+
+### 7.4 Capability gating
+
+If a club **does not have an approved floor plan**, the system must behave differently.
+
+**Tavoli section:** Instead of the editor, show:
+
+- *Questo club non ha ancora una piantina configurata. Richiedi la configurazione della piantina per attivare la gestione tavoli.*
+- Button: **Richiedi piantina**
+
+**Event live tables:** If `tables_live_enabled = false`:
+
+- Live table features disabled
+- Reservation → no table assignment
+- Table board unavailable
+
+### 7.5 After approval
+
+When a floor plan is approved, the club can initialize **`venue_tables`**. These become the **source structure** for **live tables** when events start.
+
+### 7.6 Step 11 deliverables
+
+- **Domain:** Floor plan requests
+- **Backend:** Request floor plan API; approval system (platform admin)
+- **UI:** Request flow; gated Tavoli section; approval state visibility
+
+### 7.7 Why this step matters
+
+This step transforms Tavò from a **generic event CRM** into a **venue-aware operations system**. Everything after this step assumes a **real venue topology**.
+
+### 7.8 Architectural note (important)
+
+Do not confuse these three layers:
+
+1. **Venue structure** — Logical definition of tables (`venue_tables`).
+2. **Floor plan layout** — Visual placement of tables on the map (coordinates, rotation, zones).
+3. **Live tables** — Runtime state of tables during an event (`LIBERO`, `PRENOTATO`, `ATTIVO`).
+
+These must remain **separate concepts** in the architecture.

@@ -67,3 +67,127 @@ export async function sendVerificationEmail(params: SendVerificationEmailParams)
     return { sent: false, error: message };
   }
 }
+
+/**
+ * Send email when an affiliation request is rejected.
+ * If SMTP is configured, sends the email; otherwise no-op (or log in dev).
+ */
+export type SendAffiliationRejectionParams = {
+  to: string;
+  displayName?: string;
+  clubName?: string | null;
+  noteFromAdmin?: string | null;
+};
+
+export async function sendAffiliationRejectionEmail(
+  params: SendAffiliationRejectionParams
+): Promise<{ sent: boolean; error?: string }> {
+  const { to, displayName, clubName, noteFromAdmin } = params;
+  const from = process.env.SMTP_FROM || "Tavò <noreply@tavo.local>";
+  const subject = "Richiesta di affiliazione — Tavò";
+  const clubLine = clubName ? ` per "${clubName}"` : "";
+  const noteLine = noteFromAdmin?.trim() ? `\n\nNote dal team: ${noteFromAdmin}` : "";
+  const html = `
+<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"><title>Richiesta affiliazione</title></head>
+<body style="font-family: system-ui, sans-serif; line-height: 1.6; color: #333; max-width: 520px; margin: 0 auto;">
+  <p>Ciao${displayName ? ` ${displayName}` : ""},</p>
+  <p>La tua richiesta di affiliazione${clubLine} non è stata approvata. Puoi inviare una nuova richiesta quando vuoi dalla tua area personale.</p>${noteLine ? `<p>Note dal team: ${noteFromAdmin}</p>` : ""}
+  <p>— Il team Tavò</p>
+</body>
+</html>`;
+
+  if (!hasSmtpConfig()) {
+    if (process.env.NODE_ENV === "production") {
+      return { sent: false, error: "SMTP not configured" };
+    }
+    console.log("[mailer] SMTP not configured — affiliation rejection email (dev only) to:", to);
+    return { sent: true };
+  }
+
+  try {
+    const transporter = nodemailer.createTransport({
+      host: process.env.SMTP_HOST,
+      port: Number(process.env.SMTP_PORT),
+      secure: process.env.SMTP_SECURE === "true",
+      auth:
+        process.env.SMTP_USER && process.env.SMTP_PASS
+          ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS }
+          : undefined,
+    });
+    await transporter.sendMail({
+      from,
+      to,
+      subject,
+      html,
+      text: `Richiesta di affiliazione${clubLine} non approvata. Puoi inviare una nuova richiesta dalla tua area personale.${noteLine}`,
+    });
+    return { sent: true };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    console.error("[mailer] sendAffiliationRejectionEmail failed:", message);
+    return { sent: false, error: message };
+  }
+}
+
+/**
+ * Send email when an affiliation request is approved.
+ * If SMTP is configured, sends the email; otherwise no-op (or log in dev).
+ */
+export type SendAffiliationApprovalParams = {
+  to: string;
+  displayName?: string;
+  clubName?: string | null;
+};
+
+export async function sendAffiliationApprovalEmail(
+  params: SendAffiliationApprovalParams
+): Promise<{ sent: boolean; error?: string }> {
+  const { to, displayName, clubName } = params;
+  const from = process.env.SMTP_FROM || "Tavò <noreply@tavo.local>";
+  const subject = "Affiliazione approvata — Tavò";
+  const clubLine = clubName ? ` per "${clubName}"` : "";
+  const html = `
+<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"><title>Affiliazione approvata</title></head>
+<body style="font-family: system-ui, sans-serif; line-height: 1.6; color: #333; max-width: 520px; margin: 0 auto;">
+  <p>Ciao${displayName ? ` ${displayName}` : ""},</p>
+  <p>La tua richiesta di affiliazione${clubLine} è stata approvata. Puoi ora accedere all'area del tuo locale su Tavò con il tuo account.</p>
+  <p>— Il team Tavò</p>
+</body>
+</html>`;
+
+  if (!hasSmtpConfig()) {
+    if (process.env.NODE_ENV === "production") {
+      return { sent: false, error: "SMTP not configured" };
+    }
+    console.log("[mailer] SMTP not configured — affiliation approval email (dev only) to:", to);
+    return { sent: true };
+  }
+
+  try {
+    const transporter = nodemailer.createTransport({
+      host: process.env.SMTP_HOST,
+      port: Number(process.env.SMTP_PORT),
+      secure: process.env.SMTP_SECURE === "true",
+      auth:
+        process.env.SMTP_USER && process.env.SMTP_PASS
+          ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS }
+          : undefined,
+    });
+    await transporter.sendMail({
+      from,
+      to,
+      subject,
+      html,
+      text: `La tua richiesta di affiliazione${clubLine} è stata approvata. Puoi ora accedere all'area del tuo locale su Tavò con il tuo account.`,
+    });
+    return { sent: true };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    console.error("[mailer] sendAffiliationApprovalEmail failed:", message);
+    return { sent: false, error: message };
+  }
+}

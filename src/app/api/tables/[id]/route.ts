@@ -1,0 +1,132 @@
+import { NextRequest, NextResponse } from "next/server";
+import { jsonSuccess, jsonErrorStructured } from "@/lib/api-response";
+import { getOrCreateRequestId } from "@/lib/request-id";
+import { requireAuth } from "@/lib/auth";
+import { requireMembership, requireTenantRole } from "@/lib/rbac";
+import * as venueTablesRepo from "@/repos/venue-tables.repo";
+import { FLOORPLAN_CONFIG_ROLES } from "@/lib/session";
+
+/** Club roles allowed to update tables (owner/manager only). */
+const ALLOWED_ROLES = FLOORPLAN_CONFIG_ROLES;
+
+type Params = { params: Promise<{ id: string }> };
+
+/** GET /api/tables/:id — get a single table (any member can view). */
+export async function GET(request: NextRequest, { params }: Params) {
+  const requestId = getOrCreateRequestId(request.headers);
+  const auth = await requireAuth(request);
+  if (!auth.session) {
+    return NextResponse.json(
+      jsonErrorStructured("UNAUTHORIZED", "Sessione richiesta", requestId),
+      { status: 401 }
+    );
+  }
+
+  const { id } = await params;
+  const row = await venueTablesRepo.getById(id);
+  if (!row) {
+    return NextResponse.json(
+      jsonErrorStructured("NOT_FOUND", "Tavolo non trovato", requestId),
+      { status: 404 }
+    );
+  }
+
+  const ctx = await requireMembership(row.tenantId, auth.session);
+  if (!ctx) {
+    return NextResponse.json(
+      jsonErrorStructured("FORBIDDEN", "Accesso non autorizzato", requestId),
+      { status: 403 }
+    );
+  }
+
+  return NextResponse.json(jsonSuccess(row, requestId));
+}
+
+/** PATCH /api/tables/:id — update a table (owner/admin/manager). */
+export async function PATCH(request: NextRequest, { params }: Params) {
+  const requestId = getOrCreateRequestId(request.headers);
+  const auth = await requireAuth(request);
+  if (!auth.session) {
+    return NextResponse.json(
+      jsonErrorStructured("UNAUTHORIZED", "Sessione richiesta", requestId),
+      { status: 401 }
+    );
+  }
+
+  const { id } = await params;
+  const row = await venueTablesRepo.getById(id);
+  if (!row) {
+    return NextResponse.json(
+      jsonErrorStructured("NOT_FOUND", "Tavolo non trovato", requestId),
+      { status: 404 }
+    );
+  }
+
+  const ctx = await requireTenantRole(row.tenantId, auth.session, ALLOWED_ROLES);
+  if (!ctx) {
+    return NextResponse.json(
+      jsonErrorStructured("FORBIDDEN", "Solo owner o manager possono modificare tavoli", requestId),
+      { status: 403 }
+    );
+  }
+
+  let body: Record<string, unknown>;
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json(
+      jsonErrorStructured("BAD_REQUEST", "Invalid JSON body", requestId),
+      { status: 400 }
+    );
+  }
+
+  const updates: venueTablesRepo.UpdateVenueTable = { updatedAt: new Date().toISOString() };
+
+  if (body.code !== undefined && typeof body.code === "string") {
+    const code = body.code.trim();
+    if (code) {
+      const existing = await venueTablesRepo.findByFloorplanIdAndCode(row.floorplanId, code);
+      if (existing && existing.id !== id) {
+        return NextResponse.json(
+          jsonErrorStructured("DUPLICATE_CODE", "Un tavolo con questo codice esiste già in questa piantina", requestId),
+          { status: 409 }
+        );
+      }
+      updates.code = code;
+    }
+  }
+  if (body.name !== undefined) {
+    updates.name =
+      body.name === null || body.name === "" ? null : typeof body.name === "string" ? body.name.trim() || null : null;
+  }
+  if (body.capacity !== undefined) {
+    updates.capacity =
+      body.capacity === null || body.capacity === ""
+        ? null
+        : Number.isFinite(Number(body.capacity))
+          ? Math.max(0, Math.round(Number(body.capacity)))
+          : null;
+  }
+  if (body.zone !== undefined) {
+    updates.zone =
+      body.zone === null || body.zone === "" ? null : typeof body.zone === "string" ? body.zone.trim() || null : null;
+  }
+  if (body.sortOrder !== undefined && Number.isFinite(Number(body.sortOrder))) {
+    updates.sortOrder = Math.max(0, Math.round(Number(body.sortOrder)));
+  }
+  if (body.isActive !== undefined) {
+    updates.isActive = Boolean(body.isActive);
+  }
+  if (body.floorplanObjectId !== undefined) {
+    updates.floorplanObjectId =
+      body.floorplanObjectId === null || body.floorplanObjectId === ""
+        ? null
+        : typeof body.floorplanObjectId === "string"
+          ? body.floorplanObjectId.trim() || null
+          : null;
+  }
+
+  await venueTablesRepo.update(id, updates);
+  const updated = await venueTablesRepo.getById(id);
+  return NextResponse.json(jsonSuccess(updated ?? row, requestId));
+}

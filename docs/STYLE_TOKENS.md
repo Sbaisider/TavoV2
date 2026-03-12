@@ -12,7 +12,7 @@
 |--------|------|------|
 | **Global CSS (tokens + patterns)** | `src/app/globals.css` | All CSS variables, base styles, typography, layout, buttons, cards, nav, modals, dashboard nav, marquee, etc. |
 | **Root layout (fonts)** | `src/app/layout.tsx` | Loads Inter and Space Grotesk via `next/font/google` and assigns `--font-sans`, `--font-display`. **Note:** The font variable classes are not currently applied to `<body>`, so custom fonts may not be active unless applied elsewhere. |
-| **Console admin layout** | `src/app/console/(private)/layout.module.css` | Uses tokens from globals.css only (`--space-4`, `--line`, `--r-l`, `--shadow-1`); defines `.row`, `.rowBetween`, `.grid`, `.banner`, and input-in-row. |
+| **Admin layout** | `src/app/app/admin/admin.module.css` | Uses tokens from globals.css only (`--space-4`, `--line`, `--r-l`, `--shadow-1`); defines `.row`, `.rowBetween`, `.grid`, `.banner`, and input-in-row. |
 
 ---
 

@@ -232,6 +232,33 @@ export const tableReservations = sqliteTable(
   })
 );
 
+// --- Requests-only mode: table requests (no venue linkage, demand only) ---
+
+export const tableRequests = sqliteTable(
+  "table_requests",
+  {
+    id: text("id").primaryKey(),
+    tenantId: text("tenant_id").notNull().references(() => tenants.id),
+    eventId: text("event_id").notNull().references(() => events.id),
+    /** User who created the request (PR = self; owner/manager = creator). Used for PR-scoped visibility. */
+    createdByUserId: text("created_by_user_id").references(() => users.id),
+    guestName: text("guest_name"),
+    peopleCount: integer("people_count").notNull().default(0),
+    requestedZone: text("requested_zone"),
+    prName: text("pr_name"),
+    expectedArrival: text("expected_arrival"),
+    status: text("status", {
+      enum: ["PENDING", "CONFIRMED", "ARRIVED", "CANCELLED", "NO_SHOW"],
+    }).notNull().default("PENDING"),
+    notes: text("notes"),
+    createdAt: text("created_at").notNull(),
+    updatedAt: text("updated_at").notNull(),
+  },
+  (table) => ({
+    eventIdIdx: index("table_requests_event_id_idx").on(table.eventId),
+  })
+);
+
 // --- Event operational: live table state per (event, table) — single source for map ---
 
 export const eventTableLive = sqliteTable(
@@ -412,6 +439,8 @@ export type PrList = typeof prLists.$inferSelect;
 export type PrListEntry = typeof prListEntries.$inferSelect;
 export type TableReservation = typeof tableReservations.$inferSelect;
 export type NewTableReservation = typeof tableReservations.$inferInsert;
+export type TableRequest = typeof tableRequests.$inferSelect;
+export type NewTableRequest = typeof tableRequests.$inferInsert;
 export type EventTableLive = typeof eventTableLive.$inferSelect;
 export type NewEventTableLive = typeof eventTableLive.$inferInsert;
 export type AccessRequest = typeof accessRequests.$inferSelect;

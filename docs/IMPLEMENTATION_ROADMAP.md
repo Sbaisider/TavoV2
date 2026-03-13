@@ -20,6 +20,10 @@ This document maps the current codebase to **TAVO_SYSTEM_SPEC.md**, lists what t
 
 - **Step 10: Post-close hardening** — **Status: Completed.** Ensures consistent event state checks and safe reservation reads after close. **Guards:** `requireOpenEvent(tenantId)` resolves the currently open event only (no open event → `NO_ACTIVE_EVENT`); `requireEventOpen(tenantId, eventId)` strictly validates explicit eventId (missing/wrong tenant → `EVENT_NOT_FOUND`, closed → `EVENT_CLOSED`, not open → `EVENT_NOT_OPEN`). **Reservation listing:** With `eventId` — read allowed for scheduled/open/closed; without `eventId` — preferred readable event (open > latest scheduled > latest closed) via `findPreferredReadableEventByTenantId`; no event → empty list (no `NO_ACTIVE_EVENT` on read). **API:** Live-context errors map to 409 (NO_ACTIVE_EVENT, EVENT_NOT_OPEN, EVENT_CLOSED) and 404 (EVENT_NOT_FOUND). This step stabilizes event lifecycle logic and cleanly separates mutation guards from read-safe fallbacks.
 
+- **Step 11: Floor plan request + club capability gating** — **Status: Completed.** Floor plan requests and capability gating implemented: clubs request floor plan from Tavò admin; Tavoli page remains visible but locked until a floor plan exists; five-state UI (no request / pending / approved waiting layout / rejected / floor plan exists); only owner/manager can request; platform admin approves/rejects and creates the actual floor plan; at most one pending request per tenant; capability helper `canUseFloorplanFeatures(tenantId)`; reservation and live-table mutations gated when the club has no floor plan. Approval alone does not unlock Tavoli; the `floorplans` record is the source of truth.
+
+- **Step 11.5: Requests-only mode** — **Status: Completed.** Separate `table_requests` domain for clubs without a floor plan for the event location: `table_requests` table (no `venueTableId`); per-location capability `canUseFloorplanFeaturesForLocation(tenantId, locationId)`; GET/POST/PATCH under `/api/club/[clubSlug]/table-requests`; owner/manager/cassa view all requests, PR view only own (`createdByUserId`); PR can create and update only customer-facing fields (guestName, peopleCount, requestedZone, notes, prName, expectedArrival); only owner/manager/cassa can update operational status, and only during an active event; Tavoli page shows requests-only list when the active event location has no floor plan.
+
 ### Canonical club routing (current behaviour)
 
 - **Canonical routes:** `/app/club/[clubSlug]` (dashboard), `/app/club/[clubSlug]/serate` (event list), `/app/club/[clubSlug]/serate/[eventId]` (event detail), `/app/club/[clubSlug]/layout-request`. Context from URL; layout resolves tenant by slug and enforces membership; only `type === "club"` allowed.
@@ -32,7 +36,7 @@ This document maps the current codebase to **TAVO_SYSTEM_SPEC.md**, lists what t
 
 ### Next recommended step
 
-- **Step 11: Floor plan request + club capability gating** — Step 10 (post-close hardening) is complete. Next: introduce floor plan requests and gate live tables / reservations on club capability (see §7 below).
+- **Step 11** and **Step 11.5** are complete. Next: see §7 and the roadmap below for subsequent steps (e.g. admin floorplan editor, PR one-list-per-event, and beyond).
 
 ### Step 6 — Fully Completed (100%)
 
@@ -342,9 +346,9 @@ Order is incremental: each step builds on the previous and avoids big-bang rewri
 
 ## 6. Next concrete implementation step
 
-**Steps 9 and 10 are complete.** Event lifecycle (scheduled → open → closed), delete rules, and post-close hardening (live-context guards, safe reservation listing, 409/404 mapping) are in place.
+**Steps 9, 10, 11, and 11.5 are complete.** Event lifecycle, post-close hardening, floor plan request + capability gating, and requests-only mode (table_requests for locations without floor plan, PR vs owner/manager scoping) are in place.
 
-**Next:** Step 11 — Floor plan request + club capability gating (see §7).
+**Next:** See §7 and the roadmap above for subsequent steps (e.g. admin floorplan editor, PR one-list-per-event).
 
 ---
 

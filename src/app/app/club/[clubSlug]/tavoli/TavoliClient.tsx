@@ -27,6 +27,12 @@ type Table = {
 type Props = {
   clubSlug: string;
   noActiveEvent: boolean;
+  capabilityState:
+    | "NO_FLOORPLAN_NO_REQUEST"
+    | "NO_FLOORPLAN_PENDING"
+    | "NO_FLOORPLAN_APPROVED_WAITING_LAYOUT"
+    | "NO_FLOORPLAN_REJECTED"
+    | "FLOORPLAN_EXISTS";
   eventId: string | null;
   initialReservations: Reservation[];
   tables: Table[];
@@ -41,6 +47,7 @@ type Props = {
 export function TavoliClient({
   clubSlug,
   noActiveEvent,
+  capabilityState,
   eventId,
   initialReservations,
   tables,
@@ -71,6 +78,52 @@ export function TavoliClient({
       return [...prev, row];
     });
   };
+
+  const isGated =
+    capabilityState === "NO_FLOORPLAN_NO_REQUEST" ||
+    capabilityState === "NO_FLOORPLAN_PENDING" ||
+    capabilityState === "NO_FLOORPLAN_APPROVED_WAITING_LAYOUT" ||
+    capabilityState === "NO_FLOORPLAN_REJECTED";
+
+  if (isGated) {
+    let title = "Piantina necessaria per usare Tavoli";
+    let description =
+      "Questo club non ha ancora una piantina configurata. Richiedi la configurazione per attivare la gestione tavoli.";
+    let showRequestCta = true;
+
+    if (capabilityState === "NO_FLOORPLAN_PENDING") {
+      title = "Richiesta piantina in revisione";
+      description =
+        "La richiesta di piantina è stata inviata. Il team Tavò la sta esaminando e preparerà il layout.";
+      showRequestCta = false;
+    } else if (capabilityState === "NO_FLOORPLAN_APPROVED_WAITING_LAYOUT") {
+      title = "Piantina approvata, in preparazione";
+      description =
+        "La richiesta è stata approvata. Il team Tavò sta preparando e caricando la piantina per il locale.";
+      showRequestCta = false;
+    } else if (capabilityState === "NO_FLOORPLAN_REJECTED") {
+      title = "Richiesta piantina rifiutata";
+      description =
+        "La richiesta di piantina è stata rifiutata. Contatta il supporto Tavò per maggiori dettagli o ulteriori passi.";
+      showRequestCta = false;
+    }
+
+    return (
+      <div className={styles.card} style={{ maxWidth: "32rem" }}>
+        <h2 className={styles.cardTitle} style={{ marginBottom: "var(--space-2)" }}>
+          {title}
+        </h2>
+        <p className={styles.pageDesc} style={{ marginBottom: "var(--space-4)" }}>
+          {description}
+        </p>
+        {showRequestCta && (
+          <Link href={`/app/club/${clubSlug}/layout-request`} className="btn primary">
+            Richiedi piantina
+          </Link>
+        )}
+      </div>
+    );
+  }
 
   if (noActiveEvent) {
     return (

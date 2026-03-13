@@ -7,6 +7,7 @@ import { RESERVATION_CREATE_ROLES } from "@/lib/session";
 import * as tenantsRepo from "@/repos/tenants.repo";
 import * as reservationsService from "@/services/reservations.service";
 import { LIVE_CONTEXT_CODES } from "@/services/events/live-context.service";
+import { canUseFloorplanFeatures } from "@/services/floorplan-capabilities.service";
 
 /**
  * GET /api/club/[clubSlug]/reservations?eventId=...
@@ -96,6 +97,18 @@ export async function POST(
     return NextResponse.json(
       jsonErrorStructured("FORBIDDEN", "Solo owner o manager possono creare prenotazioni", requestId),
       { status: 403 }
+    );
+  }
+
+  const floorplanEnabled = await canUseFloorplanFeatures(tenant.id);
+  if (!floorplanEnabled) {
+    return NextResponse.json(
+      jsonErrorStructured(
+        "FLOORPLAN_NOT_FOUND",
+        "Per usare Tavoli è necessaria una piantina configurata per il club.",
+        requestId
+      ),
+      { status: 409 }
     );
   }
 

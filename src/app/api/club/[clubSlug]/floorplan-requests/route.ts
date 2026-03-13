@@ -5,6 +5,10 @@ import { requireAuth } from "@/lib/auth";
 import { requireMembership, requireTenantRole } from "@/lib/rbac";
 import * as tenantsRepo from "@/repos/tenants.repo";
 import * as floorplanRequestsRepo from "@/repos/floorplan-requests.repo";
+import {
+  createRequestForTenant,
+  FLOORPLAN_REQUEST_ERROR_CODES,
+} from "@/services/floorplan-requests.service";
 
 /** Club roles allowed for floorplan requests (owner/manager only). */
 const ALLOWED_ROLES = ["owner", "manager"] as const;
@@ -94,20 +98,28 @@ export async function POST(request: NextRequest, { params }: Params) {
       { status: 400 }
     );
   }
+
   const locationId = typeof body.locationId === "string" ? body.locationId.trim() || null : null;
   const noteFromUser = typeof body.noteFromUser === "string" ? body.noteFromUser.trim() || null : null;
 
-  const id = crypto.randomUUID();
-  const now = new Date().toISOString();
-  await floorplanRequestsRepo.create({
-    id,
+  const result = await createRequestForTenant({
     tenantId: tenant.id,
     requestedByUserId: auth.session.uid,
     locationId,
     noteFromUser,
-    status: "PENDING",
-    createdAt: now,
   });
-  const row = await floorplanRequestsRepo.getById(id);
-  return NextResponse.json(jsonSuccess(row!, requestId));
+
+  if (!result.ok) {
+    const status =
+      result.code === FLOORPLAN_REQUEST_ERROR_CODES.FLOORPLAN_ALREADY_EXISTS ||
+      result.code === FLOORPLAN_REQUEST_ERROR_CODES.FLOORPLAN_REQUEST_ALREADY_PENDING
+        ? 409
+        : 400;
+    return NextResponse.json(
+      jsonErrorStructured(result.code, result.message, requestId),
+      { status }
+    );
+  }
+
+  return NextResponse.json(jsonSuccess(result.request, requestId));
 }

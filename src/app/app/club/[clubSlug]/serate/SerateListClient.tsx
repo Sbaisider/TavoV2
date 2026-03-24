@@ -72,7 +72,12 @@ export function SerateListClient({ clubSlug, tenantId, initialEvents, initialFor
         await refetchEvents();
         return;
       }
-      const msg = data?.error?.message ?? data?.error ?? "Errore";
+      const conflictMessage =
+        "Esiste già una serata aperta per questo locale. Chiudi prima la serata attiva per poterne aprire un'altra.";
+      const msg =
+        res.status === 409 && data?.error?.code === "OPEN_EVENT_CONFLICT"
+          ? conflictMessage
+          : data?.error?.message ?? data?.error ?? "Errore";
       alert(msg);
     } finally {
       setTransitioningId(null);

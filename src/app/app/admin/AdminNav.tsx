@@ -9,6 +9,7 @@ const navItems = [
   { href: "/app/admin/affiliations", label: "Richieste di affiliazione" },
   { href: "/app/admin/floorplan-requests", label: "Richieste piantina" },
   { href: "/app/admin/floorplan-templates", label: "Template piantine" },
+  { href: "/app/admin/floorplans", label: "Layout piantine" },
   { href: "/app/admin/layout-requests", label: "Layout (legacy)" },
   { href: "/app/admin/clubs", label: "Club" },
   { href: "/app/admin/users", label: "Utenti" },

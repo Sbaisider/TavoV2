@@ -33,6 +33,8 @@ const EXPECTED_TABLES = [
   "notifications",
   "pending_signups",
   "invites",
+  "floorplan_layouts",
+  "floorplan_layout_tables",
 ] as const;
 
 const EXPECTED_COLUMNS: Record<string, string[]> = {
@@ -326,6 +328,24 @@ function run(db: Database.Database): void {
     const invalidTenantTypeCount = tenantRows.filter((t) => !TENANT_TYPES.has(t.type)).length;
     const invalidTenantStatusCount = tenantRows.filter((t) => !TENANT_STATUSES.has(t.status)).length;
     if (invalidTenantTypeCount === 0 && invalidTenantStatusCount === 0) console.log("  tenants type/status: all valid");
+  }
+  console.log("");
+
+  // --- 9. One open event per tenant ---
+  console.log("--- 9. One open event per tenant ---");
+  if (existingTables.has("events")) {
+    const tenantsWithMultipleOpen = db.prepare(
+      `SELECT tenant_id, COUNT(*) as open_count FROM events WHERE status = 'open' GROUP BY tenant_id HAVING open_count > 1`
+    ).all() as { tenant_id: string; open_count: number }[];
+    if (tenantsWithMultipleOpen.length > 0) {
+      for (const r of tenantsWithMultipleOpen) {
+        issues.push(`events: tenant ${r.tenant_id} has ${r.open_count} open events (at most one allowed)`);
+        console.log(`  tenant ${r.tenant_id}: ${r.open_count} open events (VIOLATION)`);
+      }
+    } else {
+      const openCount = (db.prepare("SELECT COUNT(*) as c FROM events WHERE status = 'open'").get() as { c: number }).c;
+      console.log(`  events: one-open-per-tenant invariant OK (${openCount} open event(s) total)`);
+    }
   }
   console.log("");
 

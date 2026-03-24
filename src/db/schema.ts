@@ -356,6 +356,62 @@ export const floorplanRequests = sqliteTable("floorplan_requests", {
   createdAt: text("created_at").notNull(),
 });
 
+// --- Admin floorplan layouts (official template per tenant; JSON source of truth) ---
+
+export const floorplanLayouts = sqliteTable(
+  "floorplan_layouts",
+  {
+    id: text("id").primaryKey(),
+    tenantId: text("tenant_id").notNull().references(() => tenants.id),
+    version: integer("version").notNull(),
+    status: text("status", {
+      enum: ["draft", "published", "archived"],
+    }).notNull(),
+    name: text("name").notNull(),
+    layoutJson: text("layout_json").notNull(),
+    sourceRequestId: text("source_request_id").references(() => floorplanRequests.id),
+    createdByUserId: text("created_by_user_id")
+      .notNull()
+      .references(() => users.id),
+    publishedAt: text("published_at"),
+    archivedAt: text("archived_at"),
+    createdAt: text("created_at").notNull(),
+    updatedAt: text("updated_at").notNull(),
+  },
+  (table) => ({
+    tenantIdIdx: index("floorplan_layouts_tenant_id_idx").on(table.tenantId),
+    statusIdx: index("floorplan_layouts_status_idx").on(table.status),
+  })
+);
+
+export const floorplanLayoutTables = sqliteTable(
+  "floorplan_layout_tables",
+  {
+    id: text("id").primaryKey(),
+    tenantId: text("tenant_id").notNull().references(() => tenants.id),
+    floorplanLayoutId: text("floorplan_layout_id")
+      .notNull()
+      .references(() => floorplanLayouts.id),
+    objectId: text("object_id").notNull(),
+    label: text("label").notNull(),
+    zoneId: text("zone_id"),
+    zoneName: text("zone_name"),
+    capacity: integer("capacity").notNull(),
+    shape: text("shape").notNull(),
+    baseX: integer("base_x").notNull(),
+    baseY: integer("base_y").notNull(),
+    width: integer("width").notNull(),
+    height: integer("height").notNull(),
+    rotation: integer("rotation").notNull(),
+    createdAt: text("created_at").notNull(),
+    updatedAt: text("updated_at").notNull(),
+  },
+  (table) => ({
+    layoutIdIdx: index("floorplan_layout_tables_layout_id_idx").on(table.floorplanLayoutId),
+    tenantIdIdx: index("floorplan_layout_tables_tenant_id_idx").on(table.tenantId),
+  })
+);
+
 // --- Invites (email-nominative, tokenHash, maxUses=1) ---
 
 export const invites = sqliteTable("invites", {
@@ -426,6 +482,10 @@ export type FloorplanTemplate = typeof floorplanTemplates.$inferSelect;
 export type NewFloorplanTemplate = typeof floorplanTemplates.$inferInsert;
 export type FloorplanRequest = typeof floorplanRequests.$inferSelect;
 export type NewFloorplanRequest = typeof floorplanRequests.$inferInsert;
+export type FloorplanLayout = typeof floorplanLayouts.$inferSelect;
+export type NewFloorplanLayout = typeof floorplanLayouts.$inferInsert;
+export type FloorplanLayoutTable = typeof floorplanLayoutTables.$inferSelect;
+export type NewFloorplanLayoutTable = typeof floorplanLayoutTables.$inferInsert;
 export type FloorplanObject = typeof floorplanObjects.$inferSelect;
 export type NewFloorplanObject = typeof floorplanObjects.$inferInsert;
 export type VenueTable = typeof venueTables.$inferSelect;

@@ -156,7 +156,8 @@ export async function transitionEventStatus(
       return {
         ok: false,
         code: ERROR_CODES.OPEN_EVENT_CONFLICT,
-        error: "Un solo evento può essere aperto per club alla volta",
+        error:
+          "Esiste già una serata aperta per questo locale. Chiudi prima la serata attiva per poterne aprire un'altra.",
         details: { openEventId: otherOpen },
       };
     }

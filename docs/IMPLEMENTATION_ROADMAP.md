@@ -10,7 +10,7 @@ This document maps the current codebase to **TAVO_SYSTEM_SPEC.md**, lists what t
 - **Step 1: Slug-based club routes with backward-compatible redirects** — Club area is slug-based; `clubSlug` → tenant resolution and membership check in layout; ClubNav uses slug for links.
 - **Step 2: Hub — personal workspace + spaces list** — `/app/personal` added as personal workspace landing; hub shows “I tuoi spazi” with Spazio personale card and club cards (from memberships), linking to `/app/club/[clubSlug]`.
 - **Step 3: Space switcher (topbar)** — A compact space switcher was added to the shared `AppHeader`. It is visible only where `AppHeader` is already shown (hub, personal, notifiche, etc.). The switcher is navigation-only: it does not mutate session or current-tenant state. Current context and label are derived from the route/pathname only. Personal workspace and club spaces (from memberships) are listed; club entries link to `/app/club/[clubSlug]`. Admin and club layouts are unchanged (no switcher on those routes).
-- **Step 4: One open event per tenant** — **Status: Completed.** Ensures that each tenant (club) can have at most one event with `status = "open"` at a time. **Implementation:** (1) Service-level guard in `event.service.ts`: `transitionEventStatus` validates allowed status transitions and prevents opening a second event when another is already open; returns `OPEN_EVENT_CONFLICT` and API responds with 409. (2) Database-level enforcement: partial unique index on `events(tenant_id) WHERE status = 'open'` in migration `drizzle/0010_events_one_open_per_tenant.sql`. **Invariant:** A tenant cannot have more than one event with `status = "open"`; enforced at both service layer and database layer.
+- **Step 4: One open event per tenant** — **Status: Completed.** Ensures that each tenant (club) can have at most one event with `status = "open"` at a time. **Implementation:** (1) Service-level guard in `event.service.ts`: `transitionEventStatus` validates allowed status transitions and prevents opening a second event when another is already open; returns `OPEN_EVENT_CONFLICT` with a clear Italian message; API responds with 409 and structured error. (2) Database-level enforcement: partial unique index on `events(tenant_id) WHERE status = 'open'` in migration `drizzle/0010_events_one_open_per_tenant.sql` (recreated in `0013` after table change). **UI:** Serate list and detail show the message “Esiste già una serata aperta per questo locale. Chiudi prima la serata attiva per poterne aprire un'altra.” when opening a second event is rejected. **Verification:** `pnpm run db:verify` includes section 9 (one open event per tenant); smoke: with Event 1 open, attempt to open Event 2 → rejected, 409, Event 1 remains open, Event 2 remains scheduled.
 
 - **Event creation flow (post–Step 4)** — **Status: Completed.** A full event creation flow is in place. **API:** POST `/api/events` (`src/app/api/events/route.ts`) — requires authenticated session and tenant role **owner or manager** (per TAVO_SYSTEM_SPEC §8.7; platform admin is not a club operational role); accepts JSON payload (tenantId, locationId, name, dateStart, dateEnd, visibility, currency); returns standard envelope `{ "ok": true, "data": ..., "requestId": "..." }`. **Service:** `event.service.ts` — `createEvent(payload, actorUserId)` generates event ID, sets default status to `draft`, calls repository create, and writes audit log with `action: "event.created"`. **Repository:** `events.repo.ts` — `create(data)` performs the database insert. **Domain rule:** New events are never created with status `open`; default status is `draft`. Opening an event is done only via POST `/api/events/[eventId]/transition`, which is validated by `transitionEventStatus` and the partial unique index, preserving the one-open-per-tenant invariant. **Seed script:** `scripts/seed-pr-list.ts` creates events with `status: "draft"` (no longer `open`) so the seed does not violate the invariant.
 
@@ -23,6 +23,8 @@ This document maps the current codebase to **TAVO_SYSTEM_SPEC.md**, lists what t
 - **Step 11: Floor plan request + club capability gating** — **Status: Completed.** Floor plan requests and capability gating implemented: clubs request floor plan from Tavò admin; Tavoli page remains visible but locked until a floor plan exists; five-state UI (no request / pending / approved waiting layout / rejected / floor plan exists); only owner/manager can request; platform admin approves/rejects and creates the actual floor plan; at most one pending request per tenant; capability helper `canUseFloorplanFeatures(tenantId)`; reservation and live-table mutations gated when the club has no floor plan. Approval alone does not unlock Tavoli; the `floorplans` record is the source of truth.
 
 - **Step 11.5: Requests-only mode** — **Status: Completed.** Separate `table_requests` domain for clubs without a floor plan for the event location: `table_requests` table (no `venueTableId`); per-location capability `canUseFloorplanFeaturesForLocation(tenantId, locationId)`; GET/POST/PATCH under `/api/club/[clubSlug]/table-requests`; owner/manager/cassa view all requests, PR view only own (`createdByUserId`); PR can create and update only customer-facing fields (guestName, peopleCount, requestedZone, notes, prName, expectedArrival); only owner/manager/cassa can update operational status, and only during an active event; Tavoli page shows requests-only list when the active event location has no floor plan.
+
+- **Step 12A–12B: Admin floorplan layout domain** — **Status: Completed.** Backend for the editorial floorplan layout per tenant: `floorplan_layouts` (JSON source of truth, versioning, draft/published/archived), `floorplan_layout_tables` (derived table projection on publish), zod-validated layout schema, atomic publish flow, admin-only APIs, club read-only published layout. See §6.1 and §6.2 below for current status and deferred pieces; Step 12C (editor UI) builds on this backend.
 
 ### Canonical club routing (current behaviour)
 
@@ -346,9 +348,137 @@ Order is incremental: each step builds on the previous and avoids big-bang rewri
 
 ## 6. Next concrete implementation step
 
-**Steps 9, 10, 11, and 11.5 are complete.** Event lifecycle, post-close hardening, floor plan request + capability gating, and requests-only mode (table_requests for locations without floor plan, PR vs owner/manager scoping) are in place.
+**Steps 9, 10, 11, 11.5, and 12A–12B are complete.** Event lifecycle, post-close hardening, floor plan request + capability gating, requests-only mode, and the admin floorplan layout backend (JSON layouts, publish flow, tenant scoping) are in place.
 
-**Next:** See §7 and the roadmap above for subsequent steps (e.g. admin floorplan editor, PR one-list-per-event).
+**Next:** Step 12C — Floorplan Editor UI (see §6.1–6.3 below). Thereafter: §7 and the roadmap above for PR one-list-per-event, editorial→operational bridge, and beyond.
+
+---
+
+### 6.1 Floorplan layout backend — current architectural status
+
+The following backend capabilities are **completed and stable** and form the foundation for the editor UI (Step 12C):
+
+- **Floorplan layout persistence** — Layouts are stored in `floorplan_layouts` with `layout_json` as the editorial source of truth; derived table rows in `floorplan_layout_tables` are synced on publish.
+- **`floorplan_layouts` entity** — Id, tenant_id, version, status (draft | published | archived), name, layout_json, source_request_id, created_by_user_id, published_at, archived_at, created_at, updated_at. One published layout per tenant (DB partial unique index and service guard).
+- **Draft / published states** — Drafts are editable; only one layout per tenant can be `published` at a time; publishing a new version archives the previous published layout.
+- **Layout versioning** — Monotonically increasing version per tenant; clone creates a new draft with the next version.
+- **Publish backend flow** — Atomic transaction: archive previous published (if any), set target to published, replace derived table rows from validated layout JSON, audit log entries. Service validates layout JSON (zod schema, unique zone/object ids, unique table labels, canvas bounds) before publish.
+- **Tenant scoping** — All layout operations are tenant-scoped; admin APIs accept tenantId; club read-only route returns only the current tenant’s published layout.
+- **API envelope consistency** — All routes return `{ ok, data | error, requestId }`; errors use structured `{ code, message, details }` where appropriate.
+- **Service → repo architecture alignment** — Thin API routes; business logic in `floorplan-layouts.service.ts`; DB access in `floorplan-layouts.repo.ts` and `floorplan-layout-tables.repo.ts`; no business logic in repos.
+
+The backend domain for floorplan layouts is **structurally stable enough for UI development**. The editor (Step 12C) will consume and produce layout JSON that conforms to the existing schema and APIs.
+
+---
+
+### 6.2 Deferred architectural pieces
+
+The following systems are **intentionally not implemented yet**. They will be addressed in separate architectural steps after the editor and layout JSON are stable.
+
+#### 6.2.1 Editorial → Operational bridge
+
+The system that converts:
+
+**published layout (JSON)** → **floorplans** → **floorplan_objects** → **venue_tables** → **runtime tables**
+
+is **not implemented yet**.
+
+This will be a **separate architectural step** after the editor produces stable layout JSON. See also `docs/FLOORPLAN_LAYOUT_DOMAIN.md`.
+
+#### 6.2.2 Event snapshot system
+
+The linkage:
+
+**published layout** → **event snapshot** → **live event runtime tables**
+
+does not exist yet.
+
+This will be implemented in a later step once the layout JSON and object model are stable.
+
+#### 6.2.3 Runtime table initialization from layout
+
+Currently, runtime tables are **not automatically derived from layouts**. The existing `floorplans` / `floorplan_objects` / `venue_tables` domain (used by reservations and live tables) is populated via the template-assignment flow, not from `floorplan_layouts`.
+
+Runtime table initialization from the published layout will be handled in the future by the event snapshot layer (or editorial→operational bridge).
+
+---
+
+### 6.3 Step 12C — Floorplan Editor UI
+
+Step 12C introduces the **admin floorplan editor UI** as a **UI layer on top of the existing backend layout domain**. The editor must **adapt to the backend model** and **must not redefine the backend data model**. It consumes the existing APIs (GET/POST/PUT for layouts, POST publish, POST clone) and produces layout JSON that conforms to the validated schema (`src/lib/floorplan-layout-schema.ts`).
+
+**Architectural note — layout JSON as editorial contract:** The **layout JSON schema is treated as the editorial contract** between the editor and the backend. Future systems (editor bridge, event snapshot, runtime tables) will depend on the stability of this JSON structure. For this reason, the editor must **adapt to the backend schema**, not redefine it.
+
+Step 12C is split into the following implementation phases.
+
+---
+
+#### Step 12C.1 — Admin Editor Page Shell
+
+**Goal:** Create the basic admin editor interface without implementing the full editor.
+
+**Scope:**
+
+- Admin editor page (e.g. under `/app/admin/floorplans` or equivalent, loading a draft by id or tenant).
+- Load existing draft layout (GET layout by id, parse layout_json).
+- Base canvas (viewport sized to meta.canvas, background from meta.background).
+- Object selection (select an object from the layout; highlight on canvas).
+- Properties panel (display/edit properties of the selected object where applicable).
+- Save draft (PUT layout with updated layout_json).
+
+**Out of scope for 12C.1:**
+
+- Object creation tools (add table, bar, zone, etc.).
+- Drag / resize / rotate interactions.
+- Advanced canvas tools (zoom, pan, grids).
+- Publish UI (publish button, confirmation, version display).
+- Undo / redo.
+- Snapping systems.
+- Import/export.
+- Runtime bridge or event snapshot integration.
+
+This step is purely about **establishing the editor UI structure**.
+
+---
+
+#### Step 12C.2 — Object Creation
+
+Introduce creation tools for layout objects:
+
+- Add table (with shape, label, capacity, zone, position, size).
+- Add bar.
+- Add dancefloor.
+- Add zone (meta.zones).
+- Add text.
+
+Objects are added to the layout JSON and persisted via the existing save-draft flow.
+
+---
+
+#### Step 12C.3 — Canvas Interactions
+
+Introduce interactions:
+
+- Drag (move object position).
+- Resize (adjust w/h where applicable).
+- Rotate (adjust rotation where applicable).
+- Delete (remove object from layout).
+- Duplicate (copy object with new id).
+
+Objects become fully editable on the canvas; changes are written back to layout JSON and saved via the existing backend.
+
+---
+
+#### Step 12C.4 — Publish Flow UI
+
+Add the UI layer for layout publishing:
+
+- Publish button (calls existing POST …/publish API).
+- Publish confirmation (e.g. modal or inline confirmation before calling publish).
+- Version information (display current version, published-at when applicable).
+- Draft / published state display (clear indication of whether the current layout is draft or the live published version).
+
+This UI connects to the **existing publish backend**; no new backend behaviour is required for 12C.4.
 
 ---
 

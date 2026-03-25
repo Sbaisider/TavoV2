@@ -1,7 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import styles from "../admin.module.css";
 
 type LayoutRow = {
@@ -15,10 +16,16 @@ type LayoutRow = {
 };
 
 export function FloorplansListClient() {
+  const searchParams = useSearchParams();
   const [tenantId, setTenantId] = useState("");
   const [layouts, setLayouts] = useState<LayoutRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const tid = searchParams.get("tenantId")?.trim();
+    if (tid) setTenantId(tid);
+  }, [searchParams]);
 
   async function loadLayouts() {
     const tid = tenantId.trim();

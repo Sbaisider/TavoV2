@@ -2,13 +2,6 @@ import { sqliteDb } from "@/db";
 import * as tenantsRepo from "@/repos/tenants.repo";
 import * as locationsRepo from "@/repos/locations.repo";
 import * as floorplansRepo from "@/repos/floorplans.repo";
-import * as venueTablesRepo from "@/repos/venue-tables.repo";
-import {
-  syncOperationalTablesFromAssignedLayout,
-  clearMaterializedOperationalTablesForLocation,
-} from "@/services/floorplan-materialization.service";
-import { purgeStaleEventTableLiveRowsForTenant } from "@/services/event-table-live-integrity.service";
-import * as eventsRepo from "@/repos/events.repo";
 
 export const ADMIN_ASSIGNMENT_CODES = {
   CLUB_NOT_FOUND: "CLUB_NOT_FOUND",
@@ -17,7 +10,7 @@ export const ADMIN_ASSIGNMENT_CODES = {
   LOCATION_NOT_IN_CLUB: "LOCATION_NOT_IN_CLUB",
   LAYOUT_NOT_IN_CLUB: "LAYOUT_NOT_IN_CLUB",
   LAYOUT_LOCATION_MISMATCH: "LAYOUT_LOCATION_MISMATCH",
-  MATERIALIZATION_FAILED: "MATERIALIZATION_FAILED",
+  ASSIGNMENT_FAILED: "ASSIGNMENT_FAILED",
 } as const;
 
 export type AdminAssignmentCode =
@@ -28,16 +21,6 @@ export type AssignmentStatus = "assigned" | "not_assigned";
 export type ClubLocationAssignmentRow = {
   id: string;
   name: string;
-  /** Same as `assignment.layoutId`; explicit alias for admin observability (Step 5C). */
-  assignedLayoutId: string | null;
-  /** Operational `venue_tables` count for this tenant+location (Step 3 / Step 4 observability). */
-  materializedOperationalTableCount: number;
-  /** `venue_tables` linked to the currently assigned active floorplan (floorplan_id != null and equals active id). */
-  linkedToActiveFloorplanTableCount: number;
-  /** True when the tenant’s single open event targets this location. */
-  openEventActiveOnThisLocation: boolean;
-  openEventId: string | null;
-  openEventName: string | null;
   assignment: {
     status: AssignmentStatus;
     layoutId: string | null;
@@ -60,7 +43,7 @@ export type ClubAssignmentsSnapshot = {
 };
 
 export async function listClubsWithLocationsAndAssignments(): Promise<
-  { id: string; slug: string; name: string }[]
+{ id: string; slug: string; name: string }[]
 > {
   const clubs = await tenantsRepo.listClubs();
   return clubs.map((c) => ({ id: c.id, slug: c.slug, name: c.name }));
@@ -97,34 +80,18 @@ export async function listLocationsForClub(
     };
   });
 
-  const openEvent = await eventsRepo.findOpenByTenantId(club.id);
-
-  const locationRows: ClubLocationAssignmentRow[] = await Promise.all(
-    locations.map(async (loc) => {
-      const assigned = floorplans.find((fp) => fp.locationId === loc.id && fp.isActive) ?? null;
-      const ops = await venueTablesRepo.listByTenantIdAndLocationId(club.id, loc.id);
-      const linkedToActiveFloorplanTableCount = assigned ? ops.filter((t) => t.floorplanId === assigned.id).length : 0;
-      const openHere =
-        !!openEvent &&
-        openEvent.locationId.trim() !== "" &&
-        openEvent.locationId === loc.id;
-      return {
-        id: loc.id,
-        name: loc.name,
-        assignedLayoutId: assigned?.id ?? null,
-        materializedOperationalTableCount: ops.length,
-        linkedToActiveFloorplanTableCount,
-        openEventActiveOnThisLocation: openHere,
-        openEventId: openHere ? openEvent!.id : null,
-        openEventName: openHere ? openEvent!.name : null,
-        assignment: {
-          status: assigned ? "assigned" : "not_assigned",
-          layoutId: assigned?.id ?? null,
-          layoutName: assigned?.name ?? null,
-        },
-      };
-    })
-  );
+  const locationRows: ClubLocationAssignmentRow[] = locations.map((loc) => {
+    const assigned = floorplans.find((fp) => fp.locationId === loc.id && fp.isActive) ?? null;
+    return {
+      id: loc.id,
+      name: loc.name,
+      assignment: {
+        status: assigned ? "assigned" : "not_assigned",
+        layoutId: assigned?.id ?? null,
+        layoutName: assigned?.name ?? null,
+      },
+    };
+  });
 
   return {
     ok: true,
@@ -147,7 +114,9 @@ export async function assignLayoutToLocation(input: {
         locationId: string;
         layoutId: string;
         status: AssignmentStatus;
-        materializedTablesCount: number;
+        layoutName: string;
+        locationName: string;
+        clubName: string;
       };
     }
   | { ok: false; code: AdminAssignmentCode; message: string }
@@ -204,7 +173,6 @@ export async function assignLayoutToLocation(input: {
   }
 
   const now = new Date().toISOString();
-  let materializedTablesCount = 0;
   try {
     sqliteDb.transaction(() => {
       sqliteDb
@@ -215,22 +183,12 @@ export async function assignLayoutToLocation(input: {
       sqliteDb
         .prepare(`UPDATE floorplans SET is_active = 1, updated_at = ? WHERE id = ?`)
         .run(now, layout.id);
-      const sync = syncOperationalTablesFromAssignedLayout({
-        tenantId: club.id,
-        locationId: location.id,
-        layoutId: layout.id,
-        now,
-      });
-      materializedTablesCount = sync.syncedCount;
-      /** After materialization, remove live rows pointing at deleted tables or wrong location (Step 5B, idempotent). */
-      purgeStaleEventTableLiveRowsForTenant(club.id);
     })();
   } catch {
     return {
       ok: false,
-      code: ADMIN_ASSIGNMENT_CODES.MATERIALIZATION_FAILED,
-      message:
-        "Assegnazione non completata: sincronizzazione tavoli operativi non riuscita.",
+      code: ADMIN_ASSIGNMENT_CODES.ASSIGNMENT_FAILED,
+      message: "Operazione non riuscita. Riprova.",
     };
   }
 
@@ -240,7 +198,9 @@ export async function assignLayoutToLocation(input: {
       locationId: location.id,
       layoutId: layout.id,
       status: "assigned",
-      materializedTablesCount,
+      layoutName: layout.name,
+      locationName: location.name,
+      clubName: club.name,
     },
   };
 }
@@ -255,12 +215,8 @@ export async function unassignLayoutFromLocation(input: {
         locationId: string;
         layoutId: null;
         status: AssignmentStatus;
-        removedTablesCount: number;
-        /** Step 5B: physical purge counts after unassign (orphan refs + location drift). */
-        liveStalePurge: {
-          deletedOrphanVenueReferences: number;
-          deletedLocationDrift: number;
-        };
+        locationName: string;
+        clubName: string;
       };
     }
   | { ok: false; code: AdminAssignmentCode; message: string }
@@ -291,11 +247,6 @@ export async function unassignLayoutFromLocation(input: {
   }
 
   const now = new Date().toISOString();
-  let removedTablesCount = 0;
-  let liveStalePurge = {
-    deletedOrphanVenueReferences: 0,
-    deletedLocationDrift: 0,
-  };
   try {
     sqliteDb.transaction(() => {
       sqliteDb
@@ -303,20 +254,12 @@ export async function unassignLayoutFromLocation(input: {
           `UPDATE floorplans SET is_active = 0, updated_at = ? WHERE tenant_id = ? AND location_id = ?`
         )
         .run(now, club.id, location.id);
-      const cleared = clearMaterializedOperationalTablesForLocation({
-        tenantId: club.id,
-        locationId: location.id,
-      });
-      removedTablesCount = cleared.removedCount;
-      /** Step 5B: delete live rows for removed venue_tables and any tenant-wide drift/orphans. */
-      liveStalePurge = purgeStaleEventTableLiveRowsForTenant(club.id);
     })();
   } catch {
     return {
       ok: false,
-      code: ADMIN_ASSIGNMENT_CODES.MATERIALIZATION_FAILED,
-      message:
-        "Disassegnazione non completata: pulizia tavoli operativi non riuscita.",
+      code: ADMIN_ASSIGNMENT_CODES.ASSIGNMENT_FAILED,
+      message: "Operazione non riuscita. Riprova.",
     };
   }
 
@@ -326,8 +269,8 @@ export async function unassignLayoutFromLocation(input: {
       locationId: location.id,
       layoutId: null,
       status: "not_assigned",
-      removedTablesCount,
-      liveStalePurge,
+      locationName: location.name,
+      clubName: club.name,
     },
   };
 }

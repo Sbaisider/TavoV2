@@ -5,7 +5,7 @@
  * 1) Cross-location create → VENUE_TABLE_LOCATION_MISMATCH (service code; HTTP maps to 409).
  * 2) Happy path → ACTIVE matter, live row, clean location audit.
  * 3) Drifted venue row → INVALID / HISTORICAL, no operational hold, live read excludes cross-location.
- * 4) Unassign clears materialized tables + live purge; idempotent second unassign.
+ * 4) Unassign clears active layout only (no venue/live purge); idempotent second unassign.
  */
 
 import { describe, it, expect, beforeAll } from "vitest";
@@ -109,7 +109,7 @@ describe("reservations + live + location integrity (integration)", () => {
     expect(live.locationAudit.excludedCrossLocationRowCount).toBeGreaterThanOrEqual(1);
   });
 
-  it("Test 4 — unassign removes materialized tables and purges event_table_live; second unassign ok", async () => {
+  it("Test 4 — unassign clears active layout only; venue/live rows untouched; second unassign ok", async () => {
     const base = await seedTenantLocationsOpenEventAndVenueTables();
     const fx = await seedMaterializedOperationalTableOnA(base);
 
@@ -131,27 +131,33 @@ describe("reservations + live + location integrity (integration)", () => {
       );
     expect(liveBefore.length).toBe(1);
 
-    // FK: table_reservations.venue_table_id → venue_tables; must clear before dropping materialized rows.
-    await deleteReservationsForEvent(fx.eventOpenId);
-
     const unassign1 = await adminAssignment.unassignLayoutFromLocation({
       clubSlug: fx.clubSlug,
       locationId: fx.locationAId,
     });
     expect(unassign1.ok).toBe(true);
     if (!unassign1.ok) return;
-    expect(unassign1.assignment.removedTablesCount).toBeGreaterThanOrEqual(1);
+    expect(unassign1.assignment.status).toBe("not_assigned");
+    expect(unassign1.assignment.layoutId).toBeNull();
+
+    const fpActive = await db
+      .select()
+      .from(schema.floorplans)
+      .where(
+        and(eq(schema.floorplans.locationId, fx.locationAId), eq(schema.floorplans.isActive, true))
+      );
+    expect(fpActive.length).toBe(0);
 
     const vtAfter = await db.query.venueTables.findFirst({
       where: eq(schema.venueTables.id, fx.materializedVenueTableId),
     });
-    expect(vtAfter).toBeUndefined();
+    expect(vtAfter).toBeDefined();
 
     const liveAfter = await db
       .select()
       .from(schema.eventTableLive)
       .where(eq(schema.eventTableLive.venueTableId, fx.materializedVenueTableId));
-    expect(liveAfter.length).toBe(0);
+    expect(liveAfter.length).toBe(1);
 
     const unassign2 = await adminAssignment.unassignLayoutFromLocation({
       clubSlug: fx.clubSlug,

@@ -12,8 +12,8 @@ function mapAssignmentErrorToStatus(code: string): number {
   ) {
     return 404;
   }
-  if (code === assignmentsService.ADMIN_ASSIGNMENT_CODES.MATERIALIZATION_FAILED) {
-    return 409;
+  if (code === assignmentsService.ADMIN_ASSIGNMENT_CODES.ASSIGNMENT_FAILED) {
+    return 500;
   }
   return 400;
 }

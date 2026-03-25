@@ -147,7 +147,7 @@ export type MaterializedOnAFixture = ReservationDomainFixture & {
 };
 
 /**
- * Floorplan on A with one TABLE object, then real `assignLayoutToLocation` (materialize + purge policy).
+ * Floorplan on A with one TABLE object, admin assign (active flag only), then sync to `venue_tables` for tests.
  */
 export async function seedMaterializedOperationalTableOnA(
   base: ReservationDomainFixture
@@ -197,6 +197,16 @@ export async function seedMaterializedOperationalTableOnA(
   if (!assigned.ok) {
     throw new Error(`assignLayoutToLocation failed: ${assigned.message}`);
   }
+
+  const { syncOperationalTablesFromAssignedLayout } = await import(
+    "@/services/floorplan-materialization.service"
+  );
+  syncOperationalTablesFromAssignedLayout({
+    tenantId: base.tenantId,
+    locationId: base.locationAId,
+    layoutId: floorplanId,
+    now: t,
+  });
 
   const vt = await db.query.venueTables.findFirst({
     where: eq(schema.venueTables.floorplanObjectId, floorplanObjectId),

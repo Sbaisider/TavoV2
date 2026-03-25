@@ -226,3 +226,25 @@
   opacity: 0.7;
   cursor: not-allowed;
 }
+
+/* Evident but non-error notice (e.g. richiesta approvata, in attesa layout) */
+.clubInfoNotice {
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--line));
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+  padding: var(--space-4);
+  border-radius: var(--r-m);
+  max-width: 40rem;
+}
+
+.clubInfoNoticeTitle {
+  font-size: 1.125rem;
+  font-weight: 600;
+  margin: 0 0 var(--space-2);
+  color: var(--text);
+}
+
+.clubInfoNoticeNote {
+  font-size: 14px;
+  color: var(--muted);
+  margin: var(--space-3) 0 0;
+}

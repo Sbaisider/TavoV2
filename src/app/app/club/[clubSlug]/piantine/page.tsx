@@ -3,6 +3,7 @@ import { requireSession } from "@/lib/auth";
 import { requireMembership } from "@/lib/rbac";
 import { FLOORPLAN_CONFIG_ROLES } from "@/lib/session";
 import * as tenantsRepo from "@/repos/tenants.repo";
+import { getFloorplanCapabilityForTenant } from "@/services/floorplan-capabilities.service";
 import { PiantineListClient } from "./PiantineListClient";
 import styles from "../../club.module.css";
 
@@ -21,13 +22,19 @@ export default async function PiantinePage({ params }: Props) {
     ctx.membership.role as (typeof FLOORPLAN_CONFIG_ROLES)[number]
   );
 
+  const capability = await getFloorplanCapabilityForTenant(tenant.id);
+
   return (
     <>
       <h1 className={`h1 ${styles.pageTitle}`}>Piantine</h1>
       <p className={styles.pageDesc}>
-        Le piantine assegnate al club. Apri l’editor per configurare tavoli, etichette e ostacoli. Puoi duplicare una piantina per creare una variante indipendente.
+        Le piantine assegnate al club dal platform admin. Puoi consultarle: la geometria e la configurazione base non sono modificabili da questa sezione.
       </p>
-      <PiantineListClient clubSlug={clubSlug} canManage={canManage} />
+      <PiantineListClient
+        clubSlug={clubSlug}
+        canManage={canManage}
+        floorplanCapabilityState={capability.state}
+      />
     </>
   );
 }

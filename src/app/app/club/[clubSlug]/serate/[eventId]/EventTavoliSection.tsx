@@ -11,6 +11,9 @@ type Reservation = {
   pax: number;
   status: string;
   notes: string | null;
+  integrityState?: "VALID" | "INVALID";
+  integrityIssues?: string[];
+  operationalMatter?: "ACTIVE" | "CANCELLED" | "HISTORICAL";
 };
 
 type Table = {
@@ -23,6 +26,15 @@ type Table = {
 type Props = {
   clubSlug: string;
   eventId: string;
+  reservationsIntegritySummary?: {
+    eventLocationId: string | null;
+    validCount: number;
+    invalidCount: number;
+    historicalReservationCount?: number;
+    operationalActiveReservationCount?: number;
+    cancelledReservationCount?: number;
+    venueTableIdsWithOperationalHold?: string[];
+  } | null;
   initialReservations: Reservation[];
   tables: Table[];
   canManage: boolean;
@@ -31,6 +43,7 @@ type Props = {
 export function EventTavoliSection({
   clubSlug,
   eventId,
+  reservationsIntegritySummary,
   initialReservations,
   tables,
   canManage,
@@ -63,7 +76,15 @@ export function EventTavoliSection({
       });
       const data = await res.json();
       if (data?.ok && data?.data) {
-        setReservations((prev) => [...prev, data.data]);
+        const created = data.data as Reservation;
+        setReservations((prev) => [
+          ...prev,
+          {
+            ...created,
+            integrityState: created.integrityState ?? "VALID",
+            integrityIssues: created.integrityIssues ?? [],
+          },
+        ]);
         setGuestName("");
         setPax("");
         setNotes("");
@@ -88,6 +109,25 @@ export function EventTavoliSection({
       <h2 id="tavoli-heading" className={styles.cardTitle} style={{ marginBottom: "var(--space-4)", fontSize: "1.1rem" }}>
         Tavoli e prenotazioni
       </h2>
+      {reservationsIntegritySummary &&
+        (reservationsIntegritySummary.historicalReservationCount ??
+          reservationsIntegritySummary.invalidCount) > 0 && (
+        <p
+          className={styles.pageDesc}
+          style={{
+            marginBottom: "var(--space-3)",
+            padding: "var(--space-2) var(--space-3)",
+            borderRadius: "var(--r-m)",
+            background: "color-mix(in srgb, var(--error, #f87171) 12%, transparent)",
+            color: "var(--error, #f87171)",
+          }}
+        >
+          Attenzione:{" "}
+          {reservationsIntegritySummary.historicalReservationCount ??
+            reservationsIntegritySummary.invalidCount}{" "}
+          prenotazione/i con operationalMatter HISTORICAL (non operative).
+        </p>
+      )}
       {reservations.length === 0 ? (
         <p className={styles.pageDesc}>Nessuna prenotazione per questa serata.</p>
       ) : (
@@ -109,6 +149,31 @@ export function EventTavoliSection({
               <span style={{ color: "var(--muted)", marginLeft: "var(--space-2)" }}>
                 {r.status}
               </span>
+              {r.operationalMatter === "HISTORICAL" && (
+                <span
+                  style={{
+                    display: "block",
+                    marginTop: "var(--space-1)",
+                    fontSize: 12,
+                    color: "var(--error, #f87171)",
+                  }}
+                  title={(r.integrityIssues ?? []).join(", ")}
+                >
+                  operationalMatter HISTORICAL — non operativa
+                </span>
+              )}
+              {r.operationalMatter === "CANCELLED" && (
+                <span
+                  style={{
+                    display: "block",
+                    marginTop: "var(--space-1)",
+                    fontSize: 12,
+                    color: "var(--muted)",
+                  }}
+                >
+                  operationalMatter CANCELLED — non operativa
+                </span>
+              )}
             </li>
           ))}
         </ul>

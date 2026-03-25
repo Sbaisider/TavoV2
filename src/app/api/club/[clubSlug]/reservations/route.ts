@@ -7,13 +7,18 @@ import { RESERVATION_CREATE_ROLES } from "@/lib/session";
 import * as tenantsRepo from "@/repos/tenants.repo";
 import * as reservationsService from "@/services/reservations.service";
 import { LIVE_CONTEXT_CODES } from "@/services/events/live-context.service";
-import { canUseFloorplanFeatures } from "@/services/floorplan-capabilities.service";
+import {
+  VENUE_TABLE_LOCATION_MISMATCH_CODE,
+  VENUE_TABLE_ALREADY_HELD_CODE,
+} from "@/services/club-tables-audit.service";
 
 /**
  * GET /api/club/[clubSlug]/reservations?eventId=...
  * List table reservations (read-only). Tenant from clubSlug.
  * If eventId present: validate event belongs to tenant, return reservations (scheduled/open/closed allowed).
  * If eventId absent: preferred readable event (open > latest scheduled > latest closed); empty list if none.
+ * Step 6/6.7: each row includes canonical `operationalMatter`; `integritySummary` includes
+ * `historicalReservationCount`, holds, and diagnostic `invalidCount` from enrichment only.
  */
 export async function GET(
   request: NextRequest,
@@ -52,7 +57,12 @@ export async function GET(
   if (result.ok) {
     return NextResponse.json(
       jsonSuccess(
-        { eventId: result.eventId, reservations: result.reservations },
+        {
+          eventId: result.eventId,
+          eventLocationId: result.eventLocationId,
+          integritySummary: result.integritySummary,
+          reservations: result.reservations,
+        },
         requestId
       )
     );
@@ -97,18 +107,6 @@ export async function POST(
     return NextResponse.json(
       jsonErrorStructured("FORBIDDEN", "Solo owner o manager possono creare prenotazioni", requestId),
       { status: 403 }
-    );
-  }
-
-  const floorplanEnabled = await canUseFloorplanFeatures(tenant.id);
-  if (!floorplanEnabled) {
-    return NextResponse.json(
-      jsonErrorStructured(
-        "FLOORPLAN_NOT_FOUND",
-        "Per usare Tavoli è necessaria una piantina configurata per il club.",
-        requestId
-      ),
-      { status: 409 }
     );
   }
 
@@ -176,6 +174,20 @@ export async function POST(
     result.code === LIVE_CONTEXT_CODES.EVENT_NOT_OPEN ||
     result.code === LIVE_CONTEXT_CODES.EVENT_CLOSED
   ) {
+    return NextResponse.json(
+      jsonErrorStructured(result.code, result.message, requestId),
+      { status: 409 }
+    );
+  }
+
+  if (result.code === VENUE_TABLE_LOCATION_MISMATCH_CODE) {
+    return NextResponse.json(
+      jsonErrorStructured(result.code, result.message, requestId),
+      { status: 409 }
+    );
+  }
+
+  if (result.code === VENUE_TABLE_ALREADY_HELD_CODE) {
     return NextResponse.json(
       jsonErrorStructured(result.code, result.message, requestId),
       { status: 409 }

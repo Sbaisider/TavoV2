@@ -225,6 +225,7 @@ export function ClubFloorplanEditor({
 
   const handlePointerDown = useCallback(
     (e: React.PointerEvent) => {
+      if (!canEdit) return;
       if (e.button !== 0) return;
       const world = getWorld(e);
       const hit = hitTest(world);
@@ -256,6 +257,7 @@ export function ClubFloorplanEditor({
 
   const handlePointerMove = useCallback(
     (e: React.PointerEvent) => {
+      if (!canEdit) return;
       const world = getWorld(e);
       const cur = interactionRef.current;
       if (!cur) return;

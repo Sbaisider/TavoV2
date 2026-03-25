@@ -114,20 +114,29 @@ export const floorplanObjects = sqliteTable("floorplan_objects", {
   updatedAt: text("updated_at").notNull(),
 });
 
-export const venueTables = sqliteTable("venue_tables", {
-  id: text("id").primaryKey(),
-  tenantId: text("tenant_id").notNull().references(() => tenants.id),
-  floorplanId: text("floorplan_id").notNull().references(() => floorplans.id),
-  floorplanObjectId: text("floorplan_object_id").references(() => floorplanObjects.id),
-  code: text("code").notNull(),
-  name: text("name"),
-  capacity: integer("capacity"),
-  zone: text("zone"),
-  sortOrder: integer("sort_order").notNull().default(0),
-  isActive: integer("is_active", { mode: "boolean" }).notNull().default(true),
-  createdAt: text("created_at").notNull(),
-  updatedAt: text("updated_at").notNull(),
-});
+export const venueTables = sqliteTable(
+  "venue_tables",
+  {
+    id: text("id").primaryKey(),
+    tenantId: text("tenant_id").notNull().references(() => tenants.id),
+    /** Sede del tavolo; asse operativo indipendente dalla piantina. */
+    locationId: text("location_id").notNull().references(() => locations.id),
+    /** Opzionale: piantina su cui il tavolo è posizionato (layer premium). */
+    floorplanId: text("floorplan_id").references(() => floorplans.id),
+    floorplanObjectId: text("floorplan_object_id").references(() => floorplanObjects.id),
+    code: text("code").notNull(),
+    name: text("name"),
+    capacity: integer("capacity"),
+    zone: text("zone"),
+    sortOrder: integer("sort_order").notNull().default(0),
+    isActive: integer("is_active", { mode: "boolean" }).notNull().default(true),
+    createdAt: text("created_at").notNull(),
+    updatedAt: text("updated_at").notNull(),
+  },
+  (table) => ({
+    tenantLocationIdx: index("venue_tables_tenant_location_idx").on(table.tenantId, table.locationId),
+  })
+);
 
 export const memberships = sqliteTable("memberships", {
   id: text("id").primaryKey(),

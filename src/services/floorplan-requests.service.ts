@@ -48,9 +48,8 @@ export async function createRequestForTenant(
     };
   }
 
-  const existingRequests = await floorplanRequestsRepo.listByTenantId(tenantId);
-  const hasPending = existingRequests.some((r) => r.status === "PENDING");
-  if (hasPending) {
+  const latest = await floorplanRequestsRepo.findLatestByTenantId(tenantId);
+  if (latest?.status === "PENDING") {
     return {
       ok: false,
       code: FLOORPLAN_REQUEST_ERROR_CODES.FLOORPLAN_REQUEST_ALREADY_PENDING,
@@ -91,12 +90,11 @@ export async function createRequestForTenant(
 }
 
 /**
- * Return the latest request for a tenant (or null if none), using createdAt ordering.
+ * Return the latest request for a tenant (or null if none), by createdAt DESC, limit 1.
  */
 export async function getLatestRequestForTenant(
   tenantId: string
 ): Promise<FloorplanRequest | null> {
-  const list = await floorplanRequestsRepo.listByTenantId(tenantId);
-  return list[0] ?? null;
+  return floorplanRequestsRepo.findLatestByTenantId(tenantId);
 }
 

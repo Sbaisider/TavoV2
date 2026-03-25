@@ -1,13 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { jsonSuccess, jsonErrorStructured } from "@/lib/api-response";
 import { getOrCreateRequestId } from "@/lib/request-id";
-import { requireAuth } from "@/lib/auth";
-import { requireMembership, requireTenantRole } from "@/lib/rbac";
+import { requireAuth, requireAdmin } from "@/lib/auth";
+import { requireMembership } from "@/lib/rbac";
 import * as floorplansRepo from "@/repos/floorplans.repo";
-import { FLOORPLAN_CONFIG_ROLES } from "@/lib/session";
-
-/** Club roles allowed to update floorplans (owner/manager only). */
-const ALLOWED_ROLES = FLOORPLAN_CONFIG_ROLES;
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -62,11 +58,11 @@ export async function PATCH(request: NextRequest, { params }: Params) {
     );
   }
 
-  const ctx = await requireTenantRole(floorplan.tenantId, auth.session, ALLOWED_ROLES);
-  if (!ctx) {
+  const admin = requireAdmin(auth.session);
+  if (!admin.allowed) {
     return NextResponse.json(
-      jsonErrorStructured("FORBIDDEN", "Solo owner o manager possono modificare piantine", requestId),
-      { status: 403 }
+      jsonErrorStructured("FORBIDDEN", "Solo platform admin possono modificare piantine", requestId),
+      { status: admin.status }
     );
   }
 

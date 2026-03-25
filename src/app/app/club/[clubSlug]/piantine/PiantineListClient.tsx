@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from "react";
 import Link from "next/link";
+import type { FloorplanCapabilityState } from "@/services/floorplan-capabilities.service";
 import styles from "../../club.module.css";
 
 type FloorplanRow = {
@@ -18,12 +19,12 @@ type FloorplanRow = {
 type Props = {
   clubSlug: string;
   canManage: boolean;
+  floorplanCapabilityState: FloorplanCapabilityState;
 };
 
-export function PiantineListClient({ clubSlug, canManage }: Props) {
+export function PiantineListClient({ clubSlug, canManage, floorplanCapabilityState }: Props) {
   const [list, setList] = useState<FloorplanRow[]>([]);
   const [loading, setLoading] = useState(true);
-  const [duplicatingId, setDuplicatingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -37,36 +38,65 @@ export function PiantineListClient({ clubSlug, canManage }: Props) {
       .finally(() => setLoading(false));
   }, [clubSlug]);
 
-  async function handleDuplicate(floorplanId: string) {
-    setError(null);
-    setDuplicatingId(floorplanId);
-    try {
-      const res = await fetch(
-        `/api/club/${encodeURIComponent(clubSlug)}/floorplans/${encodeURIComponent(floorplanId)}/duplicate`,
-        { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}", credentials: "same-origin" }
-      );
-      const data = await res.json();
-      if (data?.ok && data?.data?.floorplan) {
-        const created = data.data.floorplan as FloorplanRow;
-        const locationName = list.find((fp) => fp.locationId === created.locationId)?.locationName;
-        setList((prev) => [{ ...created, locationName }, ...prev]);
-      } else {
-        setError(data?.error?.message ?? data?.error ?? "Errore duplicazione");
-      }
-    } finally {
-      setDuplicatingId(null);
-    }
-  }
-
   if (loading) {
     return <p className={styles.pageDesc}>Caricamento…</p>;
   }
 
   if (list.length === 0) {
+    if (floorplanCapabilityState === "NO_FLOORPLAN_APPROVED_WAITING_LAYOUT") {
+      return (
+        <div className={styles.clubInfoNotice}>
+          <h2 className={styles.clubInfoNoticeTitle}>Richiesta approvata</h2>
+          <p className={styles.pageDesc} style={{ marginBottom: 0 }}>
+            La richiesta della piantina è stata approvata, ma il layout non è ancora stato assegnato a questa
+            location dal platform admin. Appena verrà assegnato, potrai usare la configurazione tavoli collegata
+            alla piantina.
+          </p>
+          <p className={styles.clubInfoNoticeNote}>Al momento non devi fare nulla da questa sezione.</p>
+        </div>
+      );
+    }
+    if (floorplanCapabilityState === "NO_FLOORPLAN_PENDING") {
+      return (
+        <div className={styles.clubInfoNotice}>
+          <h2 className={styles.clubInfoNoticeTitle}>Richiesta in revisione</h2>
+          <p className={styles.pageDesc} style={{ marginBottom: 0 }}>
+            La richiesta di piantina è in valutazione. Appena sarà gestita, compariranno qui le piantine assegnate
+            alle sedi.
+          </p>
+        </div>
+      );
+    }
+    if (floorplanCapabilityState === "NO_FLOORPLAN_REJECTED") {
+      return (
+        <div className={styles.clubInfoNotice}>
+          <h2 className={styles.clubInfoNoticeTitle}>Richiesta non approvata</h2>
+          <p className={styles.pageDesc} style={{ marginBottom: 0 }}>
+            L&apos;ultima richiesta di piantina non è stata approvata. Contatta il supporto Tavò per i passi
+            successivi.
+          </p>
+        </div>
+      );
+    }
+    if (floorplanCapabilityState === "FLOORPLAN_EXISTS") {
+      return (
+        <p className={styles.pageDesc}>
+          Nessuna piantina in questo elenco. Se hai appena ricevuto un&apos;assegnazione, aggiorna la pagina. In
+          caso di dubbio, verifica anche la sezione Sedi.
+        </p>
+      );
+    }
     return (
-      <p className={styles.pageDesc}>
-        Nessuna piantina. Richiedi una piantina dalla sezione &quot;Richiesta piantina&quot; oppure creane una da Sedi.
-      </p>
+      <div className={styles.sectionStack}>
+        <p className={styles.pageDesc}>
+          Nessuna piantina in elenco. Puoi inviare una richiesta dalla sezione{" "}
+          <Link href={`/app/club/${clubSlug}/layout-request`} className="nav-link">
+            Richiesta piantina
+          </Link>
+          ; dopo l&apos;approvazione il team Tavò assegnerà la piantina alla sede. Nel frattempo puoi
+          preparare i tavoli dalla pagina `Tavoli` (vista tabellare).
+        </p>
+      </div>
     );
   }
 
@@ -103,16 +133,8 @@ export function PiantineListClient({ clubSlug, canManage }: Props) {
                   href={`/app/club/${clubSlug}/piantine/${fp.id}`}
                   className="btn primary small"
                 >
-                  Apri editor
+                  Vedi piantina
                 </Link>
-                <button
-                  type="button"
-                  className="btn small"
-                  disabled={duplicatingId === fp.id}
-                  onClick={() => handleDuplicate(fp.id)}
-                >
-                  {duplicatingId === fp.id ? "Duplicazione…" : "Duplica"}
-                </button>
               </div>
             )}
           </li>

@@ -43,6 +43,7 @@ export default async function SerateDetailPage({ params }: Props) {
 
   const listRes = await reservationsService.listReservations(tenant.id, event.id);
   const reservations = listRes.ok ? listRes.reservations : [];
+  const reservationsIntegritySummary = listRes.ok ? listRes.integritySummary : null;
   const tables = await venueTablesRepo.listByTenantId(tenant.id);
 
   const canManage = SERATA_OPERATIONAL_ROLES.includes(ctx.membership.role as (typeof SERATA_OPERATIONAL_ROLES)[number]);
@@ -66,6 +67,7 @@ export default async function SerateDetailPage({ params }: Props) {
       <EventTavoliSection
         clubSlug={clubSlug}
         eventId={event.id}
+        reservationsIntegritySummary={reservationsIntegritySummary}
         initialReservations={reservations}
         tables={tables}
         canManage={canManageTavoli}

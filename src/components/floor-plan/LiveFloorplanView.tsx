@@ -1,33 +1,28 @@
 "use client";
 
 /**
- * Live floorplan view for active event (Step 8). Read-only canvas with table status colors.
- * Click table to edit live status/details (owner, manager, cassa). No drag/resize.
+ * Floorplan: live mode (stato per serata) o struttura (`structureOnly`: solo layout/configurazione tavoli).
+ * In live, click apre il pannello modifica; in struttura, solo consultazione. No drag/resize.
  */
 
-import React, { useCallback, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import type { FloorplanObject } from "@/db/schema";
 import type { VenueTable } from "@/db/schema";
+import { LiveTableEditPanel, type LiveRow } from "./LiveTableEditPanel";
 
-export type LiveRow = {
-  id: string;
-  venueTableId: string;
-  liveStatus: "FREE" | "RESERVED" | "ACTIVE";
-  peopleCount: number;
-  payersCount: number;
-  paymentSummary: string | null;
-  prName: string | null;
-  notes: string | null;
-};
+export type { LiveRow };
 
 type Props = {
   clubSlug: string;
-  eventId: string;
+  /** Serata aperta richiesta per modificare lo stato live; null = solo struttura (nessun PATCH). */
+  eventId: string | null;
   floorplan: { id: string; width: number; height: number };
   objects: FloorplanObject[];
   tables: VenueTable[];
   liveRows: LiveRow[];
   canEditLive: boolean;
+  /** Nessun overlay stato live: solo geometria/codici tavolo (es. senza serata aperta). */
+  structureOnly?: boolean;
   onLiveUpdated?: (row: LiveRow) => void;
 };
 
@@ -37,6 +32,8 @@ const STATUS_COLORS: Record<"FREE" | "RESERVED" | "ACTIVE", string> = {
   ACTIVE: "rgba(212, 175, 55, 0.5)",
 };
 
+const STRUCTURE_FILL = "rgba(148, 163, 184, 0.22)";
+
 export function LiveFloorplanView({
   clubSlug,
   eventId,
@@ -45,8 +42,15 @@ export function LiveFloorplanView({
   tables,
   liveRows,
   canEditLive,
+  structureOnly = false,
   onLiveUpdated,
 }: Props) {
+  const interactiveLive = canEditLive && !structureOnly;
+
+  useEffect(() => {
+    if (structureOnly) setSelectedVenueTableId(null);
+  }, [structureOnly]);
+
   const tableByObjectId = new Map<string, VenueTable>(
     tables.filter((t) => t.floorplanObjectId).map((t) => [t.floorplanObjectId!, t])
   );
@@ -91,54 +95,61 @@ export function LiveFloorplanView({
           flexWrap: "wrap",
         }}
       >
-        <div
-          className="small"
-          style={{
-            display: "flex",
-            gap: "var(--space-4)",
-            alignItems: "center",
-            color: "var(--muted)",
-          }}
-          aria-label="Legenda stato tavoli"
-        >
-          <span style={{ fontWeight: 600, color: "var(--text)" }}>Stato:</span>
-          <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
-            <span
-              style={{
-                width: 12,
-                height: 12,
-                borderRadius: 4,
-                background: STATUS_COLORS.FREE,
-                border: "1px solid var(--line)",
-              }}
-            />
-            Libero
+        {!structureOnly ? (
+          <div
+            className="small"
+            style={{
+              display: "flex",
+              gap: "var(--space-4)",
+              alignItems: "center",
+              color: "var(--muted)",
+            }}
+            aria-label="Legenda stato tavoli"
+          >
+            <span style={{ fontWeight: 600, color: "var(--text)" }}>Stato:</span>
+            <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
+              <span
+                style={{
+                  width: 12,
+                  height: 12,
+                  borderRadius: 4,
+                  background: STATUS_COLORS.FREE,
+                  border: "1px solid var(--line)",
+                }}
+              />
+              Libero
+            </span>
+            <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
+              <span
+                style={{
+                  width: 12,
+                  height: 12,
+                  borderRadius: 4,
+                  background: STATUS_COLORS.RESERVED,
+                  border: "1px solid var(--line)",
+                }}
+              />
+              Prenotato
+            </span>
+            <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
+              <span
+                style={{
+                  width: 12,
+                  height: 12,
+                  borderRadius: 4,
+                  background: STATUS_COLORS.ACTIVE,
+                  border: "1px solid var(--line)",
+                }}
+              />
+              Occupato
+            </span>
+          </div>
+        ) : (
+          <span className="small" style={{ color: "var(--muted)" }}>
+            Configurazione tavoli sulla piantina: posizione e codice. Capacità e zona sono nell’elenco struttura della
+            pagina; i riquadri usano un colore neutro (solo layout, non indicatori operativi).
           </span>
-          <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
-            <span
-              style={{
-                width: 12,
-                height: 12,
-                borderRadius: 4,
-                background: STATUS_COLORS.RESERVED,
-                border: "1px solid var(--line)",
-              }}
-            />
-            Prenotato
-          </span>
-          <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
-            <span
-              style={{
-                width: 12,
-                height: 12,
-                borderRadius: 4,
-                background: STATUS_COLORS.ACTIVE,
-                border: "1px solid var(--line)",
-              }}
-            />
-            Occupato
-          </span>
-        </div>
+        )}
       </div>
 
       <div
@@ -186,20 +197,31 @@ export function LiveFloorplanView({
           {tableObjects.map((o) => {
             const vt = tableByObjectId.get(o.id)!;
             const live = getLiveForTable(vt.id);
-            const isSelected = selectedVenueTableId === vt.id;
-            const fill = STATUS_COLORS[live.liveStatus];
+            const isSelected = !structureOnly && selectedVenueTableId === vt.id;
+            const fill = structureOnly ? STRUCTURE_FILL : STATUS_COLORS[live.liveStatus];
             const stroke = isSelected ? "var(--accent)" : "var(--line)";
+            const structureTitleParts = [
+              `Tavolo ${vt.code}`,
+              vt.capacity != null ? `capacità ${vt.capacity}` : null,
+              vt.zone?.trim() ? `zona ${vt.zone.trim()}` : null,
+            ].filter(Boolean);
+            const structureTitle = structureTitleParts.join(" · ");
             return (
               <g
                 key={o.id}
                 transform={`translate(${o.x}, ${o.y}) rotate(${o.rotation})`}
-                style={{ cursor: canEditLive ? "pointer" : "default" }}
-                onClick={() => canEditLive && setSelectedVenueTableId(vt.id)}
-                role="button"
-                aria-label={`Tavolo ${vt.code}, ${live.liveStatus}`}
-                tabIndex={canEditLive ? 0 : undefined}
+                style={{ cursor: interactiveLive ? "pointer" : "default" }}
+                onClick={() => interactiveLive && setSelectedVenueTableId(vt.id)}
+                role={interactiveLive ? "button" : undefined}
+                aria-label={
+                  structureOnly
+                    ? structureTitle
+                    : `Tavolo ${vt.code}, ${live.liveStatus}`
+                }
+                {...(structureOnly ? { title: structureTitle } : {})}
+                tabIndex={interactiveLive ? 0 : undefined}
                 onKeyDown={(e) => {
-                  if (canEditLive && (e.key === "Enter" || e.key === " ")) {
+                  if (interactiveLive && (e.key === "Enter" || e.key === " ")) {
                     e.preventDefault();
                     setSelectedVenueTableId(vt.id);
                   }
@@ -223,7 +245,7 @@ export function LiveFloorplanView({
         </svg>
       </div>
 
-      {canEditLive && selectedTable && selectedLive && (
+      {interactiveLive && eventId && selectedTable && selectedLive && (
         <LiveTableEditPanel
           clubSlug={clubSlug}
           eventId={eventId}
@@ -237,220 +259,6 @@ export function LiveFloorplanView({
           }}
         />
       )}
-    </div>
-  );
-}
-
-type EditPanelProps = {
-  clubSlug: string;
-  eventId: string;
-  venueTableId: string;
-  tableCode: string;
-  live: LiveRow;
-  onClose: () => void;
-  onSaved: (row: LiveRow) => void;
-};
-
-function LiveTableEditPanel({
-  clubSlug,
-  eventId,
-  venueTableId,
-  tableCode,
-  live,
-  onClose,
-  onSaved,
-}: EditPanelProps) {
-  const [liveStatus, setLiveStatus] = useState<"FREE" | "RESERVED" | "ACTIVE">(live.liveStatus);
-  const [peopleCount, setPeopleCount] = useState(String(live.peopleCount));
-  const [payersCount, setPayersCount] = useState(String(live.payersCount));
-  const [paymentSummary, setPaymentSummary] = useState(live.paymentSummary ?? "");
-  const [prName, setPrName] = useState(live.prName ?? "");
-  const [notes, setNotes] = useState(live.notes ?? "");
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError(null);
-    setSaving(true);
-    try {
-      const res = await fetch(
-        `/api/club/${encodeURIComponent(clubSlug)}/live-tables/${encodeURIComponent(venueTableId)}`,
-        {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            eventId,
-            liveStatus,
-            peopleCount: peopleCount.trim() === "" ? 0 : Math.max(0, parseInt(peopleCount, 10) || 0),
-            payersCount: payersCount.trim() === "" ? 0 : Math.max(0, parseInt(payersCount, 10) || 0),
-            paymentSummary: paymentSummary.trim() || null,
-            prName: prName.trim() || null,
-            notes: notes.trim() || null,
-          }),
-          credentials: "same-origin",
-        }
-      );
-      const data = await res.json();
-      if (data?.ok && data?.data) {
-        onSaved(data.data);
-        return;
-      }
-      const err = data?.error;
-      setError(
-        typeof err === "object" && err?.message
-          ? err.message
-          : typeof err === "string"
-            ? err
-            : "Errore salvataggio"
-      );
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  return (
-    <div
-      className="card"
-      style={{
-        padding: "var(--space-4)",
-        maxWidth: 360,
-      }}
-    >
-      <h3 style={{ marginBottom: "var(--space-3)", fontSize: "1rem" }}>
-        Tavolo {tableCode}
-      </h3>
-      <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: "var(--space-3)" }}>
-        <div>
-          <label className="small" style={{ display: "block", marginBottom: 4, color: "var(--muted)" }}>
-            Stato
-          </label>
-          <select
-            value={liveStatus}
-            onChange={(e) => setLiveStatus(e.target.value as "FREE" | "RESERVED" | "ACTIVE")}
-            style={{
-              width: "100%",
-              padding: "var(--space-2) var(--space-3)",
-              borderRadius: 999,
-              border: "1px solid var(--line)",
-              background: "var(--bg-elev)",
-              color: "var(--text)",
-            }}
-          >
-            <option value="FREE">Libero</option>
-            <option value="RESERVED">Prenotato</option>
-            <option value="ACTIVE">Occupato</option>
-          </select>
-        </div>
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "var(--space-3)" }}>
-          <div>
-            <label className="small" style={{ display: "block", marginBottom: 4, color: "var(--muted)" }}>
-              Persone
-            </label>
-            <input
-              type="number"
-              min={0}
-              value={peopleCount}
-              onChange={(e) => setPeopleCount(e.target.value)}
-              style={{
-                width: "100%",
-                padding: "var(--space-2) var(--space-3)",
-                borderRadius: 999,
-                border: "1px solid var(--line)",
-                background: "var(--bg-elev)",
-                color: "var(--text)",
-              }}
-            />
-          </div>
-          <div>
-            <label className="small" style={{ display: "block", marginBottom: 4, color: "var(--muted)" }}>
-              Paganti
-            </label>
-            <input
-              type="number"
-              min={0}
-              value={payersCount}
-              onChange={(e) => setPayersCount(e.target.value)}
-              style={{
-                width: "100%",
-                padding: "var(--space-2) var(--space-3)",
-                borderRadius: 999,
-                border: "1px solid var(--line)",
-                background: "var(--bg-elev)",
-                color: "var(--text)",
-              }}
-            />
-          </div>
-        </div>
-        <div>
-          <label className="small" style={{ display: "block", marginBottom: 4, color: "var(--muted)" }}>
-            Riepilogo pagamento
-          </label>
-          <input
-            type="text"
-            value={paymentSummary}
-            onChange={(e) => setPaymentSummary(e.target.value)}
-            placeholder="es. contanti, carta, misto"
-            style={{
-              width: "100%",
-              padding: "var(--space-2) var(--space-3)",
-              borderRadius: 999,
-              border: "1px solid var(--line)",
-              background: "var(--bg-elev)",
-              color: "var(--text)",
-            }}
-          />
-        </div>
-        <div>
-          <label className="small" style={{ display: "block", marginBottom: 4, color: "var(--muted)" }}>
-            Nome PR
-          </label>
-          <input
-            type="text"
-            value={prName}
-            onChange={(e) => setPrName(e.target.value)}
-            placeholder="Nome PR"
-            style={{
-              width: "100%",
-              padding: "var(--space-2) var(--space-3)",
-              borderRadius: 999,
-              border: "1px solid var(--line)",
-              background: "var(--bg-elev)",
-              color: "var(--text)",
-            }}
-          />
-        </div>
-        <div>
-          <label className="small" style={{ display: "block", marginBottom: 4, color: "var(--muted)" }}>
-            Note
-          </label>
-          <input
-            type="text"
-            value={notes}
-            onChange={(e) => setNotes(e.target.value)}
-            placeholder="Note"
-            style={{
-              width: "100%",
-              padding: "var(--space-2) var(--space-3)",
-              borderRadius: 999,
-              border: "1px solid var(--line)",
-              background: "var(--bg-elev)",
-              color: "var(--text)",
-            }}
-          />
-        </div>
-        {error && (
-          <p style={{ color: "var(--danger, #e74c3c)", fontSize: 14 }}>{error}</p>
-        )}
-        <div style={{ display: "flex", gap: "var(--space-2)", marginTop: "var(--space-2)" }}>
-          <button type="button" className="btn small" onClick={onClose}>
-            Chiudi
-          </button>
-          <button type="submit" className="btn primary" disabled={saving}>
-            {saving ? "Salvataggio…" : "Salva"}
-          </button>
-        </div>
-      </form>
     </div>
   );
 }

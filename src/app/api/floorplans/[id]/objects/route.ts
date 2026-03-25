@@ -1,14 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { jsonSuccess, jsonErrorStructured } from "@/lib/api-response";
 import { getOrCreateRequestId } from "@/lib/request-id";
-import { requireAuth } from "@/lib/auth";
-import { requireMembership, requireTenantRole } from "@/lib/rbac";
+import { requireAuth, requireAdmin } from "@/lib/auth";
+import { requireMembership } from "@/lib/rbac";
 import * as floorplansRepo from "@/repos/floorplans.repo";
 import * as floorplanObjectsRepo from "@/repos/floorplan-objects.repo";
-import { FLOORPLAN_CONFIG_ROLES } from "@/lib/session";
-
-/** Club roles allowed to edit floorplan objects (owner/manager only). */
-const ALLOWED_ROLES = FLOORPLAN_CONFIG_ROLES;
+import { syncOperationalTablesFromAssignedLayout } from "@/services/floorplan-materialization.service";
+import { purgeStaleEventTableLiveRowsForTenant } from "@/services/event-table-live-integrity.service";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -64,11 +62,15 @@ export async function PUT(request: NextRequest, { params }: Params) {
     );
   }
 
-  const ctx = await requireTenantRole(floorplan.tenantId, auth.session, ALLOWED_ROLES);
-  if (!ctx) {
+  const admin = requireAdmin(auth.session);
+  if (!admin.allowed) {
     return NextResponse.json(
-      jsonErrorStructured("FORBIDDEN", "Solo owner o manager possono modificare gli oggetti", requestId),
-      { status: 403 }
+      jsonErrorStructured(
+        "FORBIDDEN",
+        "Solo platform admin possono modificare gli oggetti della piantina",
+        requestId
+      ),
+      { status: admin.status }
     );
   }
 
@@ -108,7 +110,6 @@ export async function PUT(request: NextRequest, { params }: Params) {
     };
   });
 
-  const bodyIds = new Set(bodyObjects.map((o) => o.id));
   const lockedFromDb = lockedObjects.map((o) => ({
     id: o.id,
     type: o.type,
@@ -125,6 +126,19 @@ export async function PUT(request: NextRequest, { params }: Params) {
 
   const finalObjects = [...lockedFromDb, ...unlockedFromBody];
   await floorplanObjectsRepo.replaceAllForFloorplan(floorplanId, floorplan.tenantId, finalObjects);
+  /**
+   * Hardened behavior:
+   * when editing an already assigned/active floorplan, resync operational tables in-place.
+   * This preserves existing venue_table ids where possible and detaches removed ones if they have refs.
+   */
+  if (floorplan.isActive) {
+    syncOperationalTablesFromAssignedLayout({
+      tenantId: floorplan.tenantId,
+      locationId: floorplan.locationId,
+      layoutId: floorplan.id,
+    });
+    purgeStaleEventTableLiveRowsForTenant(floorplan.tenantId);
+  }
   const list = await floorplanObjectsRepo.listByFloorplanId(floorplanId);
   return NextResponse.json(jsonSuccess(list, requestId));
 }

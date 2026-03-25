@@ -2,24 +2,138 @@
  * Table reservations service. Event-aware: live operations use active event;
  * historical/detail operations use explicit eventId (validated tenant ownership).
  * Step 10: create/list for active context guarded by requireOpenEvent.
+ * Step 5A/6: integrity + operationalMatter via `reservation-integrity-enrichment.service` (single derivation path).
+ * Step 7: at most one operational hold per (eventId, venueTableId) — see `findOperationalVenueTableHoldConflict`.
+ * Step 8: business status transitions — `reservation-status-machine` + `transitionReservationStatus` + live reconcile.
  */
 
+import type { TableReservation } from "@/db/schema";
 import * as liveContext from "@/services/events/live-context.service";
 import * as eventsRepo from "@/repos/events.repo";
 import * as venueTablesRepo from "@/repos/venue-tables.repo";
 import * as tableReservationsRepo from "@/repos/table-reservations.repo";
 import * as liveTableService from "@/services/live-table.service";
+import {
+  VENUE_TABLE_LOCATION_MISMATCH_CODE,
+  VENUE_TABLE_ALREADY_HELD_CODE,
+} from "@/services/club-tables-audit.service";
+import {
+  deriveReservationOperationalMatter,
+  reservationParticipatesInOperationalLogic,
+  venueTableIdHeldByOperationalReservation,
+} from "@/services/reservation-operational-policy";
+import {
+  isReservationStatusTransitionAllowed,
+  RESERVATION_NOT_OPERABLE_CODE,
+  RESERVATION_STATUS_TRANSITION_INVALID_CODE,
+} from "@/services/reservation-status-machine";
+import {
+  enrichReservationsForEvent,
+  enrichSingleReservationForTenant,
+  type ReservationsIntegritySummary,
+  type TableReservationWithIntegrity,
+} from "@/services/reservation-integrity-enrichment.service";
+
+export type { ReservationOperationalMatter } from "@/services/reservation-operational-policy";
+export {
+  RESERVATION_INTEGRITY_ISSUES,
+  evaluateReservationOperationalIntegrity,
+  enrichSingleReservationForTenant,
+  type ReservationIntegrityIssue,
+  type ReservationIntegrityState,
+  type TableReservationWithIntegrity,
+  type ReservationsIntegritySummary,
+} from "@/services/reservation-integrity-enrichment.service";
 
 export const NO_ACTIVE_EVENT_CODE = liveContext.LIVE_CONTEXT_CODES.NO_ACTIVE_EVENT;
 
 export type ListReservationsResult =
-  | { ok: true; eventId: string; reservations: Awaited<ReturnType<typeof tableReservationsRepo.listByEventId>> }
+  | {
+      ok: true;
+      eventId: string;
+      eventLocationId: string | null;
+      reservations: TableReservationWithIntegrity[];
+      integritySummary: ReservationsIntegritySummary;
+    }
   | { ok: false; code: string; message: string };
+
+function normalizeLocationId(raw: string | null | undefined): string | null {
+  if (raw == null) return null;
+  const t = String(raw).trim();
+  return t === "" ? null : t;
+}
+
+/**
+ * Step 6B / 6.7: only rows produced by `listReservations` / enrichment (each has canonical `operationalMatter`).
+ * Do not pass plain DB rows here.
+ */
+export function filterOperationallyActiveReservations(
+  rows: TableReservationWithIntegrity[]
+): TableReservationWithIntegrity[] {
+  return rows.filter((r) => reservationParticipatesInOperationalLogic(r.operationalMatter));
+}
+
+/**
+ * Step 6B / 6.7: table holds use `venueTableIdHeldByOperationalReservation` (requires derived `operationalMatter`;
+ * `status` refines ACTIVE into RESERVED/SEATED only — never decide holds from `status` alone).
+ */
+export function getVenueTableIdsWithOperationalReservationHold(
+  rows: TableReservationWithIntegrity[]
+): Set<string> {
+  const ids = new Set<string>();
+  for (const r of rows) {
+    if (venueTableIdHeldByOperationalReservation(r.operationalMatter, r.status)) {
+      ids.add(r.venueTableId);
+    }
+  }
+  return ids;
+}
+
+/**
+ * Step 7 — Detect whether another reservation already **operationally holds** this table for this event.
+ *
+ * Policy: only rows where `venueTableIdHeldByOperationalReservation(operationalMatter, status)` is true block
+ * a new hold. INVALID/HISTORICAL and CANCELLED (operational matter) do not block. Not inferred from `status` alone.
+ *
+ * Use `excludeReservationId` when updating an existing row so the row does not conflict with itself.
+ */
+export async function findOperationalVenueTableHoldConflict(input: {
+  tenantId: string;
+  eventId: string;
+  venueTableId: string;
+  excludeReservationId?: string;
+}): Promise<
+  { conflict: false } | { conflict: true; holdingReservationId: string }
+> {
+  const event = await eventsRepo.getById(input.eventId);
+  if (!event || event.tenantId !== input.tenantId) {
+    return { conflict: false };
+  }
+  const raw = await tableReservationsRepo.listByTenantEventAndVenueTable(
+    input.tenantId,
+    input.eventId,
+    input.venueTableId
+  );
+  if (raw.length === 0) {
+    return { conflict: false };
+  }
+  const { reservations } = await enrichReservationsForEvent(input.tenantId, event, raw);
+  for (const r of reservations) {
+    if (input.excludeReservationId && r.id === input.excludeReservationId) {
+      continue;
+    }
+    if (venueTableIdHeldByOperationalReservation(r.operationalMatter, r.status)) {
+      return { conflict: true, holdingReservationId: r.id };
+    }
+  }
+  return { conflict: false };
+}
 
 /**
  * List reservations for a tenant (read-only). Does not require an open event.
  * - If eventId is provided: load that event, enforce tenant scope, allow read for scheduled/open/closed.
  * - If eventId is omitted: resolve preferred readable event (open > latest scheduled > latest closed); if none, return empty list.
+ * Step 5A: each row includes `integrityState` / `integrityIssues`; Step 6: `operationalMatter` always derived in enrichment.
  */
 export async function listReservations(
   tenantId: string,
@@ -33,16 +147,48 @@ export async function listReservations(
     if (event.tenantId !== tenantId) {
       return { ok: false, code: "EVENT_NOT_FOUND", message: "Evento non trovato" };
     }
-    const reservations = await tableReservationsRepo.listByEventId(eventId);
-    return { ok: true, eventId: event.id, reservations };
+    const raw = await tableReservationsRepo.listByEventId(eventId);
+    const { reservations, integritySummary } = await enrichReservationsForEvent(tenantId, event, raw);
+    return {
+      ok: true,
+      eventId: event.id,
+      eventLocationId: normalizeLocationId(event.locationId),
+      reservations,
+      integritySummary,
+    };
   }
 
   const preferred = await eventsRepo.findPreferredReadableEventByTenantId(tenantId);
   if (!preferred) {
-    return { ok: true, eventId: "", reservations: [] };
+    return {
+      ok: true,
+      eventId: "",
+      eventLocationId: null,
+      reservations: [],
+      integritySummary: {
+        eventLocationId: null,
+        validCount: 0,
+        invalidCount: 0,
+        historicalReservationCount: 0,
+        operationalActiveReservationCount: 0,
+        cancelledReservationCount: 0,
+        venueTableIdsWithOperationalHold: [],
+      },
+    };
   }
-  const reservations = await tableReservationsRepo.listByEventId(preferred.id);
-  return { ok: true, eventId: preferred.id, reservations };
+  const raw = await tableReservationsRepo.listByEventId(preferred.id);
+  const { reservations, integritySummary } = await enrichReservationsForEvent(
+    tenantId,
+    preferred,
+    raw
+  );
+  return {
+    ok: true,
+    eventId: preferred.id,
+    eventLocationId: normalizeLocationId(preferred.locationId),
+    reservations,
+    integritySummary,
+  };
 }
 
 export type CreateReservationPayload = {
@@ -54,7 +200,7 @@ export type CreateReservationPayload = {
 };
 
 export type CreateReservationResult =
-  | { ok: true; reservation: Awaited<ReturnType<typeof tableReservationsRepo.getById>> }
+  | { ok: true; reservation: TableReservationWithIntegrity }
   | { ok: false; code: string; message: string };
 
 /**
@@ -67,6 +213,7 @@ export async function createReservation(
   payload: CreateReservationPayload
 ): Promise<CreateReservationResult> {
   let eventId: string;
+  let eventLocationId: string;
 
   if (payload.eventId) {
     const required = await liveContext.requireEventOpen(tenantId, payload.eventId);
@@ -74,12 +221,14 @@ export async function createReservation(
       return { ok: false, code: required.code, message: required.message };
     }
     eventId = required.event.id;
+    eventLocationId = required.event.locationId;
   } else {
     const required = await liveContext.requireOpenEvent(tenantId);
     if (!required.ok) {
       return { ok: false, code: required.code, message: required.message };
     }
     eventId = required.event.id;
+    eventLocationId = required.event.locationId;
   }
 
   const venueTable = await venueTablesRepo.getByIdAndTenantId(
@@ -91,6 +240,28 @@ export async function createReservation(
       ok: false,
       code: "VENUE_TABLE_NOT_FOUND",
       message: "Tavolo non trovato o non appartiene a questo club",
+    };
+  }
+  if (venueTable.locationId !== eventLocationId) {
+    return {
+      ok: false,
+      code: VENUE_TABLE_LOCATION_MISMATCH_CODE,
+      message:
+        "Il tavolo non appartiene alla stessa sede dell'evento (venue_table.location_id !== event.location_id).",
+    };
+  }
+
+  const holdConflict = await findOperationalVenueTableHoldConflict({
+    tenantId,
+    eventId,
+    venueTableId: payload.venueTableId,
+  });
+  if (holdConflict.conflict) {
+    return {
+      ok: false,
+      code: VENUE_TABLE_ALREADY_HELD_CODE,
+      message:
+        `Il tavolo è già tenuto da un'altra prenotazione operativa per questo evento (eventId=${eventId}, venueTableId=${payload.venueTableId}).`,
     };
   }
 
@@ -113,11 +284,129 @@ export async function createReservation(
     updatedAt: now,
   });
 
-  await liveTableService.setReservedFromReservation(tenantId, eventId, payload.venueTableId, {
+  const liveSynced = await liveTableService.setReservedFromReservation(tenantId, id, {
     peopleCount: pax,
     notes: payload.notes?.trim() || null,
   });
+  if (!liveSynced) {
+    await tableReservationsRepo.deleteById(id);
+    return {
+      ok: false,
+      code: VENUE_TABLE_LOCATION_MISMATCH_CODE,
+      message:
+        "Impossibile sincronizzare lo stato live: sede tavolo diversa dalla sede evento.",
+    };
+  }
 
-  const reservation = await tableReservationsRepo.getById(id);
-  return { ok: true, reservation };
+  const row = await tableReservationsRepo.getById(id);
+  if (!row) {
+    return { ok: false, code: "INTERNAL", message: "Prenotazione non recuperata dopo creazione" };
+  }
+
+  return { ok: true, reservation: await enrichSingleReservationForTenant(tenantId, row) };
+}
+
+export const RESERVATION_NOT_FOUND_CODE = "RESERVATION_NOT_FOUND" as const;
+
+export type TransitionReservationStatusResult = CreateReservationResult;
+
+/**
+ * Step 8: apply an allowed business status transition, enforce hold conflict when a transition **newly**
+ * acquires an operational table hold, sync live via `reconcileLiveRowForReservation` (hold / ACTIVE / FREE).
+ * Requires the reservation’s event to be open. HISTORICAL rows are not operable.
+ */
+export async function transitionReservationStatus(
+  tenantId: string,
+  reservationId: string,
+  targetStatus: TableReservation["status"]
+): Promise<TransitionReservationStatusResult> {
+  const row = await tableReservationsRepo.getByIdAndTenantId(reservationId, tenantId);
+  if (!row) {
+    return {
+      ok: false,
+      code: RESERVATION_NOT_FOUND_CODE,
+      message: "Prenotazione non trovata",
+    };
+  }
+
+  const open = await liveContext.requireEventOpen(tenantId, row.eventId);
+  if (!open.ok) {
+    return { ok: false, code: open.code, message: open.message };
+  }
+
+  const enriched = await enrichSingleReservationForTenant(tenantId, row);
+  if (enriched.operationalMatter === "HISTORICAL") {
+    return {
+      ok: false,
+      code: RESERVATION_NOT_OPERABLE_CODE,
+      message:
+        "Prenotazione non operativa (incoerenza sede/tavolo); impossibile cambiare stato finché resta storica.",
+    };
+  }
+
+  if (!isReservationStatusTransitionAllowed(enriched.status, targetStatus)) {
+    return {
+      ok: false,
+      code: RESERVATION_STATUS_TRANSITION_INVALID_CODE,
+      message: `Transizione di stato non consentita (${enriched.status} → ${targetStatus}).`,
+    };
+  }
+
+  const matterAfter = deriveReservationOperationalMatter(
+    enriched.integrityState,
+    targetStatus
+  );
+  const beforeHold = venueTableIdHeldByOperationalReservation(
+    enriched.operationalMatter,
+    enriched.status
+  );
+  const afterHold = venueTableIdHeldByOperationalReservation(matterAfter, targetStatus);
+  if (afterHold && !beforeHold) {
+    const holdConflict = await findOperationalVenueTableHoldConflict({
+      tenantId,
+      eventId: row.eventId,
+      venueTableId: row.venueTableId,
+      excludeReservationId: reservationId,
+    });
+    if (holdConflict.conflict) {
+      return {
+        ok: false,
+        code: VENUE_TABLE_ALREADY_HELD_CODE,
+        message:
+          `Il tavolo è già tenuto da un'altra prenotazione operativa per questo evento (eventId=${row.eventId}, venueTableId=${row.venueTableId}).`,
+      };
+    }
+  }
+
+  const previousStatus = row.status;
+  const updatedAt = new Date().toISOString();
+  await tableReservationsRepo.updateStatusForTenant(
+    reservationId,
+    tenantId,
+    targetStatus,
+    updatedAt
+  );
+
+  const updated = await tableReservationsRepo.getByIdAndTenantId(reservationId, tenantId);
+  if (!updated || updated.status !== targetStatus) {
+    return { ok: false, code: "INTERNAL", message: "Aggiornamento stato non applicato" };
+  }
+
+  const liveOk = await liveTableService.reconcileLiveRowForReservation(tenantId, updated);
+  if (!liveOk) {
+    await tableReservationsRepo.updateStatusForTenant(
+      reservationId,
+      tenantId,
+      previousStatus,
+      new Date().toISOString()
+    );
+    return {
+      ok: false,
+      code: VENUE_TABLE_LOCATION_MISMATCH_CODE,
+      message:
+        "Impossibile sincronizzare lo stato live dopo il cambio stato (sede tavolo / evento).",
+    };
+  }
+
+  return { ok: true, reservation: await enrichSingleReservationForTenant(tenantId, updated) };
 }

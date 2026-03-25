@@ -1,8 +1,7 @@
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import { requireSession } from "@/lib/auth";
-import { requireMembership, requireTenantRole } from "@/lib/rbac";
-import { FLOORPLAN_CONFIG_ROLES } from "@/lib/session";
+import { requireMembership } from "@/lib/rbac";
 import * as tenantsRepo from "@/repos/tenants.repo";
 import * as floorplansRepo from "@/repos/floorplans.repo";
 import * as floorplanObjectsRepo from "@/repos/floorplan-objects.repo";
@@ -24,10 +23,6 @@ export default async function PiantinaEditorPage({ params }: Props) {
   const floorplan = await floorplansRepo.getByIdAndTenantId(floorplanId, tenant.id);
   if (!floorplan) notFound();
 
-  const canEdit = FLOORPLAN_CONFIG_ROLES.includes(
-    ctx.membership.role as (typeof FLOORPLAN_CONFIG_ROLES)[number]
-  );
-
   const [objects, tables] = await Promise.all([
     floorplanObjectsRepo.listByFloorplanId(floorplanId),
     venueTablesRepo.listByFloorplanId(floorplanId),
@@ -45,7 +40,7 @@ export default async function PiantinaEditorPage({ params }: Props) {
       </div>
       <h1 className={`h1 ${styles.pageTitle}`}>{floorplan.name}</h1>
       <p className={styles.pageDesc}>
-        Base strutturale (dal template) in sola lettura. Aggiungi e modifica tavoli, etichette e ostacoli.
+        Piantina assegnata dal platform admin. È una vista in sola lettura: non puoi modificare geometria o oggetti da questa sezione.
       </p>
       <ClubFloorplanEditor
         clubSlug={clubSlug}
@@ -55,7 +50,7 @@ export default async function PiantinaEditorPage({ params }: Props) {
         height={floorplan.height}
         initialObjects={objects}
         initialTables={tables}
-        canEdit={canEdit}
+        canEdit={false}
       />
     </>
   );

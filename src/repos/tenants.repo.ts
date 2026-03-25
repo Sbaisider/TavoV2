@@ -1,6 +1,6 @@
 import { db } from "@/db";
 import { tenants } from "@/db/schema";
-import { eq } from "drizzle-orm";
+import { eq, asc } from "drizzle-orm";
 import type { NewTenant } from "@/db/schema";
 
 export async function createTenant(data: NewTenant) {
@@ -19,4 +19,19 @@ export async function findById(id: string) {
     where: eq(tenants.id, id),
     columns: { id: true, name: true, slug: true, type: true, createdAt: true },
   });
+}
+
+/** List all club tenants ordered by name. */
+export async function listClubs() {
+  return db
+    .select({
+      id: tenants.id,
+      name: tenants.name,
+      slug: tenants.slug,
+      type: tenants.type,
+      createdAt: tenants.createdAt,
+    })
+    .from(tenants)
+    .where(eq(tenants.type, "club"))
+    .orderBy(asc(tenants.name));
 }

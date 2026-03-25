@@ -1,14 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { jsonSuccess, jsonErrorStructured } from "@/lib/api-response";
 import { getOrCreateRequestId } from "@/lib/request-id";
-import { requireAuth } from "@/lib/auth";
-import { requireMembership, requireTenantRole } from "@/lib/rbac";
+import { requireAuth, requireAdmin } from "@/lib/auth";
+import { requireMembership } from "@/lib/rbac";
 import * as floorplansRepo from "@/repos/floorplans.repo";
 import * as locationsRepo from "@/repos/locations.repo";
-import { FLOORPLAN_CONFIG_ROLES } from "@/lib/session";
-
-/** Club roles allowed to create/edit floorplans (owner/manager only). */
-const ALLOWED_ROLES = FLOORPLAN_CONFIG_ROLES;
 
 /** GET /api/floorplans?tenantId=... or ?locationId=... — list floorplans (any member can view). */
 export async function GET(request: NextRequest) {
@@ -105,11 +101,11 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const ctx = await requireTenantRole(tenantId, auth.session, ALLOWED_ROLES);
-  if (!ctx) {
+  const admin = requireAdmin(auth.session);
+  if (!admin.allowed) {
     return NextResponse.json(
-      jsonErrorStructured("FORBIDDEN", "Solo owner o manager possono creare piantine", requestId),
-      { status: 403 }
+      jsonErrorStructured("FORBIDDEN", "Solo platform admin possono creare piantine", requestId),
+      { status: admin.status }
     );
   }
 

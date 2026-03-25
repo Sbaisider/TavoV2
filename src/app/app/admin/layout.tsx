@@ -13,14 +13,11 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     <div className={styles.adminShell}>
       <header className={styles.adminHeader}>
         <div className={styles.adminHeaderLeft}>
-          <Link href="/app" className="nav-link" style={{ fontWeight: 700, fontSize: "1.1rem" }}>
+          <Link href="/app/admin" className="nav-link" style={{ fontWeight: 700, fontSize: "1.1rem" }}>
             Tavò
           </Link>
           <span className={styles.adminBadge}>Area amministrativa</span>
         </div>
-        <Link href="/app" className="btn small">
-          Torna all’area personale
-        </Link>
       </header>
       <div className={styles.adminBody}>
         <AdminNav />

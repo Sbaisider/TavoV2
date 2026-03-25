@@ -5,12 +5,17 @@ import { requireAuth } from "@/lib/auth";
 import { requireMembership, requireTenantRole } from "@/lib/rbac";
 import * as venueTablesRepo from "@/repos/venue-tables.repo";
 import * as floorplansRepo from "@/repos/floorplans.repo";
+import * as locationsRepo from "@/repos/locations.repo";
 import { FLOORPLAN_CONFIG_ROLES } from "@/lib/session";
+import { getFloorplanMapReadinessForLocation } from "@/services/floorplan-map-readiness.service";
 
 /** Club roles allowed to create/update tables (owner/manager only). */
 const ALLOWED_ROLES = FLOORPLAN_CONFIG_ROLES;
 
-/** GET /api/tables?tenantId=... or ?floorplanId=... — list tables (any member can view). */
+/**
+ * GET /api/tables?tenantId=... [& locationId=...] | ?floorplanId=...
+ * List tables: by tenant, by tenant+location, or by floorplan.
+ */
 export async function GET(request: NextRequest) {
   const requestId = getOrCreateRequestId(request.headers);
   const auth = await requireAuth(request);
@@ -23,6 +28,7 @@ export async function GET(request: NextRequest) {
 
   const tenantId = request.nextUrl.searchParams.get("tenantId");
   const floorplanId = request.nextUrl.searchParams.get("floorplanId");
+  const locationId = request.nextUrl.searchParams.get("locationId");
 
   if (floorplanId) {
     const floorplan = await floorplansRepo.getById(floorplanId);
@@ -45,7 +51,7 @@ export async function GET(request: NextRequest) {
 
   if (!tenantId) {
     return NextResponse.json(
-      jsonErrorStructured("BAD_REQUEST", "tenantId or floorplanId is required", requestId),
+      jsonErrorStructured("BAD_REQUEST", "tenantId (con o senza locationId) oppure floorplanId è obbligatorio", requestId),
       { status: 400 }
     );
   }
@@ -58,11 +64,27 @@ export async function GET(request: NextRequest) {
     );
   }
 
+  if (locationId) {
+    const loc = await locationsRepo.getById(locationId);
+    if (!loc || loc.tenantId !== tenantId) {
+      return NextResponse.json(
+        jsonErrorStructured("BAD_REQUEST", "Sede non trovata o non appartiene al club", requestId),
+        { status: 400 }
+      );
+    }
+    const list = await venueTablesRepo.listByTenantIdAndLocationId(tenantId, locationId);
+    return NextResponse.json(jsonSuccess(list, requestId));
+  }
+
   const list = await venueTablesRepo.listByTenantId(tenantId);
   return NextResponse.json(jsonSuccess(list, requestId));
 }
 
-/** POST /api/tables — create a table (owner/admin/manager). */
+/**
+ * POST /api/tables — create a table.
+ * Richiesti: tenantId, code; serve locationId oppure floorplanId (per derivare la sede dalla piantina).
+ * floorplanId opzionale se locationId è valorizzato; se entrambi, la piantina deve essere della stessa sede.
+ */
 export async function POST(request: NextRequest) {
   const requestId = getOrCreateRequestId(request.headers);
   const auth = await requireAuth(request);
@@ -83,20 +105,62 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const { tenantId, floorplanId, floorplanObjectId, code, name, capacity, zone, sortOrder } = body;
-  if (typeof tenantId !== "string" || typeof floorplanId !== "string" || typeof code !== "string") {
+  const { tenantId, locationId: bodyLocationId, floorplanId: bodyFloorplanId, floorplanObjectId, code, name, capacity, zone, sortOrder } =
+    body;
+
+  if (typeof tenantId !== "string" || typeof code !== "string") {
     return NextResponse.json(
-      jsonErrorStructured("BAD_REQUEST", "tenantId, floorplanId and code are required", requestId),
+      jsonErrorStructured("BAD_REQUEST", "tenantId e code sono obbligatori", requestId),
       { status: 400 }
     );
   }
 
-  const floorplan = await floorplansRepo.getById(floorplanId);
-  if (!floorplan || floorplan.tenantId !== tenantId) {
+  const bodyLoc = typeof bodyLocationId === "string" ? bodyLocationId.trim() : "";
+  const bodyFp = typeof bodyFloorplanId === "string" ? bodyFloorplanId.trim() : "";
+
+  if (!bodyLoc && !bodyFp) {
     return NextResponse.json(
-      jsonErrorStructured("BAD_REQUEST", "Piantina non trovata o non appartiene a questo club", requestId),
+      jsonErrorStructured(
+        "BAD_REQUEST",
+        "Specificare locationId oppure floorplanId per ancorare il tavolo alla sede",
+        requestId
+      ),
       { status: 400 }
     );
+  }
+
+  let resolvedLocationId: string;
+  let resolvedFloorplanId: string | null = bodyFp || null;
+
+  if (bodyFp) {
+    const floorplan = await floorplansRepo.getById(bodyFp);
+    if (!floorplan || floorplan.tenantId !== tenantId) {
+      return NextResponse.json(
+        jsonErrorStructured("BAD_REQUEST", "Piantina non trovata o non appartiene a questo club", requestId),
+        { status: 400 }
+      );
+    }
+    if (bodyLoc && bodyLoc !== floorplan.locationId) {
+      return NextResponse.json(
+        jsonErrorStructured(
+          "BAD_REQUEST",
+          "locationId non coincide con la sede della piantina indicata",
+          requestId
+        ),
+        { status: 400 }
+      );
+    }
+    resolvedLocationId = floorplan.locationId;
+  } else {
+    const loc = await locationsRepo.getById(bodyLoc);
+    if (!loc || loc.tenantId !== tenantId) {
+      return NextResponse.json(
+        jsonErrorStructured("BAD_REQUEST", "Sede non trovata o non appartiene a questo club", requestId),
+        { status: 400 }
+      );
+    }
+    resolvedLocationId = loc.id;
+    resolvedFloorplanId = null;
   }
 
   const ctx = await requireTenantRole(tenantId, auth.session, ALLOWED_ROLES);
@@ -115,10 +179,18 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const existingCode = await venueTablesRepo.findByFloorplanIdAndCode(floorplanId, trimmedCode);
-  if (existingCode) {
+  const dupLoc = await venueTablesRepo.findByTenantIdLocationIdAndCode(
+    tenantId,
+    resolvedLocationId,
+    trimmedCode
+  );
+  if (dupLoc) {
     return NextResponse.json(
-      jsonErrorStructured("DUPLICATE_CODE", "Un tavolo con questo codice esiste già in questa piantina", requestId),
+      jsonErrorStructured(
+        "DUPLICATE_CODE",
+        "Un tavolo con questo codice esiste già per questa sede",
+        requestId
+      ),
       { status: 409 }
     );
   }
@@ -143,10 +215,30 @@ export async function POST(request: NextRequest) {
         ? floorplanObjectId.trim() || null
         : null;
 
+  if (!floorplanObjectIdVal) {
+    const readiness = await getFloorplanMapReadinessForLocation(tenantId, resolvedLocationId);
+    if (readiness.mapEnabled) {
+      return NextResponse.json(
+        jsonErrorStructured(
+          "TABLE_CREATION_BLOCKED_MAP_ACTIVE",
+          "Creazione manuale bloccata: la mappa è già attiva e coerente su questa sede. Usa i tavoli canonici della piantina assegnata.",
+          requestId,
+          {
+            locationId: resolvedLocationId,
+            reason: readiness.reasonMessage,
+            reasons: readiness.reasons,
+          }
+        ),
+        { status: 409 }
+      );
+    }
+  }
+
   await venueTablesRepo.create({
     id,
     tenantId,
-    floorplanId,
+    locationId: resolvedLocationId,
+    floorplanId: resolvedFloorplanId,
     floorplanObjectId: floorplanObjectIdVal,
     code: trimmedCode,
     name: nameVal,
@@ -164,7 +256,8 @@ export async function POST(request: NextRequest) {
       row ?? {
         id,
         tenantId,
-        floorplanId,
+        locationId: resolvedLocationId,
+        floorplanId: resolvedFloorplanId,
         floorplanObjectId: floorplanObjectIdVal,
         code: trimmedCode,
         name: nameVal,

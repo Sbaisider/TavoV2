@@ -7,6 +7,7 @@ export type InsertVenueTable = Pick<
   VenueTable,
   | "id"
   | "tenantId"
+  | "locationId"
   | "floorplanId"
   | "floorplanObjectId"
   | "code"
@@ -20,7 +21,18 @@ export type InsertVenueTable = Pick<
 >;
 
 export type UpdateVenueTable = Partial<
-  Pick<VenueTable, "floorplanObjectId" | "code" | "name" | "capacity" | "zone" | "sortOrder" | "isActive" | "updatedAt">
+  Pick<
+    VenueTable,
+    | "floorplanId"
+    | "floorplanObjectId"
+    | "code"
+    | "name"
+    | "capacity"
+    | "zone"
+    | "sortOrder"
+    | "isActive"
+    | "updatedAt"
+  >
 >;
 
 /** List all tables for a tenant. Ordered by sortOrder, then code. */
@@ -32,7 +44,19 @@ export async function listByTenantId(tenantId: string): Promise<VenueTable[]> {
     .orderBy(asc(venueTables.sortOrder), asc(venueTables.code));
 }
 
-/** List tables for a floorplan. */
+/** List tables for a tenant and location (operational axis). */
+export async function listByTenantIdAndLocationId(
+  tenantId: string,
+  locationId: string
+): Promise<VenueTable[]> {
+  return db
+    .select()
+    .from(venueTables)
+    .where(and(eq(venueTables.tenantId, tenantId), eq(venueTables.locationId, locationId)))
+    .orderBy(asc(venueTables.sortOrder), asc(venueTables.code));
+}
+
+/** List tables for a floorplan (only rows linked to that floorplan). */
 export async function listByFloorplanId(floorplanId: string): Promise<VenueTable[]> {
   return db
     .select()
@@ -57,7 +81,24 @@ export async function getByIdAndTenantId(id: string, tenantId: string): Promise<
   return row ?? null;
 }
 
-/** Find table by floorplan and code (for duplicate check). */
+/** Uniqueness scope for list-first tavoli: same code cannot repeat per tenant+location. */
+export async function findByTenantIdLocationIdAndCode(
+  tenantId: string,
+  locationId: string,
+  code: string
+): Promise<{ id: string } | null> {
+  const row = await db.query.venueTables.findFirst({
+    where: and(
+      eq(venueTables.tenantId, tenantId),
+      eq(venueTables.locationId, locationId),
+      eq(venueTables.code, code)
+    ),
+    columns: { id: true },
+  });
+  return row ?? null;
+}
+
+/** Find table by floorplan and code (editor / legacy duplicate check when floorplan is set). */
 export async function findByFloorplanIdAndCode(
   floorplanId: string,
   code: string

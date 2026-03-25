@@ -8,7 +8,7 @@ import { LIVE_TABLE_EDIT_ROLES } from "@/lib/session";
 import * as tenantsRepo from "@/repos/tenants.repo";
 import * as liveTableService from "@/services/live-table.service";
 import { LIVE_CONTEXT_CODES } from "@/services/events/live-context.service";
-import { canUseFloorplanFeatures } from "@/services/floorplan-capabilities.service";
+import { VENUE_TABLE_LOCATION_MISMATCH_CODE } from "@/services/club-tables-audit.service";
 
 const bodySchema = z.object({
   eventId: z.string().optional().nullable(),
@@ -57,18 +57,6 @@ export async function PATCH(
         requestId
       ),
       { status: 403 }
-    );
-  }
-
-  const floorplanEnabled = await canUseFloorplanFeatures(tenant.id);
-  if (!floorplanEnabled) {
-    return NextResponse.json(
-      jsonErrorStructured(
-        "FLOORPLAN_NOT_FOUND",
-        "Per usare Tavoli è necessaria una piantina configurata per il club.",
-        requestId
-      ),
-      { status: 409 }
     );
   }
 
@@ -126,6 +114,13 @@ export async function PATCH(
     result.code === LIVE_CONTEXT_CODES.EVENT_NOT_OPEN ||
     result.code === LIVE_CONTEXT_CODES.EVENT_CLOSED
   ) {
+    return NextResponse.json(
+      jsonErrorStructured(result.code, result.message, requestId),
+      { status: 409 }
+    );
+  }
+
+  if (result.code === VENUE_TABLE_LOCATION_MISMATCH_CODE) {
     return NextResponse.json(
       jsonErrorStructured(result.code, result.message, requestId),
       { status: 409 }

@@ -1,21 +1,26 @@
 import { notFound } from "next/navigation";
 import { requireSession } from "@/lib/auth";
 import { requireMembership } from "@/lib/rbac";
-import { RESERVATION_CREATE_ROLES, LIVE_TABLE_EDIT_ROLES } from "@/lib/session";
+import {
+  RESERVATION_CREATE_ROLES,
+  LIVE_TABLE_EDIT_ROLES,
+  FLOORPLAN_CONFIG_ROLES,
+} from "@/lib/session";
 import { getActiveEventForTenant } from "@/lib/active-event";
 import * as tenantsRepo from "@/repos/tenants.repo";
+import * as locationsRepo from "@/repos/locations.repo";
 import * as reservationsService from "@/services/reservations.service";
 import * as venueTablesRepo from "@/repos/venue-tables.repo";
 import * as floorplansRepo from "@/repos/floorplans.repo";
 import * as floorplanObjectsRepo from "@/repos/floorplan-objects.repo";
 import * as liveTableService from "@/services/live-table.service";
-import * as tableRequestsService from "@/services/table-requests.service";
 import {
   canUseFloorplanFeaturesForLocation,
   getFloorplanCapabilityForTenant,
 } from "@/services/floorplan-capabilities.service";
+import { getFloorplanMapReadinessForLocation } from "@/services/floorplan-map-readiness.service";
 import { TavoliClient } from "./TavoliClient";
-import { TableRequestsClient } from "./TableRequestsClient";
+import { FloorplanCapabilityBanner } from "./FloorplanCapabilityBanner";
 import styles from "../../club.module.css";
 
 type Props = { params: Promise<{ clubSlug: string }> };
@@ -31,98 +36,87 @@ export default async function TavoliPage({ params }: Props) {
 
   const capability = await getFloorplanCapabilityForTenant(tenant.id);
   const activeEvent = await getActiveEventForTenant(tenant.id);
+  const tenantLocations = await locationsRepo.listByTenantId(tenant.id);
+  const structureLocationId =
+    (activeEvent?.locationId && activeEvent.locationId.trim()) || tenantLocations[0]?.id || null;
+
   const canManage = RESERVATION_CREATE_ROLES.includes(
     ctx.membership.role as (typeof RESERVATION_CREATE_ROLES)[number]
   );
   const canEditLive = LIVE_TABLE_EDIT_ROLES.includes(
     ctx.membership.role as (typeof LIVE_TABLE_EDIT_ROLES)[number]
   );
-  const canManageRequests = ["owner", "manager", "pr"].includes(ctx.membership.role);
-
-  if (!activeEvent) {
-    return (
-      <>
-        <h1 className={`h1 ${styles.pageTitle}`}>Tavoli e prenotazioni</h1>
-        <TavoliClient
-          clubSlug={clubSlug}
-          noActiveEvent={true}
-          capabilityState={capability.state}
-          eventId={null}
-          initialReservations={[]}
-          tables={[]}
-          canManage={canManage}
-          canEditLive={false}
-          floorplan={null}
-          floorplanObjects={[]}
-          floorplanTables={[]}
-          initialLiveRows={[]}
-        />
-      </>
-    );
-  }
-
-  const hasFloorplanForLocation = await canUseFloorplanFeaturesForLocation(
-    tenant.id,
-    activeEvent.locationId
+  const canManageVenueTables = FLOORPLAN_CONFIG_ROLES.includes(
+    ctx.membership.role as (typeof FLOORPLAN_CONFIG_ROLES)[number]
   );
 
-  if (!hasFloorplanForLocation) {
-    const listResult = await tableRequestsService.listTableRequestsForEvent(
-      tenant.id,
-      activeEvent.id,
-      session.uid,
-      ctx.membership.role
-    );
-    const requests = listResult.ok ? listResult.requests : [];
-    const canUpdateRequestStatus = ["owner", "manager", "cassa"].includes(ctx.membership.role);
+  let mapReadiness: Awaited<ReturnType<typeof getFloorplanMapReadinessForLocation>> | null = null;
+  let showFloorplanMap = false;
+  let tables: Awaited<ReturnType<typeof venueTablesRepo.listByTenantIdAndLocationId>> = [];
+  let floorplan: Awaited<ReturnType<typeof floorplansRepo.listByLocationId>>[number] | null = null;
+  let floorplanObjects: Awaited<ReturnType<typeof floorplanObjectsRepo.listByFloorplanId>> = [];
+  let floorplanTables: Awaited<ReturnType<typeof venueTablesRepo.listByFloorplanId>> = [];
+  let hasFloorplanForLocation = false;
 
-    return (
-      <>
-        <h1 className={`h1 ${styles.pageTitle}`}>Tavoli e prenotazioni</h1>
-        <p className={styles.pageDesc}>
-          Modalità richieste-only per la serata aperta: <strong>{activeEvent.name}</strong>
-        </p>
-        <TableRequestsClient
-          clubSlug={clubSlug}
-          eventId={activeEvent.id}
-          canManage={canManageRequests}
-          canUpdateStatus={canUpdateRequestStatus}
-          initialRequests={requests}
-        />
-      </>
+  if (structureLocationId) {
+    hasFloorplanForLocation = await canUseFloorplanFeaturesForLocation(
+      tenant.id,
+      structureLocationId
     );
+    mapReadiness = await getFloorplanMapReadinessForLocation(tenant.id, structureLocationId);
+    showFloorplanMap = mapReadiness.mapEnabled;
+    tables = await venueTablesRepo.listByTenantIdAndLocationId(tenant.id, structureLocationId);
+    const floorplans = await floorplansRepo.listByLocationId(structureLocationId);
+    const fp = floorplans.find((f) => f.tenantId === tenant.id && f.isActive) ?? null;
+    floorplan = fp;
+    if (fp) {
+      floorplanObjects = await floorplanObjectsRepo.listByFloorplanId(fp.id);
+      floorplanTables = await venueTablesRepo.listByFloorplanId(fp.id);
+    }
   }
 
-  const listResult = await reservationsService.listReservations(tenant.id, activeEvent.id);
-  const reservations = listResult.ok ? listResult.reservations : [];
-  const tables = await venueTablesRepo.listByTenantId(tenant.id);
+  const listResult = activeEvent
+    ? await reservationsService.listReservations(tenant.id, activeEvent.id)
+    : null;
+  const reservations = listResult?.ok ? listResult.reservations : [];
+  const reservationsIntegritySummary = listResult?.ok ? listResult.integritySummary : null;
 
-  const floorplans = await floorplansRepo.listByLocationId(activeEvent.locationId);
-  const floorplan = floorplans.find((f) => f.isActive) ?? floorplans[0] ?? null;
-  const floorplanObjects = floorplan
-    ? await floorplanObjectsRepo.listByFloorplanId(floorplan.id)
-    : [];
-  const floorplanTables = floorplan
-    ? await venueTablesRepo.listByFloorplanId(floorplan.id)
-    : [];
-  const liveResult = await liveTableService.getLiveStateForEvent(tenant.id, activeEvent.id);
-  const initialLiveRows = liveResult.ok ? liveResult.liveRows : [];
+  const liveResult = activeEvent
+    ? await liveTableService.getLiveStateForEvent(tenant.id, activeEvent.id)
+    : null;
+  const initialLiveRows = liveResult?.ok ? liveResult.liveRows : [];
 
   return (
     <>
-      <h1 className={`h1 ${styles.pageTitle}`}>Tavoli e prenotazioni</h1>
-      <p className={styles.pageDesc}>
-        Prenotazioni per la serata aperta: <strong>{activeEvent.name}</strong>
-      </p>
+      <h1 className={`h1 ${styles.pageTitle}`}>
+        {activeEvent ? "Tavoli e prenotazioni" : "Tavoli della sede"}
+      </h1>
+      {activeEvent ? (
+        <p className={styles.pageDesc}>
+          Prenotazioni e stato live per la serata aperta: <strong>{activeEvent.name}</strong>
+        </p>
+      ) : (
+        <p className={styles.pageDesc}>
+          Struttura e disposizione dei tavoli della sede. Puoi consultarli e prepararli: non serve una serata aperta.
+          Stato live, prenotazioni e incassi saranno disponibili quando aprirai una serata su questa sede.
+        </p>
+      )}
+      {structureLocationId && !hasFloorplanForLocation && (
+        <FloorplanCapabilityBanner state={capability.state} clubSlug={clubSlug} />
+      )}
       <TavoliClient
+        tenantId={tenant.id}
         clubSlug={clubSlug}
-        noActiveEvent={false}
-        capabilityState={capability.state}
-        eventId={activeEvent.id}
+        reservationsIntegritySummary={reservationsIntegritySummary}
+        eventId={activeEvent?.id ?? null}
+        eventLocationId={structureLocationId}
         initialReservations={reservations}
         tables={tables}
         canManage={canManage}
         canEditLive={canEditLive}
+        canManageVenueTables={canManageVenueTables}
+        mapReadiness={mapReadiness}
+        showFloorplanMap={showFloorplanMap}
         floorplan={
           floorplan
             ? { id: floorplan.id, width: floorplan.width, height: floorplan.height }

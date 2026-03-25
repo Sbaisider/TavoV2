@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import styles from "../../club.module.css";
+import { TablesSummaryCard } from "./TablesSummaryCard";
 
 type TableRequest = {
   id: string;
@@ -142,6 +143,7 @@ export function TableRequestsClient({
 
   return (
     <div className={styles.sectionStack}>
+      <TablesSummaryCard clubSlug={clubSlug} />
       <section>
         <h2 className={styles.cardTitle} style={{ marginBottom: "var(--space-3)" }}>
           Richieste tavolo

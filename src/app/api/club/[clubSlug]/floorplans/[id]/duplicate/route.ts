@@ -1,9 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { jsonSuccess, jsonErrorStructured } from "@/lib/api-response";
 import { getOrCreateRequestId } from "@/lib/request-id";
-import { requireAuth } from "@/lib/auth";
-import { requireTenantRole } from "@/lib/rbac";
-import { FLOORPLAN_CONFIG_ROLES } from "@/lib/session";
+import { requireAuth, requireAdmin } from "@/lib/auth";
 import * as tenantsRepo from "@/repos/tenants.repo";
 import * as floorplansRepo from "@/repos/floorplans.repo";
 import * as floorplanObjectsRepo from "@/repos/floorplan-objects.repo";
@@ -35,11 +33,15 @@ export async function POST(request: NextRequest, { params }: Params) {
     );
   }
 
-  const ctx = await requireTenantRole(tenant.id, auth.session, FLOORPLAN_CONFIG_ROLES);
-  if (!ctx) {
+  const admin = requireAdmin(auth.session);
+  if (!admin.allowed) {
     return NextResponse.json(
-      jsonErrorStructured("FORBIDDEN", "Solo owner o manager possono duplicare piantine", requestId),
-      { status: 403 }
+      jsonErrorStructured(
+        "FORBIDDEN",
+        "Solo platform admin possono duplicare piantine",
+        requestId
+      ),
+      { status: admin.status }
     );
   }
 
@@ -108,6 +110,7 @@ export async function POST(request: NextRequest, { params }: Params) {
     await venueTablesRepo.create({
       id: newTableId,
       tenantId: tenant.id,
+      locationId: source.locationId,
       floorplanId: newFloorplanId,
       floorplanObjectId: newObjectId,
       code: t.code,

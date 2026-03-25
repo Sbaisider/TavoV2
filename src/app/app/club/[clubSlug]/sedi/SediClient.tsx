@@ -405,8 +405,8 @@ export function SediClient({ clubSlug, tenantId, initialLocations, canManage }: 
         </section>
       )}
 
-      {/* Floorplans for selected location */}
-      {selectedLocationId && (
+      {/* STEP A: piantine gestite dal platform admin (club: solo visualizzazione) */}
+      {false && selectedLocationId && (
         <section style={{ marginTop: "var(--space-8)" }}>
           <h2 className={styles.cardTitle} style={{ marginBottom: "var(--space-3)" }}>
             Piantine
@@ -524,8 +524,8 @@ export function SediClient({ clubSlug, tenantId, initialLocations, canManage }: 
         </section>
       )}
 
-      {/* Objects for selected floorplan */}
-      {selectedFloorplanId && (
+      {/* STEP A: oggetti piantina gestiti dal platform admin (club: solo visualizzazione) */}
+      {false && selectedFloorplanId && (
         <section style={{ marginTop: "var(--space-8)" }}>
           <h2 className={styles.cardTitle} style={{ marginBottom: "var(--space-3)" }}>
             Oggetti sulla piantina

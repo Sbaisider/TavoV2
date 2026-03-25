@@ -15,9 +15,17 @@ function getDbPath(): string {
 }
 
 const sqlite = new Database(getDbPath());
-const db = drizzle(sqlite, { schema });
 const migrationsFolder = path.join(process.cwd(), "drizzle");
 
-migrate(db, { migrationsFolder });
-console.log("Migrations complete.");
-sqlite.close();
+// Drizzle runs each migration batch inside BEGIN/COMMIT. SQLite ignores PRAGMA
+// foreign_keys changes while a transaction is open, so 0026 cannot toggle FK in-SQL.
+// Incoming FKs (table_reservations, event_table_live, …) block DROP venue_tables if ON.
+sqlite.pragma("foreign_keys = OFF");
+try {
+  const db = drizzle(sqlite, { schema });
+  migrate(db, { migrationsFolder });
+  console.log("Migrations complete.");
+} finally {
+  sqlite.pragma("foreign_keys = ON");
+  sqlite.close();
+}

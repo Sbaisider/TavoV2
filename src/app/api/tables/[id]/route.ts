@@ -4,6 +4,7 @@ import { getOrCreateRequestId } from "@/lib/request-id";
 import { requireAuth } from "@/lib/auth";
 import { requireMembership, requireTenantRole } from "@/lib/rbac";
 import * as venueTablesRepo from "@/repos/venue-tables.repo";
+import * as floorplansRepo from "@/repos/floorplans.repo";
 import { FLOORPLAN_CONFIG_ROLES } from "@/lib/session";
 
 /** Club roles allowed to update tables (owner/manager only). */
@@ -42,7 +43,7 @@ export async function GET(request: NextRequest, { params }: Params) {
   return NextResponse.json(jsonSuccess(row, requestId));
 }
 
-/** PATCH /api/tables/:id — update a table (owner/admin/manager). */
+/** PATCH /api/tables/:id — update a table (owner/manager). */
 export async function PATCH(request: NextRequest, { params }: Params) {
   const requestId = getOrCreateRequestId(request.headers);
   const auth = await requireAuth(request);
@@ -85,10 +86,18 @@ export async function PATCH(request: NextRequest, { params }: Params) {
   if (body.code !== undefined && typeof body.code === "string") {
     const code = body.code.trim();
     if (code) {
-      const existing = await venueTablesRepo.findByFloorplanIdAndCode(row.floorplanId, code);
+      const existing = await venueTablesRepo.findByTenantIdLocationIdAndCode(
+        row.tenantId,
+        row.locationId,
+        code
+      );
       if (existing && existing.id !== id) {
         return NextResponse.json(
-          jsonErrorStructured("DUPLICATE_CODE", "Un tavolo con questo codice esiste già in questa piantina", requestId),
+          jsonErrorStructured(
+            "DUPLICATE_CODE",
+            "Un tavolo con questo codice esiste già per questa sede",
+            requestId
+          ),
           { status: 409 }
         );
       }
@@ -124,6 +133,26 @@ export async function PATCH(request: NextRequest, { params }: Params) {
         : typeof body.floorplanObjectId === "string"
           ? body.floorplanObjectId.trim() || null
           : null;
+  }
+
+  if (body.floorplanId !== undefined) {
+    if (body.floorplanId === null || body.floorplanId === "") {
+      updates.floorplanId = null;
+      updates.floorplanObjectId = null;
+    } else if (typeof body.floorplanId === "string") {
+      const fp = await floorplansRepo.getById(body.floorplanId.trim());
+      if (!fp || fp.tenantId !== row.tenantId || fp.locationId !== row.locationId) {
+        return NextResponse.json(
+          jsonErrorStructured(
+            "BAD_REQUEST",
+            "Piantina non trovata, o non appartiene al club, o non è della stessa sede del tavolo",
+            requestId
+          ),
+          { status: 400 }
+        );
+      }
+      updates.floorplanId = fp.id;
+    }
   }
 
   await venueTablesRepo.update(id, updates);

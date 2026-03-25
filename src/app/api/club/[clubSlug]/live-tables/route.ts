@@ -47,7 +47,11 @@ export async function GET(
   if (result.ok) {
     return NextResponse.json(
       jsonSuccess(
-        { eventId: result.eventId, liveRows: result.liveRows },
+        {
+          eventId: result.eventId,
+          liveRows: result.liveRows,
+          locationAudit: result.locationAudit,
+        },
         requestId
       )
     );

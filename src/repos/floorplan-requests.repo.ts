@@ -1,6 +1,6 @@
 import { db } from "@/db";
 import { floorplanRequests } from "@/db/schema";
-import { eq, desc, and } from "drizzle-orm";
+import { eq, desc } from "drizzle-orm";
 import type { FloorplanRequest } from "@/db/schema";
 
 export type InsertFloorplanRequest = Pick<
@@ -33,6 +33,17 @@ export async function listByTenantId(tenantId: string): Promise<FloorplanRequest
     .from(floorplanRequests)
     .where(eq(floorplanRequests.tenantId, tenantId))
     .orderBy(desc(floorplanRequests.createdAt));
+}
+
+/** Single latest row by createdAt (DESC); authoritative for “current” club request. */
+export async function findLatestByTenantId(tenantId: string): Promise<FloorplanRequest | null> {
+  const rows = await db
+    .select()
+    .from(floorplanRequests)
+    .where(eq(floorplanRequests.tenantId, tenantId))
+    .orderBy(desc(floorplanRequests.createdAt))
+    .limit(1);
+  return rows[0] ?? null;
 }
 
 /** Get request by id. */

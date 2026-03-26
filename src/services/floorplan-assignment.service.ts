@@ -10,10 +10,10 @@
  * - When a club later duplicates a floorplan, the duplicate must be created with
  *   source_template_id = null (fully independent copy). No ongoing link to template.
  *
- * Read-only structural base:
- * - These objects (LABEL, RECT, ELLIPSE, POLYGON) are the template-derived structure.
+ * Read-only structural / assigned base:
+ * - Objects LABEL, RECT, ELLIPSE, POLYGON, and TABLE from the platform layout are locked.
  * - Club-side editing must NOT allow owner/manager to mutate or delete them.
- * - Club configurator may only add operational objects (TABLE, LABEL, OBSTACLE_RECT).
+ * - Club configurator may add operational objects (TABLE, LABEL, OBSTACLE_RECT) beyond the template.
  */
 
 import type { FloorPlanDocument, DocumentObject } from "@/lib/floorPlanDocument";
@@ -36,7 +36,6 @@ export type FloorplanObjectRow = {
  * These rows form the read-only structural base; club editing must not alter them.
  */
 export function documentToFloorplanObjects(doc: FloorPlanDocument): FloorplanObjectRow[] {
-  const now = new Date().toISOString();
   return doc.objects.map((obj) => documentObjectToRow(obj));
 }
 
@@ -90,6 +89,33 @@ function documentObjectToRow(obj: DocumentObject): FloorplanObjectRow {
       rotation: obj.rotation ?? 0,
       label: obj.name ?? null,
       metaJson: obj.style ? JSON.stringify(obj.style) : null,
+    };
+  }
+  if (obj.type === "TABLE") {
+    const w = Math.max(20, Math.round(obj.w ?? 60));
+    const h = Math.max(20, Math.round(obj.h ?? 60));
+    const code = obj.code.trim();
+    const name = typeof obj.name === "string" && obj.name.trim() ? obj.name.trim() : null;
+    const capacity =
+      typeof obj.capacity === "number" && Number.isFinite(obj.capacity) && obj.capacity > 0
+        ? Math.round(obj.capacity)
+        : null;
+    const zone = typeof obj.zone === "string" && obj.zone.trim() ? obj.zone.trim() : null;
+    const meta: Record<string, unknown> = { code };
+    if (name) meta.name = name;
+    if (capacity != null) meta.capacity = capacity;
+    if (zone) meta.zone = zone;
+    return {
+      id,
+      type: "TABLE",
+      isLocked: true,
+      x: Math.round(obj.x),
+      y: Math.round(obj.y),
+      width: w,
+      height: h,
+      rotation: typeof obj.rotation === "number" && Number.isFinite(obj.rotation) ? obj.rotation : 0,
+      label: name ?? code,
+      metaJson: JSON.stringify(meta),
     };
   }
   return {

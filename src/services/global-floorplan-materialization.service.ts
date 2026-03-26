@@ -2,6 +2,7 @@ import { randomUUID } from "crypto";
 import { sqliteDb } from "@/db";
 import { parseDocumentJson } from "@/lib/floorPlanDocument";
 import { documentToFloorplanObjects } from "@/services/floorplan-assignment.service";
+import { syncOperationalTablesFromAssignedLayout } from "@/services/floorplan-materialization.service";
 
 let assignmentSnapshotColumnsValidated = false;
 function ensureAssignmentSnapshotColumns(): void {
@@ -200,6 +201,19 @@ export async function materializeGlobalLayoutSnapshot(input: {
           clearObjRef.run(now, input.tenantId, input.locationId, row.id);
         }
       }
+    }
+
+    syncOperationalTablesFromAssignedLayout({
+      tenantId: input.tenantId,
+      locationId: input.locationId,
+      layoutId: materializedFloorplanId,
+      now,
+    });
+
+    if (
+      previousMaterializedFloorplanId &&
+      previousMaterializedFloorplanId !== materializedFloorplanId
+    ) {
       sqliteDb
         .prepare(`DELETE FROM floorplan_objects WHERE floorplan_id = ?`)
         .run(previousMaterializedFloorplanId);

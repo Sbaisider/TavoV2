@@ -25,6 +25,26 @@ import styles from "../../club.module.css";
 
 type Props = { params: Promise<{ clubSlug: string }> };
 
+/** No silent `locations[0]` fallback: wrong sede would hide the assigned floorplan. */
+async function resolveTavoliStructureLocationId(
+  tenantId: string,
+  tenantLocations: Awaited<ReturnType<typeof locationsRepo.listByTenantId>>,
+  activeEventLocationId: string | null
+): Promise<string | null> {
+  const ev = activeEventLocationId?.trim() || null;
+  if (ev) return ev;
+  if (tenantLocations.length === 1) return tenantLocations[0]!.id;
+  const withActiveFloorplan: string[] = [];
+  for (const loc of tenantLocations) {
+    const fps = await floorplansRepo.listByLocationId(loc.id);
+    if (fps.some((f) => f.tenantId === tenantId && f.isActive)) {
+      withActiveFloorplan.push(loc.id);
+    }
+  }
+  if (withActiveFloorplan.length === 1) return withActiveFloorplan[0]!;
+  return null;
+}
+
 export default async function TavoliPage({ params }: Props) {
   const { clubSlug } = await params;
   const session = await requireSession();
@@ -37,8 +57,11 @@ export default async function TavoliPage({ params }: Props) {
   const capability = await getFloorplanCapabilityForTenant(tenant.id);
   const activeEvent = await getActiveEventForTenant(tenant.id);
   const tenantLocations = await locationsRepo.listByTenantId(tenant.id);
-  const structureLocationId =
-    (activeEvent?.locationId && activeEvent.locationId.trim()) || tenantLocations[0]?.id || null;
+  const structureLocationId = await resolveTavoliStructureLocationId(
+    tenant.id,
+    tenantLocations,
+    activeEvent?.locationId?.trim() || null
+  );
 
   const canManage = RESERVATION_CREATE_ROLES.includes(
     ctx.membership.role as (typeof RESERVATION_CREATE_ROLES)[number]
@@ -101,6 +124,12 @@ export default async function TavoliPage({ params }: Props) {
           Stato live, prenotazioni e incassi saranno disponibili quando aprirai una serata su questa sede.
         </p>
       )}
+      {!activeEvent && tenantLocations.length > 1 && !structureLocationId ? (
+        <p className={styles.pageDesc}>
+          Più sedi attive: apri una serata sulla sede da gestire, oppure assicurati che una sola sede abbia una piantina
+          attiva per poter usare questa pagina senza serata.
+        </p>
+      ) : null}
       {structureLocationId && !hasFloorplanForLocation && (
         <FloorplanCapabilityBanner state={capability.state} clubSlug={clubSlug} />
       )}

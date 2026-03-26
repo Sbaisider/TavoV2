@@ -13,6 +13,9 @@ type LayoutMeta = {
   layoutJson: string;
 };
 
+type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
+type FloorplanLayoutObjectUpdates = Partial<DistributiveOmit<FloorplanLayoutObject, "id" | "type">>;
+
 const OBJECT_TYPE_COLORS: Record<string, string> = {
   table: "rgba(34, 197, 94, 0.4)",
   bar: "rgba(59, 130, 246, 0.4)",
@@ -68,14 +71,13 @@ export function FloorplanLayoutEditorClient({ layoutId }: { layoutId: string }) 
   }, [layoutId]);
 
   const updateObject = useCallback(
-    (objectId: string, updates: Partial<FloorplanLayoutObject>) => {
+    (objectId: string, updates: FloorplanLayoutObjectUpdates) => {
       setLayout((prev) => {
         if (!prev) return prev;
+        const nextObjects = prev.objects.map((obj) => (obj.id === objectId ? { ...obj, ...updates } : obj));
         return {
           ...prev,
-          objects: prev.objects.map((obj) =>
-            obj.id === objectId ? { ...obj, ...updates } : obj
-          ),
+          objects: nextObjects,
         };
       });
     },
@@ -247,7 +249,7 @@ function PropertiesForm({
 }: {
   obj: FloorplanLayoutObject;
   zones: { id: string; name: string }[];
-  onChange: (updates: Partial<FloorplanLayoutObject>) => void;
+  onChange: (updates: FloorplanLayoutObjectUpdates) => void;
 }) {
   const isTable = obj.type === "table";
 

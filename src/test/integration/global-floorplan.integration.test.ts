@@ -4,7 +4,11 @@ import * as schema from "@/db/schema";
 import * as adminAssignment from "@/services/admin-floorplan-assignment.service";
 import * as globalLayoutsRepo from "@/repos/global-floorplan-layouts.repo";
 import { and, eq } from "drizzle-orm";
-import { createEmptyDocument, documentToJson } from "@/lib/floorPlanDocument";
+import {
+  createEmptyDocument,
+  documentToJson,
+  type FloorPlanDocument,
+} from "@/lib/floorPlanDocument";
 
 type SeededClub = {
   tenantId: string;
@@ -34,6 +38,24 @@ function buildDoc(input: { w: number; h: number; objectCount: number }) {
     h: 60,
     rotation: 0,
   }));
+  return doc;
+}
+
+function buildDocWithOperationalTable(input: { w: number; h: number }) {
+  const doc = createEmptyDocument(input.w, input.h);
+  doc.objects = [
+    {
+      id: crypto.randomUUID(),
+      type: "TABLE" as const,
+      x: 100,
+      y: 200,
+      code: "T1",
+      w: 60,
+      h: 60,
+      name: "Table One",
+      capacity: 4,
+    },
+  ];
   return doc;
 }
 
@@ -85,7 +107,7 @@ async function seedClubWithTwoLocations(): Promise<SeededClub> {
   return { tenantId, clubSlug: slug, locationAId, locationBId };
 }
 
-async function createGlobalLayout(name: string, doc: ReturnType<typeof buildDoc>) {
+async function createGlobalLayout(name: string, doc: FloorPlanDocument) {
   const id = crypto.randomUUID();
   const now = new Date().toISOString();
   await globalLayoutsRepo.create({
@@ -232,6 +254,52 @@ describe("global floorplan domain (integration)", () => {
     expect(fpA).toBeDefined();
     expect(fpB).toBeDefined();
     expect(fpA?.id).not.toBe(fpB?.id);
+
+    assertTenantCoherence(fx.tenantId);
+  });
+
+  it("1b) TABLE nel documento globale crea floorplan_objects e venue_tables legati", async () => {
+    const fx = await seedClubWithTwoLocations();
+    const layout = await createGlobalLayout(
+      "With TABLE",
+      buildDocWithOperationalTable({ w: 1000, h: 800 })
+    );
+    const assign = await adminAssignment.assignLayoutToLocation({
+      clubSlug: fx.clubSlug,
+      locationId: fx.locationAId,
+      layoutId: layout.id,
+    });
+    expect(assign.ok).toBe(true);
+
+    const rowAssign = await db.query.floorplanAssignments.findFirst({
+      where: and(
+        eq(schema.floorplanAssignments.tenantId, fx.tenantId),
+        eq(schema.floorplanAssignments.locationId, fx.locationAId)
+      ),
+    });
+    const matId = rowAssign?.materializedFloorplanId;
+    expect(matId).toBeTruthy();
+
+    const tblObjs = await db
+      .select()
+      .from(schema.floorplanObjects)
+      .where(
+        and(eq(schema.floorplanObjects.floorplanId, matId!), eq(schema.floorplanObjects.type, "TABLE"))
+      );
+    expect(tblObjs.length).toBe(1);
+
+    const vts = await db
+      .select()
+      .from(schema.venueTables)
+      .where(
+        and(eq(schema.venueTables.tenantId, fx.tenantId), eq(schema.venueTables.locationId, fx.locationAId))
+      );
+    expect(vts.length).toBe(1);
+    expect(vts[0]?.code).toBe("T1");
+    expect(vts[0]?.floorplanId).toBe(matId);
+    expect(vts[0]?.floorplanObjectId).toBe(tblObjs[0]!.id);
+    expect(vts[0]?.name).toBe("Table One");
+    expect(vts[0]?.capacity).toBe(4);
 
     assertTenantCoherence(fx.tenantId);
   });

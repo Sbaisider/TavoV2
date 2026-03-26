@@ -1,8 +1,8 @@
 /**
- * Floorplan document model for platform-admin templates (structure-only).
- * Source of truth: document_json in floorplan_templates.
- * Allowed object types: LABEL, RECT, ELLIPSE, POLYGON (no TABLE, no OBSTACLE_RECT).
- * See docs/FLOORPLAN_TEMPLATE_LOGIC.md. Future club operational obstacles (OBSTACLE_RECT) live in floorplan_objects only; see src/lib/floorplan-types.ts.
+ * Floorplan document model for platform-admin global layouts and templates.
+ * Structural: LABEL, RECT, ELLIPSE, POLYGON.
+ * Operational for assignment: TABLE (stable `code` links to venue_tables after materialize + sync).
+ * OBSTACLE_RECT stays club-side only in floorplan_objects; see src/lib/floorplan-types.ts.
  */
 
 export const DEFAULT_CANVAS_W = 1920;
@@ -53,7 +53,38 @@ export type DocumentObjectLabel = {
   rotation?: number;
 };
 
-export type DocumentObject = DocumentObjectShape | DocumentObjectLabel;
+/** Table on the global layout: `code` is the operational key (venue_tables.code / sync). */
+export type DocumentObjectTable = {
+  id: string;
+  type: "TABLE";
+  x: number;
+  y: number;
+  /** Required non-empty after trim; must be unique per layout for stable venue binding. */
+  code: string;
+  w?: number;
+  h?: number;
+  rotation?: number;
+  name?: string;
+  capacity?: number;
+  zone?: string;
+};
+
+export type DocumentObject = DocumentObjectShape | DocumentObjectLabel | DocumentObjectTable;
+
+function isDocumentObjectTable(o: unknown): o is DocumentObjectTable {
+  if (!o || typeof o !== "object") return false;
+  const t = o as DocumentObjectTable;
+  return (
+    t.type === "TABLE" &&
+    typeof t.id === "string" &&
+    typeof t.x === "number" &&
+    Number.isFinite(t.x) &&
+    typeof t.y === "number" &&
+    Number.isFinite(t.y) &&
+    typeof t.code === "string" &&
+    t.code.trim().length > 0
+  );
+}
 
 export type FloorPlanDocument = {
   version: number;
@@ -107,13 +138,17 @@ export function parseDocumentJson(json: string): FloorPlanDocument {
         h: typeof parsed.background?.h === "number" ? parsed.background.h : canvasH,
       },
       objects: Array.isArray(parsed.objects)
-        ? parsed.objects.filter(
-            (o): o is DocumentObject =>
-              o != null &&
-              typeof o === "object" &&
-              typeof o.id === "string" &&
-              (o.type === "LABEL" || (o.type === "SHAPE" && ["RECT", "ELLIPSE", "POLYGON"].includes((o as DocumentObjectShape).kind)))
-          )
+        ? parsed.objects.filter((o): o is DocumentObject => {
+            if (o == null || typeof o !== "object" || typeof (o as { id?: string }).id !== "string") {
+              return false;
+            }
+            if ((o as DocumentObjectLabel).type === "LABEL") return true;
+            if (isDocumentObjectTable(o)) return true;
+            return (
+              (o as DocumentObjectShape).type === "SHAPE" &&
+              ["RECT", "ELLIPSE", "POLYGON"].includes((o as DocumentObjectShape).kind)
+            );
+          })
         : [],
     };
     return doc;
@@ -131,13 +166,18 @@ export function deepCopyDocumentWithNewIds(doc: FloorPlanDocument): FloorPlanDoc
     ...doc,
     canvas: { ...doc.canvas },
     background: { ...doc.background },
-    objects: doc.objects.map((o) => ({
-      ...o,
-      id: crypto.randomUUID(),
-      ...(o.type === "SHAPE" && o.points
-        ? { points: o.points.map((p) => ({ ...p })) }
-        : {}),
-    })) as DocumentObject[],
+    objects: doc.objects.map((o) => {
+      if (o.type === "TABLE") {
+        return { ...o, id: crypto.randomUUID() };
+      }
+      return {
+        ...o,
+        id: crypto.randomUUID(),
+        ...(o.type === "SHAPE" && "points" in o && o.points
+          ? { points: o.points.map((p) => ({ ...p })) }
+          : {}),
+      } as DocumentObject;
+    }),
   };
 }
 
@@ -200,6 +240,20 @@ export function clampObject(
       ...obj,
       x: Math.max(m, Math.min(canvasW - m - w, obj.x)),
       y: Math.max(m, Math.min(canvasH - m - h, obj.y)),
+    };
+  }
+  if (obj.type === "TABLE") {
+    const w = Math.max(20, Math.round(obj.w ?? 60));
+    const h = Math.max(20, Math.round(obj.h ?? 60));
+    const rot = typeof obj.rotation === "number" && Number.isFinite(obj.rotation) ? obj.rotation : 0;
+    return {
+      ...obj,
+      code: obj.code.trim(),
+      x: Math.max(m, Math.min(canvasW - m - w, Math.round(obj.x))),
+      y: Math.max(m, Math.min(canvasH - m - h, Math.round(obj.y))),
+      w,
+      h,
+      rotation: rot,
     };
   }
   if (obj.type === "SHAPE") {

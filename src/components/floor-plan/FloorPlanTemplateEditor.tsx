@@ -12,6 +12,7 @@ import type {
   DocumentObject,
   DocumentObjectShape,
   DocumentObjectLabel,
+  DocumentObjectTable,
   DocumentBackground,
 } from "@/lib/floorPlanDocument";
 import {
@@ -39,6 +40,91 @@ type HitResult =
   | { kind: "dragBackground" };
 
 type ToolMode = "select" | "rect" | "ellipse" | "label" | "polygon" | "background";
+type ResizeCorner = "nw" | "ne" | "sw" | "se";
+
+const HISTORY_LIMIT = 80;
+
+function cloneDoc(doc: FloorPlanDocument): FloorPlanDocument {
+  return JSON.parse(JSON.stringify(doc)) as FloorPlanDocument;
+}
+
+function isTypingTarget(target: EventTarget | null): boolean {
+  const el = target as HTMLElement | null;
+  if (!el) return false;
+  return (
+    el.tagName === "INPUT" ||
+    el.tagName === "TEXTAREA" ||
+    el.isContentEditable ||
+    el.closest("input, textarea, [contenteditable='true']") != null
+  );
+}
+
+function duplicateObjectWithOffset(object: DocumentObject, offset = 24): DocumentObject {
+  if (object.type === "LABEL") {
+    return {
+      ...object,
+      id: crypto.randomUUID(),
+      x: object.x + offset,
+      y: object.y + offset,
+    } as DocumentObjectLabel;
+  }
+  if (object.type === "TABLE") {
+    const base = object.code.trim() || "T";
+    return {
+      ...object,
+      id: crypto.randomUUID(),
+      x: object.x + offset,
+      y: object.y + offset,
+      code: `${base}-copy`,
+    } as DocumentObjectTable;
+  }
+  const shape = object as DocumentObjectShape;
+  if (shape.kind === "POLYGON" && shape.points) {
+    return {
+      ...shape,
+      id: crypto.randomUUID(),
+      points: shape.points.map((p) => ({ x: p.x + offset, y: p.y + offset })),
+    };
+  }
+  return {
+    ...shape,
+    id: crypto.randomUUID(),
+    x: shape.x + offset,
+    y: shape.y + offset,
+  };
+}
+
+function resizeFromCorner(
+  rect: { x: number; y: number; w: number; h: number },
+  corner: ResizeCorner,
+  pointer: { x: number; y: number },
+  minW: number,
+  minH: number
+): { x: number; y: number; w: number; h: number } {
+  const right = rect.x + rect.w;
+  const bottom = rect.y + rect.h;
+
+  if (corner === "se") {
+    const w = Math.max(minW, pointer.x - rect.x);
+    const h = Math.max(minH, pointer.y - rect.y);
+    return { x: rect.x, y: rect.y, w, h };
+  }
+  if (corner === "sw") {
+    const x = Math.min(pointer.x, right - minW);
+    const w = right - x;
+    const h = Math.max(minH, pointer.y - rect.y);
+    return { x, y: rect.y, w, h };
+  }
+  if (corner === "ne") {
+    const y = Math.min(pointer.y, bottom - minH);
+    const h = bottom - y;
+    const w = Math.max(minW, pointer.x - rect.x);
+    return { x: rect.x, y, w, h };
+  }
+  const x = Math.min(pointer.x, right - minW);
+  const y = Math.min(pointer.y, bottom - minH);
+  return { x, y, w: right - x, h: bottom - y };
+}
 
 function getLabelFrame(label: DocumentObjectLabel): { w: number; h: number } {
   const raw = label as unknown as { w?: number; h?: number };
@@ -71,16 +157,16 @@ function hitTestBackground(
   bg: DocumentBackground,
   zoom: number
 ): { kind: "resizeBackground"; corner: "nw" | "ne" | "sw" | "se" } | { kind: "dragBackground" } | null {
-  if (!bg.url || bg.locked) return null;
+  if (!bg.url) return null;
   const r = 8 / zoom;
-  const corners: ("nw" | "ne" | "sw" | "se")[] = ["nw", "ne", "sw", "se"];
+  const corners: ("nw" | "ne" | "se" | "sw")[] = ["nw", "ne", "se", "sw"];
   const [x0, y0, x1, y1] = [bg.x, bg.y, bg.x + bg.w, bg.y + bg.h];
   const points = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
   for (let i = 0; i < 4; i++) {
     const [cx, cy] = points[i];
-    if (Math.hypot(world.x - cx, world.y - cy) <= r) return { kind: "resizeBackground", corner: corners[i] };
+    if (!bg.locked && Math.hypot(world.x - cx, world.y - cy) <= r) return { kind: "resizeBackground", corner: corners[i] };
   }
-  if (world.x >= x0 && world.x <= x1 && world.y >= y0 && world.y <= y1) return { kind: "dragBackground" };
+  if (!bg.locked && world.x >= x0 && world.x <= x1 && world.y >= y0 && world.y <= y1) return { kind: "dragBackground" };
   return null;
 }
 
@@ -95,7 +181,7 @@ function hitTest(
     if (o.type === "LABEL") {
       const { w, h } = getLabelFrame(o);
       if (selectedId === o.id) {
-        const handles: ("nw" | "ne" | "sw" | "se")[] = ["nw", "ne", "sw", "se"];
+        const handles: ("nw" | "ne" | "se" | "sw")[] = ["nw", "ne", "se", "sw"];
         const coords = [[o.x, o.y], [o.x + w, o.y], [o.x + w, o.y + h], [o.x, o.y + h]];
         for (let hi = 0; hi < 4; hi++) {
           const [cx, cy] = coords[hi];
@@ -105,6 +191,30 @@ function hitTest(
         }
       }
       if (world.x >= o.x && world.x <= o.x + w && world.y >= o.y && world.y <= o.y + h)
+        return { kind: "drag", objectId: o.id };
+    }
+    if (o.type === "TABLE") {
+      const w = Math.max(20, o.w ?? 60);
+      const h = Math.max(20, o.h ?? 60);
+      const left = o.x;
+      const top = o.y;
+      const right = o.x + w;
+      const bottom = o.y + h;
+      if (selectedId === o.id) {
+        const handles: ("nw" | "ne" | "se" | "sw")[] = ["nw", "ne", "se", "sw"];
+        const coords = [
+          [left, top],
+          [right, top],
+          [right, bottom],
+          [left, bottom],
+        ];
+        for (let hi = 0; hi < 4; hi++) {
+          const [cx, cy] = coords[hi];
+          if (Math.hypot(world.x - cx, world.y - cy) <= HANDLE_WORLD)
+            return { kind: "resize", objectId: o.id, handle: handles[hi] };
+        }
+      }
+      if (world.x >= left && world.x <= right && world.y >= top && world.y <= bottom)
         return { kind: "drag", objectId: o.id };
     }
     if (o.type === "SHAPE") {
@@ -126,7 +236,7 @@ function hitTest(
         const w = Math.max(20, o.w ?? 60), h = Math.max(20, o.h ?? 24);
         const left = o.x, top = o.y, right = o.x + w, bottom = o.y + h;
         if (selectedId === o.id) {
-          const handles: ("nw" | "ne" | "sw" | "se")[] = ["nw", "ne", "sw", "se"];
+          const handles: ("nw" | "ne" | "se" | "sw")[] = ["nw", "ne", "se", "sw"];
           const coords = [[left, top], [right, top], [right, bottom], [left, bottom]];
           for (let hi = 0; hi < 4; hi++) {
             const [cx, cy] = coords[hi];
@@ -170,6 +280,10 @@ export const FloorPlanTemplateEditor = forwardRef<FloorPlanTemplateEditorHandle,
     const [hoveredId, setHoveredId] = useState<string | null>(null);
     const viewportRef = useRef<HTMLDivElement>(null);
     const bgFileInputRef = useRef<HTMLInputElement>(null);
+    const clipboardRef = useRef<DocumentObject | null>(null);
+    const historyPastRef = useRef<FloorPlanDocument[]>([]);
+    const historyFutureRef = useRef<FloorPlanDocument[]>([]);
+    const isHistoryRestoreRef = useRef(false);
     const selectedObject = selectedId ? doc.objects.find((o) => o.id === selectedId) ?? null : null;
 
     const getCanvasPoint = useCallback(
@@ -187,27 +301,60 @@ export const FloorPlanTemplateEditor = forwardRef<FloorPlanTemplateEditorHandle,
       [pan, zoom]
     );
 
+    const pushHistory = useCallback((previous: FloorPlanDocument) => {
+      if (isHistoryRestoreRef.current) return;
+      historyPastRef.current = [...historyPastRef.current, cloneDoc(previous)].slice(-HISTORY_LIMIT);
+      historyFutureRef.current = [];
+    }, []);
+
+    const withHistory = useCallback(
+      (mutate: (current: FloorPlanDocument) => FloorPlanDocument) => {
+        setDoc((current) => {
+          const next = mutate(current);
+          pushHistory(current);
+          return next;
+        });
+      },
+      [pushHistory]
+    );
+
     const updateObject = useCallback(
-    (id: string, patch: Partial<DocumentObject>) => {
+      (id: string, patch: Partial<DocumentObject>) => {
+        withHistory((d) => ({
+          ...d,
+          objects: d.objects.map((o) =>
+            o.id === id ? clampObject({ ...o, ...patch } as DocumentObject, d.canvas.w, d.canvas.h) : o
+          ),
+        }));
+      },
+      [withHistory]
+    );
+
+    const updateObjectNoHistory = useCallback((id: string, patch: Partial<DocumentObject>) => {
       setDoc((d) => ({
         ...d,
-        objects: d.objects.map((o) => (o.id === id ? clampObject({ ...o, ...patch } as DocumentObject, d.canvas.w, d.canvas.h) : o)),
+        objects: d.objects.map((o) =>
+          o.id === id ? clampObject({ ...o, ...patch } as DocumentObject, d.canvas.w, d.canvas.h) : o
+        ),
       }));
-    },
-    []
-  );
+    }, []);
 
-    const updateBackground = useCallback((patch: Partial<DocumentBackground>) => {
-    setDoc((d) => ({
-      ...d,
-      background: {
-        ...d.background,
-        ...patch,
-        w: patch.w ?? d.background.w,
-        h: patch.h ?? d.background.h,
+    const updateBackground = useCallback(
+      (patch: Partial<DocumentBackground>, recordHistory = true) => {
+        const updater = (d: FloorPlanDocument) => ({
+          ...d,
+          background: {
+            ...d.background,
+            ...patch,
+            w: patch.w ?? d.background.w,
+            h: patch.h ?? d.background.h,
+          },
+        });
+        if (recordHistory) withHistory(updater);
+        else setDoc(updater);
       },
-    }));
-  }, []);
+      [withHistory]
+    );
 
     const handleSave = useCallback(async () => {
     if (!onSave) return;
@@ -224,20 +371,25 @@ export const FloorPlanTemplateEditor = forwardRef<FloorPlanTemplateEditorHandle,
 
     useImperativeHandle(ref, () => ({ getDocument: () => doc }), [doc]);
 
-    const updateLabelFrame = useCallback((id: string, patch: { w?: number; h?: number }) => {
-      setDoc((d) => ({
-        ...d,
-        objects: d.objects.map((o) => {
-          if (o.id !== id || o.type !== "LABEL") return o;
-          const current = getLabelFrame(o);
-          return {
-            ...o,
-            ...(patch.w != null ? { w: Math.max(80, patch.w) } : { w: current.w }),
-            ...(patch.h != null ? { h: Math.max(24, patch.h) } : { h: current.h }),
-          } as DocumentObject;
-        }),
-      }));
-    }, []);
+    const updateLabelFrame = useCallback(
+      (id: string, patch: { w?: number; h?: number }, recordHistory = true) => {
+        const updater = (d: FloorPlanDocument) => ({
+          ...d,
+          objects: d.objects.map((o) => {
+            if (o.id !== id || o.type !== "LABEL") return o;
+            const current = getLabelFrame(o);
+            return {
+              ...o,
+              ...(patch.w != null ? { w: Math.max(80, patch.w) } : { w: current.w }),
+              ...(patch.h != null ? { h: Math.max(24, patch.h) } : { h: current.h }),
+            } as DocumentObject;
+          }),
+        });
+        if (recordHistory) withHistory(updater);
+        else setDoc(updater);
+      },
+      [withHistory]
+    );
 
     const createAtPoint = useCallback(
       (tool: ToolMode, x: number, y: number) => {
@@ -317,10 +469,11 @@ export const FloorPlanTemplateEditor = forwardRef<FloorPlanTemplateEditorHandle,
     targetId?: string;
     startWorld?: { x: number; y: number };
     startSnapshot?: unknown;
+    beforeDoc?: FloorPlanDocument;
     vertexIndex?: number;
     edgeIndex?: number;
-    handle?: string;
-    backgroundCorner?: string;
+    handle?: ResizeCorner;
+    backgroundCorner?: ResizeCorner;
   }>({ mode: "idle" });
 
     const handlePointerDown = useCallback(
@@ -328,15 +481,39 @@ export const FloorPlanTemplateEditor = forwardRef<FloorPlanTemplateEditorHandle,
       if (e.button !== 0) return;
       const world = getCanvasPoint(e);
       const bg = doc.background;
+      const allowBackgroundInteraction = activeTool === "background";
       if (editingLabelId) setEditingLabelId(null);
-      const bgHit = hitTestBackground(world, bg, zoom);
+      if (
+        allowBackgroundInteraction &&
+        bg.url &&
+        world.x >= bg.x &&
+        world.x <= bg.x + bg.w &&
+        world.y >= bg.y &&
+        world.y <= bg.y + bg.h
+      ) {
+        setSelectedPanel("background");
+        setSelectedId(null);
+        if (bg.locked) return;
+      }
+      const bgHit = allowBackgroundInteraction ? hitTestBackground(world, bg, zoom) : null;
       if (bgHit) {
         setSelectedPanel("background");
         setSelectedId(null);
         if (bgHit.kind === "resizeBackground") {
-          interactionRef.current = { mode: "resizeBackground", startWorld: world, startSnapshot: { x: bg.x, y: bg.y, w: bg.w, h: bg.h }, backgroundCorner: bgHit.corner };
+          interactionRef.current = {
+            mode: "resizeBackground",
+            startWorld: world,
+            startSnapshot: { x: bg.x, y: bg.y, w: bg.w, h: bg.h },
+            backgroundCorner: bgHit.corner,
+            beforeDoc: cloneDoc(doc),
+          };
         } else {
-          interactionRef.current = { mode: "dragBackground", startWorld: world, startSnapshot: { x: bg.x, y: bg.y } };
+          interactionRef.current = {
+            mode: "dragBackground",
+            startWorld: world,
+            startSnapshot: { x: bg.x, y: bg.y },
+            beforeDoc: cloneDoc(doc),
+          };
         }
         e.currentTarget.setPointerCapture(e.pointerId);
         return;
@@ -361,12 +538,6 @@ export const FloorPlanTemplateEditor = forwardRef<FloorPlanTemplateEditorHandle,
         return;
       }
 
-      if (polygonDrawingPoints !== null) {
-        const constrained = polygonDrawingPoints.length === 0 ? world : constrainPoint(polygonDrawingPoints[polygonDrawingPoints.length - 1], world, e.shiftKey);
-        setPolygonDrawingPoints((prev) => [...(prev ?? []), constrained]);
-        e.preventDefault();
-        return;
-      }
       const hit = hitTest(world, doc.objects, selectedId, false);
       if (hit.kind === "canvas") {
         setSelectedId(null);
@@ -379,7 +550,16 @@ export const FloorPlanTemplateEditor = forwardRef<FloorPlanTemplateEditorHandle,
         if (o) {
           setSelectedId(o.id);
           setSelectedPanel("object");
-          interactionRef.current = { mode: "drag", targetId: o.id, startWorld: world, startSnapshot: o.type === "SHAPE" && o.kind === "POLYGON" && o.points ? o.points.map((p) => ({ ...p })) : { x: (o as DocumentObjectShape).x, y: (o as DocumentObjectShape).y } };
+          interactionRef.current = {
+            mode: "drag",
+            targetId: o.id,
+            startWorld: world,
+            startSnapshot:
+              o.type === "SHAPE" && o.kind === "POLYGON" && o.points
+                ? o.points.map((p) => ({ ...p }))
+                : { x: o.x, y: o.y },
+            beforeDoc: cloneDoc(doc),
+          };
         }
         e.currentTarget.setPointerCapture(e.pointerId);
       } else if (hit.kind === "resize" && doc.objects.find((x) => x.id === hit.objectId)) {
@@ -395,14 +575,18 @@ export const FloorPlanTemplateEditor = forwardRef<FloorPlanTemplateEditorHandle,
             handle: hit.handle,
             startWorld: world,
             startSnapshot: { startLeft: o.x, startTop: o.y, startW: frame.w, startH: frame.h, isLabel: true },
+            beforeDoc: cloneDoc(doc),
           };
         } else {
+          const w = o.type === "TABLE" ? Math.max(20, o.w ?? 60) : o.w ?? 60;
+          const h = o.type === "TABLE" ? Math.max(20, o.h ?? 60) : o.h ?? 24;
           interactionRef.current = {
             mode: "resize",
             targetId: o.id,
             handle: hit.handle,
             startWorld: world,
-            startSnapshot: { startLeft: o.x, startTop: o.y, startW: o.w ?? 60, startH: o.h ?? 24 },
+            startSnapshot: { startLeft: o.x, startTop: o.y, startW: w, startH: h },
+            beforeDoc: cloneDoc(doc),
           };
         }
         e.currentTarget.setPointerCapture(e.pointerId);
@@ -418,7 +602,14 @@ export const FloorPlanTemplateEditor = forwardRef<FloorPlanTemplateEditorHandle,
         }
         setSelectedId(hit.objectId);
         setSelectedPanel("object");
-        interactionRef.current = { mode: hit.kind === "vertex" ? "moveVertex" : "moveEdge", targetId: hit.objectId, vertexIndex: "vertexIndex" in hit ? hit.vertexIndex : undefined, edgeIndex: "edgeIndex" in hit ? hit.edgeIndex : undefined, startWorld: world };
+        interactionRef.current = {
+          mode: hit.kind === "vertex" ? "moveVertex" : "moveEdge",
+          targetId: hit.objectId,
+          vertexIndex: "vertexIndex" in hit ? hit.vertexIndex : undefined,
+          edgeIndex: "edgeIndex" in hit ? hit.edgeIndex : undefined,
+          startWorld: world,
+          beforeDoc: cloneDoc(doc),
+        };
         const o = doc.objects.find((x) => x.id === hit.objectId) as DocumentObjectShape;
         if (o.points) interactionRef.current.startSnapshot = o.points.map((p) => ({ ...p }));
         e.currentTarget.setPointerCapture(e.pointerId);
@@ -446,32 +637,31 @@ export const FloorPlanTemplateEditor = forwardRef<FloorPlanTemplateEditorHandle,
           if (o.type === "SHAPE" && o.kind === "POLYGON" && Array.isArray(cur.startSnapshot)) {
             const newPoints = (cur.startSnapshot as { x: number; y: number }[]).map((p) => ({ x: p.x + delta.x, y: p.y + delta.y }));
             const clamped = clampPolygonPoints(newPoints, doc.canvas.w, doc.canvas.h);
-            updateObject(o.id, { points: clamped });
+            updateObjectNoHistory(o.id, { points: clamped });
           } else {
             const snap = cur.startSnapshot as { x: number; y: number };
-            updateObject(o.id, { x: snap.x + delta.x, y: snap.y + delta.y });
+            updateObjectNoHistory(o.id, { x: snap.x + delta.x, y: snap.y + delta.y });
           }
         }
       } else if (cur.mode === "resize" && cur.targetId && cur.handle && cur.startWorld && cur.startSnapshot) {
         const snap = cur.startSnapshot as { startLeft: number; startTop: number; startW: number; startH: number; isLabel?: boolean };
-        const dx = world.x - cur.startWorld.x, dy = world.y - cur.startWorld.y;
-        let left = snap.startLeft, top = snap.startTop, w = Math.max(20, snap.startW), h = Math.max(20, snap.startH);
-        switch (cur.handle) {
-          case "se": w = Math.max(20, snap.startW + dx); h = Math.max(20, snap.startH + dy); break;
-          case "sw": left = snap.startLeft + dx; w = Math.max(20, snap.startW - dx); h = Math.max(20, snap.startH + dy); break;
-          case "ne": top = snap.startTop + dy; w = Math.max(20, snap.startW + dx); h = Math.max(20, snap.startH - dy); break;
-          case "nw": left = snap.startLeft + dx; top = snap.startTop + dy; w = Math.max(20, snap.startW - dx); h = Math.max(20, snap.startH - dy); break;
-        }
+        const nextRect = resizeFromCorner(
+          { x: snap.startLeft, y: snap.startTop, w: snap.startW, h: snap.startH },
+          cur.handle as ResizeCorner,
+          world,
+          20,
+          20
+        );
         if (snap.isLabel) {
-          updateObject(cur.targetId, { x: left, y: top });
-          updateLabelFrame(cur.targetId, { w, h });
+          updateObjectNoHistory(cur.targetId, { x: nextRect.x, y: nextRect.y });
+          updateLabelFrame(cur.targetId, { w: nextRect.w, h: nextRect.h }, false);
         } else {
-          updateObject(cur.targetId, { x: left, y: top, w, h });
+          updateObjectNoHistory(cur.targetId, { x: nextRect.x, y: nextRect.y, w: nextRect.w, h: nextRect.h });
         }
       } else if (cur.mode === "moveVertex" && cur.targetId && cur.vertexIndex !== undefined && Array.isArray(cur.startSnapshot)) {
         const pts = (cur.startSnapshot as { x: number; y: number }[]).map((p, i) => (i === cur.vertexIndex ? { x: p.x + world.x - (cur.startWorld!.x), y: p.y + world.y - (cur.startWorld!.y) } : p));
         const clamped = clampPolygonPoints(pts, doc.canvas.w, doc.canvas.h);
-        updateObject(cur.targetId, { points: clamped });
+        updateObjectNoHistory(cur.targetId, { points: clamped });
       } else if (cur.mode === "moveEdge" && cur.targetId && cur.edgeIndex !== undefined && Array.isArray(cur.startSnapshot)) {
         const pts = cur.startSnapshot as { x: number; y: number }[];
         const n = pts.length;
@@ -479,31 +669,36 @@ export const FloorPlanTemplateEditor = forwardRef<FloorPlanTemplateEditorHandle,
         const delta = { x: world.x - cur.startWorld!.x, y: world.y - cur.startWorld!.y };
         const newPts = pts.map((p, idx) => (idx === i || idx === j) ? { x: p.x + delta.x, y: p.y + delta.y } : p);
         const clamped = clampPolygonPoints(newPts, doc.canvas.w, doc.canvas.h);
-        updateObject(cur.targetId, { points: clamped });
+        updateObjectNoHistory(cur.targetId, { points: clamped });
       } else if (cur.mode === "dragBackground" && cur.startWorld && cur.startSnapshot) {
         const snap = cur.startSnapshot as { x: number; y: number };
         const delta = { x: world.x - cur.startWorld.x, y: world.y - cur.startWorld.y };
-        updateBackground({ x: snap.x + delta.x, y: snap.y + delta.y });
+        updateBackground({ x: snap.x + delta.x, y: snap.y + delta.y }, false);
       } else if (cur.mode === "resizeBackground" && cur.startWorld && cur.startSnapshot && cur.backgroundCorner) {
         const snap = cur.startSnapshot as { x: number; y: number; w: number; h: number };
-        const min = 50;
-        let x = snap.x, y = snap.y, w = snap.w, h = snap.h;
-        switch (cur.backgroundCorner) {
-          case "nw": x = world.x; y = world.y; w = Math.max(min, snap.x + snap.w - world.x); h = Math.max(min, snap.y + snap.h - world.y); break;
-          case "ne": y = world.y; w = Math.max(min, world.x - snap.x); h = Math.max(min, snap.y + snap.h - world.y); break;
-          case "sw": x = world.x; w = Math.max(min, snap.x + snap.w - world.x); h = Math.max(min, world.y - snap.y); break;
-          case "se": w = Math.max(min, world.x - snap.x); h = Math.max(min, world.y - snap.y); break;
-        }
-        updateBackground({ x, y, w, h });
+        const nextBg = resizeFromCorner(
+          { x: snap.x, y: snap.y, w: snap.w, h: snap.h },
+          cur.backgroundCorner,
+          world,
+          50,
+          50
+        );
+        updateBackground({ x: nextBg.x, y: nextBg.y, w: nextBg.w, h: nextBg.h }, false);
       }
     },
-    [doc, getCanvasPoint, updateObject, updateBackground, updateLabelFrame]
+    [doc, getCanvasPoint, updateObjectNoHistory, updateBackground, updateLabelFrame]
   );
 
     const handlePointerUp = useCallback((e: React.PointerEvent) => {
-    e.currentTarget.releasePointerCapture(e.pointerId);
-    interactionRef.current = { mode: "idle" };
-  }, []);
+      e.currentTarget.releasePointerCapture(e.pointerId);
+      const before = interactionRef.current.beforeDoc;
+      if (before) {
+        if (JSON.stringify(before) !== JSON.stringify(doc)) {
+          pushHistory(before);
+        }
+      }
+      interactionRef.current = { mode: "idle" };
+    }, [pushHistory, doc]);
 
     const handleDoubleClick = useCallback(
       (e: React.MouseEvent) => {
@@ -524,14 +719,62 @@ export const FloorPlanTemplateEditor = forwardRef<FloorPlanTemplateEditorHandle,
 
     useEffect(() => {
       const onKeyDown = (e: KeyboardEvent) => {
-        const target = e.target as HTMLElement | null;
-        const isTypingContext =
-          target != null &&
-          (target.tagName === "INPUT" ||
-            target.tagName === "TEXTAREA" ||
-            target.isContentEditable ||
-            target.closest("input, textarea, [contenteditable='true']") != null);
-        if (isTypingContext) return;
+        if (isTypingTarget(e.target)) return;
+        const cmd = e.metaKey || e.ctrlKey;
+
+        if (cmd && (e.key === "c" || e.key === "C")) {
+          if (!selectedId) return;
+          const selected = doc.objects.find((o) => o.id === selectedId) ?? null;
+          if (!selected) return;
+          clipboardRef.current = cloneDoc({ ...doc, objects: [selected] }).objects[0] as DocumentObject;
+          e.preventDefault();
+          return;
+        }
+        if (cmd && (e.key === "v" || e.key === "V")) {
+          const copied = clipboardRef.current;
+          if (!copied) return;
+          e.preventDefault();
+          withHistory((d) => {
+            const duplicated = duplicateObjectWithOffset(copied, 24);
+            setSelectedId(duplicated.id);
+            setSelectedPanel("object");
+            return { ...d, objects: [...d.objects, duplicated] };
+          });
+          return;
+        }
+        if (cmd && (e.key === "z" || e.key === "Z")) {
+          if (e.shiftKey) {
+            const next = historyFutureRef.current.at(-1);
+            if (!next) return;
+            e.preventDefault();
+            isHistoryRestoreRef.current = true;
+            historyFutureRef.current = historyFutureRef.current.slice(0, -1);
+            historyPastRef.current = [...historyPastRef.current, cloneDoc(doc)].slice(-HISTORY_LIMIT);
+            setDoc(cloneDoc(next));
+            isHistoryRestoreRef.current = false;
+            return;
+          }
+          const prev = historyPastRef.current.at(-1);
+          if (!prev) return;
+          e.preventDefault();
+          isHistoryRestoreRef.current = true;
+          historyPastRef.current = historyPastRef.current.slice(0, -1);
+          historyFutureRef.current = [...historyFutureRef.current, cloneDoc(doc)].slice(-HISTORY_LIMIT);
+          setDoc(cloneDoc(prev));
+          isHistoryRestoreRef.current = false;
+          return;
+        }
+        if (e.ctrlKey && !e.metaKey && (e.key === "y" || e.key === "Y")) {
+          const next = historyFutureRef.current.at(-1);
+          if (!next) return;
+          e.preventDefault();
+          isHistoryRestoreRef.current = true;
+          historyFutureRef.current = historyFutureRef.current.slice(0, -1);
+          historyPastRef.current = [...historyPastRef.current, cloneDoc(doc)].slice(-HISTORY_LIMIT);
+          setDoc(cloneDoc(next));
+          isHistoryRestoreRef.current = false;
+          return;
+        }
 
         if (editingLabelId) {
           if (e.key === "Escape") setEditingLabelId(null);
@@ -556,10 +799,13 @@ export const FloorPlanTemplateEditor = forwardRef<FloorPlanTemplateEditorHandle,
       };
       window.addEventListener("keydown", onKeyDown);
       return () => window.removeEventListener("keydown", onKeyDown);
-    }, [selectedId, editingLabelId, polygonDrawingPoints, finishPolygon]);
+    }, [selectedId, editingLabelId, polygonDrawingPoints, finishPolygon, doc, withHistory]);
 
     useEffect(() => {
       setDoc({ ...initialDocument });
+      historyPastRef.current = [];
+      historyFutureRef.current = [];
+      clipboardRef.current = null;
       setSelectedId(null);
       setSelectedPanel("none");
       setPolygonDrawingPoints(null);
@@ -576,6 +822,7 @@ export const FloorPlanTemplateEditor = forwardRef<FloorPlanTemplateEditorHandle,
         if (!value) return;
         updateBackground({ url: value, x: 0, y: 0, w: doc.canvas.w, h: doc.canvas.h });
         setSelectedPanel("background");
+        setActiveTool("select");
       };
       reader.readAsDataURL(file);
     };
@@ -590,6 +837,7 @@ export const FloorPlanTemplateEditor = forwardRef<FloorPlanTemplateEditorHandle,
           onClick={() => {
             setPolygonDrawingPoints(null);
             setActiveTool("select");
+            setSelectedPanel("none");
           }}
         >
           Sel
@@ -598,7 +846,10 @@ export const FloorPlanTemplateEditor = forwardRef<FloorPlanTemplateEditorHandle,
           type="button"
           className={`${styles.toolButton} ${activeTool === "rect" ? styles.toolButtonActive : ""}`}
           title="Rettangolo"
-          onClick={() => setActiveTool("rect")}
+          onClick={() => {
+            setActiveTool("rect");
+            setSelectedPanel("none");
+          }}
         >
           Rect
         </button>
@@ -606,7 +857,10 @@ export const FloorPlanTemplateEditor = forwardRef<FloorPlanTemplateEditorHandle,
           type="button"
           className={`${styles.toolButton} ${activeTool === "ellipse" ? styles.toolButtonActive : ""}`}
           title="Ellisse"
-          onClick={() => setActiveTool("ellipse")}
+          onClick={() => {
+            setActiveTool("ellipse");
+            setSelectedPanel("none");
+          }}
         >
           Ell
         </button>
@@ -622,7 +876,10 @@ export const FloorPlanTemplateEditor = forwardRef<FloorPlanTemplateEditorHandle,
           type="button"
           className={`${styles.toolButton} ${activeTool === "label" ? styles.toolButtonActive : ""}`}
           title="Etichetta"
-          onClick={() => setActiveTool("label")}
+          onClick={() => {
+            setActiveTool("label");
+            setSelectedPanel("none");
+          }}
         >
           Label
         </button>
@@ -691,14 +948,48 @@ export const FloorPlanTemplateEditor = forwardRef<FloorPlanTemplateEditorHandle,
             <g transform={`translate(${pan.x}, ${pan.y}) scale(${zoom})`}>
               <rect x={0} y={0} width={doc.canvas.w} height={doc.canvas.h} fill="#1a1d2e" stroke="var(--line)" strokeWidth={1} />
               {doc.background.url && (
-                <image
-                  href={doc.background.url}
-                  x={doc.background.x}
-                  y={doc.background.y}
-                  width={doc.background.w}
-                  height={doc.background.h}
-                  opacity={doc.background.opacity}
-                />
+                <>
+                  <image
+                    href={doc.background.url}
+                    x={doc.background.x}
+                    y={doc.background.y}
+                    width={doc.background.w}
+                    height={doc.background.h}
+                    opacity={doc.background.opacity}
+                  />
+                  {selectedPanel === "background" && (
+                    <g>
+                      <rect
+                        x={doc.background.x}
+                        y={doc.background.y}
+                        width={doc.background.w}
+                        height={doc.background.h}
+                        fill="none"
+                        stroke={doc.background.locked ? "#9ca3af" : "var(--accent)"}
+                        strokeWidth={1.6}
+                        strokeDasharray={doc.background.locked ? "4 4" : undefined}
+                      />
+                      {!doc.background.locked
+                        ? [
+                            [doc.background.x, doc.background.y],
+                            [doc.background.x + doc.background.w, doc.background.y],
+                            [doc.background.x + doc.background.w, doc.background.y + doc.background.h],
+                            [doc.background.x, doc.background.y + doc.background.h],
+                          ].map(([cx, cy], idx) => (
+                            <circle
+                              key={`bg-h-${idx}`}
+                              cx={Number(cx)}
+                              cy={Number(cy)}
+                              r={HANDLE_WORLD}
+                              fill="#f5d26a"
+                              stroke="#0b0f17"
+                              strokeWidth={1.5}
+                            />
+                          ))
+                        : null}
+                    </g>
+                  )}
+                </>
               )}
               {doc.objects.map((o) => {
                 if (o.type === "LABEL") {
@@ -772,6 +1063,51 @@ export const FloorPlanTemplateEditor = forwardRef<FloorPlanTemplateEditorHandle,
                             : null}
                         </>
                       )}
+                    </g>
+                  );
+                }
+                if (o.type === "TABLE") {
+                  const w = Math.max(20, o.w ?? 60);
+                  const h = Math.max(20, o.h ?? 60);
+                  const isSelected = selectedId === o.id;
+                  return (
+                    <g key={o.id} transform={`translate(${o.x}, ${o.y}) rotate(${o.rotation ?? 0})`}>
+                      <rect
+                        x={0}
+                        y={0}
+                        width={w}
+                        height={h}
+                        fill="rgba(34,197,94,0.18)"
+                        stroke={isSelected ? "var(--accent)" : hoveredId === o.id ? "#9ca3af" : "#22c55e"}
+                        strokeWidth={isSelected ? 2.4 : 1.7}
+                      />
+                      <text
+                        x={w / 2}
+                        y={h / 2}
+                        textAnchor="middle"
+                        dominantBaseline="middle"
+                        fill="var(--text)"
+                        fontSize={12}
+                      >
+                        {o.code}
+                      </text>
+                      {isSelected &&
+                        [
+                          ["nw", 0, 0],
+                          ["ne", w, 0],
+                          ["sw", 0, h],
+                          ["se", w, h],
+                        ].map(([handle, hx, hy]) => (
+                          <circle
+                            key={String(handle)}
+                            cx={Number(hx)}
+                            cy={Number(hy)}
+                            r={HANDLE_WORLD}
+                            fill="#f5d26a"
+                            stroke="#0b0f17"
+                            strokeWidth={2}
+                          />
+                        ))}
                     </g>
                   );
                 }
@@ -849,7 +1185,7 @@ export const FloorPlanTemplateEditor = forwardRef<FloorPlanTemplateEditorHandle,
                     strokeDasharray="4 4"
                   />
                   {polygonDrawingPoints.map((p, i) => (
-                    <circle key={`tmp-${i}`} cx={p.x} cy={p.y} r={6} fill="#93c5fd" stroke="#0b0f17" strokeWidth={2} />
+                    <circle key={`tmp-${i}`} cx={p.x} cy={p.y} r={4} fill="#93c5fd" stroke="#0b0f17" strokeWidth={1.5} />
                   ))}
                 </>
               )}
@@ -929,7 +1265,11 @@ export const FloorPlanTemplateEditor = forwardRef<FloorPlanTemplateEditorHandle,
         {selectedObject && (
           <div className={styles.section}>
             <div className={styles.sectionLabel}>
-              {selectedObject.type === "LABEL" ? "Label" : `Shape ${selectedObject.kind}`}
+              {selectedObject.type === "LABEL"
+                ? "Label"
+                : selectedObject.type === "TABLE"
+                  ? "Table"
+                  : `Shape ${selectedObject.kind}`}
             </div>
             <div className={styles.row}>
               <div>
@@ -951,6 +1291,42 @@ export const FloorPlanTemplateEditor = forwardRef<FloorPlanTemplateEditorHandle,
                 />
               </div>
             </div>
+            {selectedObject.type === "TABLE" ? (
+              <div style={{ marginTop: 8 }}>
+                <label className={styles.fieldLabel}>Codice (tavolo operativo)</label>
+                <input
+                  className={styles.fieldInput}
+                  value={selectedObject.code}
+                  onChange={(e) =>
+                    updateObject(selectedObject.id, { code: e.target.value } as Partial<DocumentObject>)
+                  }
+                />
+                <label className={styles.fieldLabel} style={{ marginTop: 8 }}>
+                  Nome
+                </label>
+                <input
+                  className={styles.fieldInput}
+                  value={selectedObject.name ?? ""}
+                  onChange={(e) =>
+                    updateObject(selectedObject.id, { name: e.target.value || undefined } as Partial<DocumentObject>)
+                  }
+                />
+                <label className={styles.fieldLabel} style={{ marginTop: 8 }}>
+                  Capienza
+                </label>
+                <input
+                  className={styles.fieldInput}
+                  type="number"
+                  value={selectedObject.capacity ?? ""}
+                  onChange={(e) => {
+                    const n = Number(e.target.value);
+                    updateObject(selectedObject.id, {
+                      capacity: Number.isFinite(n) && n > 0 ? Math.round(n) : undefined,
+                    } as Partial<DocumentObject>);
+                  }}
+                />
+              </div>
+            ) : null}
             {selectedObject.type === "SHAPE" && selectedObject.kind !== "POLYGON" ? (
               <div className={styles.row} style={{ marginTop: 8 }}>
                 <div>
@@ -968,6 +1344,28 @@ export const FloorPlanTemplateEditor = forwardRef<FloorPlanTemplateEditorHandle,
                     className={styles.fieldInput}
                     type="number"
                     value={selectedObject.h ?? 24}
+                    onChange={(e) => updateObject(selectedObject.id, { h: Number(e.target.value) || 20 })}
+                  />
+                </div>
+              </div>
+            ) : null}
+            {selectedObject.type === "TABLE" ? (
+              <div className={styles.row} style={{ marginTop: 8 }}>
+                <div>
+                  <label className={styles.fieldLabel}>W</label>
+                  <input
+                    className={styles.fieldInput}
+                    type="number"
+                    value={selectedObject.w ?? 60}
+                    onChange={(e) => updateObject(selectedObject.id, { w: Number(e.target.value) || 20 })}
+                  />
+                </div>
+                <div>
+                  <label className={styles.fieldLabel}>H</label>
+                  <input
+                    className={styles.fieldInput}
+                    type="number"
+                    value={selectedObject.h ?? 60}
                     onChange={(e) => updateObject(selectedObject.id, { h: Number(e.target.value) || 20 })}
                   />
                 </div>

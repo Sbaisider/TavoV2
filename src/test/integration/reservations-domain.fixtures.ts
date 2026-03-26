@@ -188,15 +188,10 @@ export async function seedMaterializedOperationalTableOnA(
     updatedAt: t,
   });
 
-  const adminSvc = await import("@/services/admin-floorplan-assignment.service");
-  const assigned = await adminSvc.assignLayoutToLocation({
-    clubSlug: base.clubSlug,
-    locationId: base.locationAId,
-    layoutId: floorplanId,
-  });
-  if (!assigned.ok) {
-    throw new Error(`assignLayoutToLocation failed: ${assigned.message}`);
-  }
+  await db
+    .update(schema.floorplans)
+    .set({ isActive: true, updatedAt: t })
+    .where(eq(schema.floorplans.id, floorplanId));
 
   const { syncOperationalTablesFromAssignedLayout } = await import(
     "@/services/floorplan-materialization.service"

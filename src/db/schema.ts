@@ -67,6 +67,41 @@ export const locations = sqliteTable("locations", {
   updatedAt: text("updated_at").notNull(),
 });
 
+// --- Global reusable floorplan documents (no tenant/location). Assignment: floorplan_assignments. ---
+export const globalFloorplanLayouts = sqliteTable("global_floorplan_layouts", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  /** JSON: FloorPlanDocument (see docs/FLOORPLAN_TEMPLATE_LOGIC.md). */
+  data: text("data").notNull(),
+  createdAt: text("created_at").notNull(),
+  updatedAt: text("updated_at").notNull(),
+});
+
+export const floorplanAssignments = sqliteTable(
+  "floorplan_assignments",
+  {
+    id: text("id").primaryKey(),
+    tenantId: text("tenant_id")
+      .notNull()
+      .references(() => tenants.id),
+    locationId: text("location_id")
+      .notNull()
+      .references(() => locations.id),
+    layoutId: text("layout_id").references(() => globalFloorplanLayouts.id),
+    sourceLayoutId: text("source_layout_id").references(() => globalFloorplanLayouts.id),
+    sourceLayoutUpdatedAt: text("source_layout_updated_at"),
+    materializedFloorplanId: text("materialized_floorplan_id").references(() => floorplans.id),
+    isActive: integer("is_active", { mode: "boolean" }).notNull().default(false),
+    updatedAt: text("updated_at").notNull(),
+  },
+  (table) => ({
+    tenantLocationUdx: uniqueIndex("floorplan_assignments_tenant_location_uidx").on(
+      table.tenantId,
+      table.locationId
+    ),
+  })
+);
+
 // Platform-admin floorplan templates (structure-only, no tenant). Defined before floorplans (FK).
 export const floorplanTemplates = sqliteTable("floorplan_templates", {
   id: text("id").primaryKey(),
@@ -485,6 +520,10 @@ export type Tenant = typeof tenants.$inferSelect;
 export type NewTenant = typeof tenants.$inferInsert;
 export type Location = typeof locations.$inferSelect;
 export type NewLocation = typeof locations.$inferInsert;
+export type GlobalFloorplanLayout = typeof globalFloorplanLayouts.$inferSelect;
+export type NewGlobalFloorplanLayout = typeof globalFloorplanLayouts.$inferInsert;
+export type FloorplanAssignment = typeof floorplanAssignments.$inferSelect;
+export type NewFloorplanAssignment = typeof floorplanAssignments.$inferInsert;
 export type Floorplan = typeof floorplans.$inferSelect;
 export type NewFloorplan = typeof floorplans.$inferInsert;
 export type FloorplanTemplate = typeof floorplanTemplates.$inferSelect;

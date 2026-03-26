@@ -8,9 +8,7 @@ const navItems = [
   { href: "/app/admin", label: "Panoramica piattaforma" },
   { href: "/app/admin/affiliations", label: "Richieste di affiliazione" },
   { href: "/app/admin/floorplan-requests", label: "Richieste piantina" },
-  { href: "/app/admin/floorplans", label: "Layout piantine" },
   { href: "/app/admin/floorplan-assignments", label: "Assegnazioni layout" },
-  { href: "/app/admin/layout-requests", label: "Layout (legacy)" },
   { href: "/app/admin/clubs", label: "Club" },
   { href: "/app/admin/users", label: "Utenti" },
 ] as const;

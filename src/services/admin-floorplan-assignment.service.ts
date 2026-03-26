@@ -1,15 +1,17 @@
-import { sqliteDb } from "@/db";
 import * as tenantsRepo from "@/repos/tenants.repo";
 import * as locationsRepo from "@/repos/locations.repo";
-import * as floorplansRepo from "@/repos/floorplans.repo";
+import * as globalFloorplanLayoutsRepo from "@/repos/global-floorplan-layouts.repo";
+import * as floorplanAssignmentsRepo from "@/repos/floorplan-assignments.repo";
+import {
+  materializeGlobalLayoutSnapshot,
+  unassignAndRemoveSnapshot,
+} from "@/services/global-floorplan-materialization.service";
 
 export const ADMIN_ASSIGNMENT_CODES = {
   CLUB_NOT_FOUND: "CLUB_NOT_FOUND",
   LOCATION_NOT_FOUND: "LOCATION_NOT_FOUND",
   LAYOUT_NOT_FOUND: "LAYOUT_NOT_FOUND",
   LOCATION_NOT_IN_CLUB: "LOCATION_NOT_IN_CLUB",
-  LAYOUT_NOT_IN_CLUB: "LAYOUT_NOT_IN_CLUB",
-  LAYOUT_LOCATION_MISMATCH: "LAYOUT_LOCATION_MISMATCH",
   ASSIGNMENT_FAILED: "ASSIGNMENT_FAILED",
 } as const;
 
@@ -23,17 +25,18 @@ export type ClubLocationAssignmentRow = {
   name: string;
   assignment: {
     status: AssignmentStatus;
+    /** Global library layout id */
     layoutId: string | null;
     layoutName: string | null;
+    sourceLayoutUpdatedAt: string | null;
+    materializedFloorplanId: string | null;
   };
 };
 
+/** All reusable global layouts (same list for every sede). */
 export type ClubLayoutOption = {
   id: string;
   name: string;
-  locationId: string;
-  locationName: string | null;
-  isActive: boolean;
 };
 
 export type ClubAssignmentsSnapshot = {
@@ -43,7 +46,7 @@ export type ClubAssignmentsSnapshot = {
 };
 
 export async function listClubsWithLocationsAndAssignments(): Promise<
-{ id: string; slug: string; name: string }[]
+  { id: string; slug: string; name: string }[]
 > {
   const clubs = await tenantsRepo.listClubs();
   return clubs.map((c) => ({ id: c.id, slug: c.slug, name: c.name }));
@@ -64,34 +67,35 @@ export async function listLocationsForClub(
     };
   }
 
-  const [locations, floorplans] = await Promise.all([
+  const [locations, globalLayouts, assigns] = await Promise.all([
     locationsRepo.listByTenantId(club.id),
-    floorplansRepo.listByTenantId(club.id),
+    globalFloorplanLayoutsRepo.listAll(),
+    floorplanAssignmentsRepo.listByTenantId(club.id),
   ]);
 
-  const layouts: ClubLayoutOption[] = floorplans.map((fp) => {
-    const loc = locations.find((l) => l.id === fp.locationId);
-    return {
-      id: fp.id,
-      name: fp.name,
-      locationId: fp.locationId,
-      locationName: loc?.name ?? null,
-      isActive: !!fp.isActive,
-    };
-  });
+  const layoutById = new Map(globalLayouts.map((g) => [g.id, g]));
 
   const locationRows: ClubLocationAssignmentRow[] = locations.map((loc) => {
-    const assigned = floorplans.find((fp) => fp.locationId === loc.id && fp.isActive) ?? null;
+    const row = assigns.find((a) => a.locationId === loc.id) ?? null;
+    const g =
+      row?.isActive && row.layoutId ? (layoutById.get(row.layoutId) ?? null) : null;
     return {
       id: loc.id,
       name: loc.name,
       assignment: {
-        status: assigned ? "assigned" : "not_assigned",
-        layoutId: assigned?.id ?? null,
-        layoutName: assigned?.name ?? null,
+        status: g ? "assigned" : "not_assigned",
+        layoutId: row?.isActive && row.layoutId ? row.layoutId : null,
+        layoutName: g?.name ?? null,
+        sourceLayoutUpdatedAt: row?.sourceLayoutUpdatedAt ?? null,
+        materializedFloorplanId: row?.materializedFloorplanId ?? null,
       },
     };
   });
+
+  const layouts: ClubLayoutOption[] = globalLayouts.map((g) => ({
+    id: g.id,
+    name: g.name,
+  }));
 
   return {
     ok: true,
@@ -103,6 +107,11 @@ export async function listLocationsForClub(
   };
 }
 
+/**
+ * Assign a global library layout to a club location: updates floorplan_assignments,
+ * materializes one operational floorplan + structural objects for that sede.
+ * `layoutId` is global_floorplan_layouts.id (not floorplans.id).
+ */
 export async function assignLayoutToLocation(input: {
   clubSlug: string;
   locationId: string;
@@ -130,9 +139,9 @@ export async function assignLayoutToLocation(input: {
     };
   }
 
-  const [location, layout] = await Promise.all([
+  const [location, globalLayout] = await Promise.all([
     locationsRepo.getById(input.locationId),
-    floorplansRepo.getById(input.layoutId),
+    globalFloorplanLayoutsRepo.getById(input.layoutId),
   ]);
 
   if (!location) {
@@ -149,41 +158,20 @@ export async function assignLayoutToLocation(input: {
       message: "La sede non appartiene al club selezionato",
     };
   }
-  if (!layout) {
+  if (!globalLayout) {
     return {
       ok: false,
       code: ADMIN_ASSIGNMENT_CODES.LAYOUT_NOT_FOUND,
-      message: "Layout non trovato",
-    };
-  }
-  if (layout.tenantId !== club.id) {
-    return {
-      ok: false,
-      code: ADMIN_ASSIGNMENT_CODES.LAYOUT_NOT_IN_CLUB,
-      message: "Il layout non appartiene al club selezionato",
-    };
-  }
-  if (layout.locationId !== location.id) {
-    return {
-      ok: false,
-      code: ADMIN_ASSIGNMENT_CODES.LAYOUT_LOCATION_MISMATCH,
-      message:
-        "Il layout selezionato appartiene a una sede diversa. Seleziona un layout della stessa sede.",
+      message: "Layout globale non trovato",
     };
   }
 
-  const now = new Date().toISOString();
   try {
-    sqliteDb.transaction(() => {
-      sqliteDb
-        .prepare(
-          `UPDATE floorplans SET is_active = 0, updated_at = ? WHERE tenant_id = ? AND location_id = ?`
-        )
-        .run(now, club.id, location.id);
-      sqliteDb
-        .prepare(`UPDATE floorplans SET is_active = 1, updated_at = ? WHERE id = ?`)
-        .run(now, layout.id);
-    })();
+    await materializeGlobalLayoutSnapshot({
+      tenantId: club.id,
+      locationId: location.id,
+      layoutId: globalLayout.id,
+    });
   } catch {
     return {
       ok: false,
@@ -196,9 +184,9 @@ export async function assignLayoutToLocation(input: {
     ok: true,
     assignment: {
       locationId: location.id,
-      layoutId: layout.id,
+      layoutId: globalLayout.id,
       status: "assigned",
-      layoutName: layout.name,
+      layoutName: globalLayout.name,
       locationName: location.name,
       clubName: club.name,
     },
@@ -246,15 +234,8 @@ export async function unassignLayoutFromLocation(input: {
     };
   }
 
-  const now = new Date().toISOString();
   try {
-    sqliteDb.transaction(() => {
-      sqliteDb
-        .prepare(
-          `UPDATE floorplans SET is_active = 0, updated_at = ? WHERE tenant_id = ? AND location_id = ?`
-        )
-        .run(now, club.id, location.id);
-    })();
+    await unassignAndRemoveSnapshot({ tenantId: club.id, locationId: location.id });
   } catch {
     return {
       ok: false,

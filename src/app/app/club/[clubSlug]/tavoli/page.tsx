@@ -6,7 +6,7 @@ import {
   LIVE_TABLE_EDIT_ROLES,
   FLOORPLAN_CONFIG_ROLES,
 } from "@/lib/session";
-import { getActiveEventForTenant } from "@/lib/active-event";
+import { getWorkingEventForTenant } from "@/lib/active-event";
 import * as tenantsRepo from "@/repos/tenants.repo";
 import * as locationsRepo from "@/repos/locations.repo";
 import * as reservationsService from "@/services/reservations.service";
@@ -14,6 +14,7 @@ import * as venueTablesRepo from "@/repos/venue-tables.repo";
 import * as floorplansRepo from "@/repos/floorplans.repo";
 import * as floorplanObjectsRepo from "@/repos/floorplan-objects.repo";
 import * as liveTableService from "@/services/live-table.service";
+import * as eventExtraTablesService from "@/services/event-extra-tables.service";
 import {
   canUseFloorplanFeaturesForLocation,
   getFloorplanCapabilityForTenant,
@@ -55,12 +56,12 @@ export default async function TavoliPage({ params }: Props) {
   if (!ctx) notFound();
 
   const capability = await getFloorplanCapabilityForTenant(tenant.id);
-  const activeEvent = await getActiveEventForTenant(tenant.id);
+  const workingEvent = await getWorkingEventForTenant(tenant.id);
   const tenantLocations = await locationsRepo.listByTenantId(tenant.id);
   const structureLocationId = await resolveTavoliStructureLocationId(
     tenant.id,
     tenantLocations,
-    activeEvent?.locationId?.trim() || null
+    workingEvent?.locationId?.trim() || null
   );
 
   const canManage = RESERVATION_CREATE_ROLES.includes(
@@ -98,36 +99,50 @@ export default async function TavoliPage({ params }: Props) {
     }
   }
 
-  const listResult = activeEvent
-    ? await reservationsService.listReservations(tenant.id, activeEvent.id)
+  const listResult = workingEvent
+    ? await reservationsService.listReservations(tenant.id, workingEvent.id)
     : null;
   const reservations = listResult?.ok ? listResult.reservations : [];
   const reservationsIntegritySummary = listResult?.ok ? listResult.integritySummary : null;
 
-  const liveResult = activeEvent
-    ? await liveTableService.getLiveStateForEvent(tenant.id, activeEvent.id)
+  const liveResult = workingEvent
+    ? await liveTableService.getLiveStateForEvent(tenant.id, workingEvent.id)
     : null;
   const initialLiveRows = liveResult?.ok ? liveResult.liveRows : [];
+
+  const extraList = workingEvent
+    ? await eventExtraTablesService.listEventExtraTablesForEvent(tenant.id, workingEvent.id)
+    : null;
+  const eventExtraTables = extraList?.ok ? extraList.tables : [];
 
   return (
     <>
       <h1 className={`h1 ${styles.pageTitle}`}>
-        {activeEvent ? "Tavoli e prenotazioni" : "Tavoli della sede"}
+        {workingEvent ? "Tavoli e prenotazioni" : "Tavoli della sede"}
       </h1>
-      {activeEvent ? (
+      {workingEvent ? (
         <p className={styles.pageDesc}>
-          Prenotazioni e stato live per la serata aperta: <strong>{activeEvent.name}</strong>
+          {workingEvent.status === "scheduled" ? (
+            <>
+              Serata <strong>programmata</strong> ({workingEvent.name}): puoi preparare prenotazioni e stato tavoli
+              prima dell’apertura in sala. Stessi dati dopo il passaggio a serata aperta.
+            </>
+          ) : (
+            <>
+              Prenotazioni e stato live per la serata aperta: <strong>{workingEvent.name}</strong>
+            </>
+          )}
         </p>
       ) : (
         <p className={styles.pageDesc}>
-          Struttura e disposizione dei tavoli della sede. Puoi consultarli e prepararli: non serve una serata aperta.
-          Stato live, prenotazioni e incassi saranno disponibili quando aprirai una serata su questa sede.
+          Struttura e disposizione dei tavoli della sede. Programma o apri una serata da Serate per gestire
+          prenotazioni e stato live sui tavoli standard.
         </p>
       )}
-      {!activeEvent && tenantLocations.length > 1 && !structureLocationId ? (
+      {!workingEvent && tenantLocations.length > 1 && !structureLocationId ? (
         <p className={styles.pageDesc}>
-          Più sedi attive: apri una serata sulla sede da gestire, oppure assicurati che una sola sede abbia una piantina
-          attiva per poter usare questa pagina senza serata.
+          Più sedi attive: programma o apri una serata sulla sede da gestire, oppure assicurati che una sola sede abbia
+          una piantina attiva per poter usare questa pagina senza contesto serata.
         </p>
       ) : null}
       {structureLocationId && !hasFloorplanForLocation && (
@@ -137,7 +152,8 @@ export default async function TavoliPage({ params }: Props) {
         tenantId={tenant.id}
         clubSlug={clubSlug}
         reservationsIntegritySummary={reservationsIntegritySummary}
-        eventId={activeEvent?.id ?? null}
+        eventId={workingEvent?.id ?? null}
+        serataStatus={workingEvent?.status ?? null}
         eventLocationId={structureLocationId}
         initialReservations={reservations}
         tables={tables}
@@ -154,6 +170,7 @@ export default async function TavoliPage({ params }: Props) {
         floorplanObjects={floorplanObjects}
         floorplanTables={floorplanTables}
         initialLiveRows={initialLiveRows}
+        eventExtraTables={eventExtraTables}
       />
     </>
   );

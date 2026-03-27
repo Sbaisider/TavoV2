@@ -78,6 +78,7 @@ export async function GET(
  * POST /api/club/[clubSlug]/reservations
  * Create a table reservation. Tenant from clubSlug.
  * Body: { venueTableId, guestName?, pax?, notes?, eventId? }
+ * `guestName` viene scritto anche su `table_reservations` (audit); il nome operativo in sala è `event_table_live.guest_name`.
  * If eventId absent: require active event (409 if none).
  */
 export async function POST(
@@ -172,7 +173,8 @@ export async function POST(
 
   if (
     result.code === LIVE_CONTEXT_CODES.EVENT_NOT_OPEN ||
-    result.code === LIVE_CONTEXT_CODES.EVENT_CLOSED
+    result.code === LIVE_CONTEXT_CODES.EVENT_CLOSED ||
+    result.code === LIVE_CONTEXT_CODES.EVENT_NOT_OPERABLE
   ) {
     return NextResponse.json(
       jsonErrorStructured(result.code, result.message, requestId),

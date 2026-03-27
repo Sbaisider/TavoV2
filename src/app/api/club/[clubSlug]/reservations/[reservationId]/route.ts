@@ -93,7 +93,8 @@ export async function PATCH(
   if (
     result.code === LIVE_CONTEXT_CODES.NO_ACTIVE_EVENT ||
     result.code === LIVE_CONTEXT_CODES.EVENT_NOT_OPEN ||
-    result.code === LIVE_CONTEXT_CODES.EVENT_CLOSED
+    result.code === LIVE_CONTEXT_CODES.EVENT_CLOSED ||
+    result.code === LIVE_CONTEXT_CODES.EVENT_NOT_OPERABLE
   ) {
     return NextResponse.json(
       jsonErrorStructured(result.code, result.message, requestId),

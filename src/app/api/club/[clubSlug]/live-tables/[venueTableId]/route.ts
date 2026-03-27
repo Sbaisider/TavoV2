@@ -18,6 +18,7 @@ const bodySchema = z.object({
   paymentSummary: z.string().trim().optional().nullable(),
   prName: z.string().trim().optional().nullable(),
   notes: z.string().trim().optional().nullable(),
+  guestName: z.string().trim().optional().nullable(),
 });
 
 /**
@@ -96,6 +97,7 @@ export async function PATCH(
       paymentSummary: data.paymentSummary,
       prName: data.prName,
       notes: data.notes,
+      guestName: data.guestName,
     }
   );
 
@@ -112,7 +114,8 @@ export async function PATCH(
 
   if (
     result.code === LIVE_CONTEXT_CODES.EVENT_NOT_OPEN ||
-    result.code === LIVE_CONTEXT_CODES.EVENT_CLOSED
+    result.code === LIVE_CONTEXT_CODES.EVENT_CLOSED ||
+    result.code === LIVE_CONTEXT_CODES.EVENT_NOT_OPERABLE
   ) {
     return NextResponse.json(
       jsonErrorStructured(result.code, result.message, requestId),

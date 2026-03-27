@@ -208,15 +208,17 @@ export async function updateTableRequest(
   }
 
   if (canUpdateStatus && payload.status !== undefined && payload.status !== existing.status) {
-    const openCheck = await liveContext.requireEventOpen(tenantId, existing.eventId);
+    const openCheck = await liveContext.requireEventOperableForSerata(tenantId, existing.eventId);
     if (!openCheck.ok) {
       return {
         ok: false,
         code: TABLE_REQUEST_ERROR_CODES.EVENT_NOT_OPEN,
         message:
-          openCheck.code === liveContext.LIVE_CONTEXT_CODES.NO_ACTIVE_EVENT
-            ? "Nessuna serata aperta. Lo stato operativo si può aggiornare solo durante una serata aperta."
-            : "Lo stato operativo si può aggiornare solo durante la serata aperta.",
+          openCheck.code === liveContext.LIVE_CONTEXT_CODES.EVENT_CLOSED
+            ? "Serata chiusa: non è possibile aggiornare lo stato operativo."
+            : openCheck.code === liveContext.LIVE_CONTEXT_CODES.EVENT_NOT_OPERABLE
+              ? openCheck.message
+              : "Lo stato operativo non è consentito per questa serata.",
       };
     }
   }

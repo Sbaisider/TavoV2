@@ -4,10 +4,10 @@ import { useEffect, useState, useMemo, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import styles from "../../club.module.css";
 import { LiveFloorplanView } from "@/components/floor-plan/LiveFloorplanView";
-import type { LiveRow } from "@/components/floor-plan/LiveTableEditPanel";
 import { LiveTableEditPanel } from "@/components/floor-plan/LiveTableEditPanel";
+import type { LiveRow } from "@/lib/live-row";
 import type { FloorplanObject } from "@/db/schema";
-import type { VenueTable } from "@/db/schema";
+import type { VenueTable, EventExtraTable } from "@/db/schema";
 import type { FloorplanMapReadiness } from "@/services/floorplan-map-readiness.service";
 import { TablesSummaryCard } from "./TablesSummaryCard";
 
@@ -37,6 +37,8 @@ type Props = {
     venueTableIdsWithOperationalHold?: string[];
   } | null;
   eventId: string | null;
+  /** `scheduled` | `open` quando c’è contesto serata di lavoro; altrimenti null. */
+  serataStatus: string | null;
   eventLocationId: string | null;
   initialReservations: Reservation[];
   tables: VenueTable[];
@@ -50,6 +52,7 @@ type Props = {
   floorplanObjects: FloorplanObject[];
   floorplanTables: VenueTable[];
   initialLiveRows: LiveRow[];
+  eventExtraTables: EventExtraTable[];
 };
 
 const STATUS_LABEL: Record<"FREE" | "RESERVED" | "ACTIVE", string> = {
@@ -58,16 +61,37 @@ const STATUS_LABEL: Record<"FREE" | "RESERVED" | "ACTIVE", string> = {
   ACTIVE: "Occupato",
 };
 
-function defaultLiveRow(venueTableId: string): LiveRow {
+function defaultLiveVenueRow(venueTableId: string, tableUiLabel: string): LiveRow {
   return {
     id: "",
+    kind: "venue",
     venueTableId,
+    eventExtraTableId: null,
+    displayCode: tableUiLabel,
     liveStatus: "FREE",
     peopleCount: 0,
     payersCount: 0,
     paymentSummary: null,
     prName: null,
     notes: null,
+    guestName: null,
+  };
+}
+
+function defaultLiveExtraRow(eventExtraTableId: string, tableUiLabel: string): LiveRow {
+  return {
+    id: "",
+    kind: "extra",
+    venueTableId: null,
+    eventExtraTableId,
+    displayCode: tableUiLabel,
+    liveStatus: "FREE",
+    peopleCount: 0,
+    payersCount: 0,
+    paymentSummary: null,
+    prName: null,
+    notes: null,
+    guestName: null,
   };
 }
 
@@ -76,6 +100,7 @@ export function TavoliClient({
   clubSlug,
   reservationsIntegritySummary,
   eventId,
+  serataStatus,
   eventLocationId,
   initialReservations,
   tables,
@@ -88,10 +113,12 @@ export function TavoliClient({
   floorplanObjects,
   floorplanTables,
   initialLiveRows,
+  eventExtraTables,
 }: Props) {
   const router = useRouter();
-  const hasOpenEvent = Boolean(eventId);
-  const liveActionsEnabled = hasOpenEvent && canEditLive;
+  const hasSerataContext = Boolean(eventId);
+  const isScheduledSerata = serataStatus === "scheduled";
+  const liveActionsEnabled = hasSerataContext && canEditLive;
   const [reservations, setReservations] = useState<Reservation[]>(initialReservations);
   const [liveRows, setLiveRows] = useState<LiveRow[]>(initialLiveRows);
   const [guestName, setGuestName] = useState("");
@@ -101,6 +128,12 @@ export function TavoliClient({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [listEditVenueTableId, setListEditVenueTableId] = useState<string | null>(null);
+  const [listEditExtraTableId, setListEditExtraTableId] = useState<string | null>(null);
+  const [newExtraName, setNewExtraName] = useState("");
+  const [newExtraCapacity, setNewExtraCapacity] = useState("4");
+  const [newExtraZone, setNewExtraZone] = useState("");
+  const [addingExtra, setAddingExtra] = useState(false);
+  const [addExtraError, setAddExtraError] = useState<string | null>(null);
   const [newTableCode, setNewTableCode] = useState("");
   const [newTableName, setNewTableName] = useState("");
   const [addingTable, setAddingTable] = useState(false);
@@ -118,18 +151,40 @@ export function TavoliClient({
     (a, b) => a.sortOrder - b.sortOrder || a.code.localeCompare(b.code)
   );
 
-  const liveByVenueId = useMemo(() => new Map(liveRows.map((r) => [r.venueTableId, r])), [liveRows]);
+  const sortedExtraTables = [...eventExtraTables].sort(
+    (a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name)
+  );
+
+  const liveByKey = useMemo(() => {
+    const m = new Map<string, LiveRow>();
+    for (const r of liveRows) {
+      if (r.kind === "venue" && r.venueTableId) m.set(`v:${r.venueTableId}`, r);
+      if (r.kind === "extra" && r.eventExtraTableId) m.set(`e:${r.eventExtraTableId}`, r);
+    }
+    return m;
+  }, [liveRows]);
 
   const getLiveForVenue = useCallback(
-    (vid: string): LiveRow => {
-      return liveByVenueId.get(vid) ?? defaultLiveRow(vid);
+    (vid: string, code: string): LiveRow => {
+      return liveByKey.get(`v:${vid}`) ?? defaultLiveVenueRow(vid, code);
     },
-    [liveByVenueId]
+    [liveByKey]
+  );
+
+  const getLiveForExtra = useCallback(
+    (eid: string, name: string): LiveRow => {
+      return liveByKey.get(`e:${eid}`) ?? defaultLiveExtraRow(eid, name);
+    },
+    [liveByKey]
   );
 
   const handleLiveUpdated = (row: LiveRow) => {
     setLiveRows((prev) => {
-      const idx = prev.findIndex((r) => r.venueTableId === row.venueTableId);
+      const idx = prev.findIndex((r) =>
+        row.kind === "venue"
+          ? r.kind === "venue" && r.venueTableId === row.venueTableId
+          : r.kind === "extra" && r.eventExtraTableId === row.eventExtraTableId
+      );
       if (idx >= 0) {
         const next = [...prev];
         next[idx] = row;
@@ -198,6 +253,64 @@ export function TavoliClient({
     }
   }
 
+  async function handleAddExtraTable(e: React.FormEvent) {
+    e.preventDefault();
+    if (!eventId || !newExtraName.trim()) return;
+    setAddExtraError(null);
+    setAddingExtra(true);
+    try {
+      const cap = newExtraCapacity.trim() ? Math.max(0, parseInt(newExtraCapacity, 10) || 0) : 4;
+      const res = await fetch(`/api/club/${encodeURIComponent(clubSlug)}/event-extra-tables`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          eventId,
+          name: newExtraName.trim(),
+          capacity: cap,
+          zone: newExtraZone.trim() || null,
+        }),
+        credentials: "same-origin",
+      });
+      const data = await res.json();
+      if (data?.ok) {
+        setNewExtraName("");
+        setNewExtraCapacity("4");
+        setNewExtraZone("");
+        router.refresh();
+        return;
+      }
+      const err = data?.error;
+      setAddExtraError(
+        typeof err === "object" && err?.message
+          ? err.message
+          : typeof err === "string"
+            ? err
+            : "Errore creazione tavolo extra"
+      );
+    } finally {
+      setAddingExtra(false);
+    }
+  }
+
+  async function handleDeleteExtra(id: string) {
+    if (!eventId) return;
+    const ok = typeof window !== "undefined" ? window.confirm("Rimuovere questo tavolo extra dalla serata?") : false;
+    if (!ok) return;
+    try {
+      const res = await fetch(`/api/club/${encodeURIComponent(clubSlug)}/event-extra-tables/${encodeURIComponent(id)}`, {
+        method: "DELETE",
+        credentials: "same-origin",
+      });
+      const data = await res.json();
+      if (data?.ok) {
+        setListEditExtraTableId(null);
+        router.refresh();
+      }
+    } catch {
+      /* ignore */
+    }
+  }
+
   async function handleAddManualTable(e: React.FormEvent) {
     e.preventDefault();
     if (!eventLocationId || !newTableCode.trim()) return;
@@ -235,14 +348,26 @@ export function TavoliClient({
     }
   }
 
-  const listEditTable = listEditVenueTableId
-    ? sortedTables.find((t) => t.id === listEditVenueTableId)
-    : null;
-  const listEditLive = listEditVenueTableId ? getLiveForVenue(listEditVenueTableId) : null;
+  const panelLive: LiveRow | null = (() => {
+    if (listEditVenueTableId) {
+      const t = sortedTables.find((x) => x.id === listEditVenueTableId);
+      return t ? getLiveForVenue(listEditVenueTableId, t.code) : null;
+    }
+    if (listEditExtraTableId) {
+      const et = sortedExtraTables.find((x) => x.id === listEditExtraTableId);
+      return et ? getLiveForExtra(et.id, et.name) : null;
+    }
+    return null;
+  })();
+
+  const panelExtraRecord =
+    listEditExtraTableId != null
+      ? sortedExtraTables.find((x) => x.id === listEditExtraTableId) ?? null
+      : null;
 
   return (
     <div className={styles.sectionStack}>
-      <TablesSummaryCard clubSlug={clubSlug} hasOpenEvent={hasOpenEvent} />
+      <TablesSummaryCard clubSlug={clubSlug} hasSerataContext={hasSerataContext} />
 
       {!eventLocationId && (
         <div className={styles.clubInfoNotice} style={{ maxWidth: "40rem" }}>
@@ -265,9 +390,9 @@ export function TavoliClient({
             }}
           >
             <h2 className={styles.cardTitle} style={{ margin: 0 }}>
-              {hasOpenEvent ? "Tavoli live (vista tabellare)" : "Struttura tavoli"}
+              {hasSerataContext ? "Tavoli serata (vista tabellare)" : "Struttura tavoli"}
             </h2>
-            {!hasOpenEvent && (
+            {!hasSerataContext && (
               <span
                 className="small"
                 style={{
@@ -283,20 +408,22 @@ export function TavoliClient({
               </span>
             )}
           </div>
-          {!hasOpenEvent && (
+          {!hasSerataContext && (
             <p className={styles.pageDesc} style={{ marginBottom: "var(--space-3)" }}>
-              Vista configurazione: consulta e prepara i tavoli della sede. La gestione operativa in sala sarà
-              disponibile quando apri una serata.
+              Vista configurazione: consulta e prepara i tavoli della sede. Programma o apri una serata per
+              prenotazioni e stato live sugli stessi tavoli standard.
             </p>
           )}
-          {hasOpenEvent && (
+          {hasSerataContext && (
             <p className={styles.pageDesc} style={{ marginBottom: "var(--space-3)" }}>
-              Stato operativo unico per la serata: modifiche da qui e dalla mappa (se attiva) aggiornano gli stessi dati.
+              {isScheduledSerata
+                ? "Serata programmata: stato e prenotazioni sono già operativi; al passaggio a serata aperta restano gli stessi record."
+                : "Stato operativo unico per la serata: modifiche da qui e dalla mappa (se attiva) aggiornano gli stessi dati."}
             </p>
           )}
-          {sortedTables.length === 0 ? (
+          {sortedTables.length === 0 && !(hasSerataContext && sortedExtraTables.length > 0) ? (
             <p className={styles.pageDesc}>
-              {hasOpenEvent
+              {hasSerataContext
                 ? "Non ci sono ancora tavoli operativi per questa sede. "
                 : "Non ci sono ancora tavoli configurati per questa sede. "}
               {canManageVenueTables && !showFloorplanMap
@@ -304,17 +431,18 @@ export function TavoliClient({
                 : "Contatta owner/manager o completa l’assegnazione piantina."}
             </p>
           ) : null}
-          {sortedTables.length > 0 ? (
+          {sortedTables.length > 0 || (hasSerataContext && sortedExtraTables.length > 0) ? (
             <div style={{ overflowX: "auto" }}>
               <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 14 }}>
                 <thead>
                   <tr style={{ textAlign: "left", borderBottom: "1px solid var(--line)" }}>
                     <th style={{ padding: "var(--space-2)" }}>Tavolo</th>
-                    {hasOpenEvent ? (
+                    {hasSerataContext ? (
                       <>
                         <th style={{ padding: "var(--space-2)" }}>Stato</th>
                         <th style={{ padding: "var(--space-2)" }}>Persone</th>
                         <th style={{ padding: "var(--space-2)" }}>PR</th>
+                        <th style={{ padding: "var(--space-2)" }}>Nome</th>
                       </>
                     ) : (
                       <>
@@ -327,19 +455,22 @@ export function TavoliClient({
                 </thead>
                 <tbody>
                   {sortedTables.map((t) => {
-                    const live = getLiveForVenue(t.id);
+                    const live = getLiveForVenue(t.id, t.code);
                     return (
                       <tr key={t.id} style={{ borderBottom: "1px solid var(--line)" }}>
                         <td style={{ padding: "var(--space-2)" }}>
                           <strong>{t.code}</strong>
                           {t.name ? <span style={{ color: "var(--muted)" }}> — {t.name}</span> : null}
                         </td>
-                        {hasOpenEvent ? (
+                        {hasSerataContext ? (
                           <>
                             <td style={{ padding: "var(--space-2)" }}>{STATUS_LABEL[live.liveStatus]}</td>
                             <td style={{ padding: "var(--space-2)" }}>{live.peopleCount}</td>
                             <td style={{ padding: "var(--space-2)", color: "var(--muted)" }}>
                               {live.prName ?? "—"}
+                            </td>
+                            <td style={{ padding: "var(--space-2)", color: "var(--muted)", fontSize: 13 }}>
+                              {live.guestName ?? "—"}
                             </td>
                           </>
                         ) : (
@@ -357,7 +488,10 @@ export function TavoliClient({
                             <button
                               type="button"
                               className="btn small"
-                              onClick={() => setListEditVenueTableId(t.id)}
+                              onClick={() => {
+                                setListEditExtraTableId(null);
+                                setListEditVenueTableId(t.id);
+                              }}
                             >
                               Modifica
                             </button>
@@ -366,26 +500,147 @@ export function TavoliClient({
                       </tr>
                     );
                   })}
+                  {hasSerataContext &&
+                    sortedExtraTables.map((et) => {
+                      const live = getLiveForExtra(et.id, et.name);
+                      return (
+                        <tr key={et.id} style={{ borderBottom: "1px solid var(--line)", background: "var(--surface)" }}>
+                          <td style={{ padding: "var(--space-2)" }}>
+                            <strong>{et.name}</strong>
+                            <span
+                              className="small"
+                              style={{
+                                marginLeft: 8,
+                                padding: "1px 8px",
+                                borderRadius: 999,
+                                border: "1px solid var(--line)",
+                                color: "var(--muted)",
+                              }}
+                            >
+                              Extra serata
+                            </span>
+                            {et.zone ? (
+                              <span style={{ color: "var(--muted)", marginLeft: 8 }}> · {et.zone}</span>
+                            ) : null}
+                          </td>
+                          <td style={{ padding: "var(--space-2)" }}>{STATUS_LABEL[live.liveStatus]}</td>
+                          <td style={{ padding: "var(--space-2)" }}>{live.peopleCount}</td>
+                          <td style={{ padding: "var(--space-2)", color: "var(--muted)" }}>
+                            {live.prName ?? "—"}
+                          </td>
+                          <td style={{ padding: "var(--space-2)", color: "var(--muted)", fontSize: 13 }}>
+                            {live.guestName ?? "—"}
+                          </td>
+                          {liveActionsEnabled && (
+                            <td style={{ padding: "var(--space-2)" }}>
+                              <button
+                                type="button"
+                                className="btn small"
+                                onClick={() => {
+                                  setListEditVenueTableId(null);
+                                  setListEditExtraTableId(et.id);
+                                }}
+                              >
+                                Modifica
+                              </button>
+                              <button
+                                type="button"
+                                className="btn small"
+                                style={{ marginLeft: 8 }}
+                                onClick={() => handleDeleteExtra(et.id)}
+                              >
+                                Elimina
+                              </button>
+                            </td>
+                          )}
+                        </tr>
+                      );
+                    })}
                 </tbody>
               </table>
             </div>
           ) : null}
-          {liveActionsEnabled && listEditTable && listEditLive && eventId && (
+          {liveActionsEnabled && panelLive && eventId && (
             <div style={{ marginTop: "var(--space-4)" }}>
               <LiveTableEditPanel
                 clubSlug={clubSlug}
                 eventId={eventId}
-                venueTableId={listEditTable.id}
-                tableCode={listEditTable.code}
-                live={listEditLive}
-                onClose={() => setListEditVenueTableId(null)}
+                live={panelLive}
+                extraTableForMap={panelExtraRecord}
+                onExtraMapChanged={() => router.refresh()}
+                onClose={() => {
+                  setListEditVenueTableId(null);
+                  setListEditExtraTableId(null);
+                }}
                 onSaved={(row) => {
                   handleLiveUpdated(row);
                   setListEditVenueTableId(null);
+                  setListEditExtraTableId(null);
                 }}
               />
             </div>
           )}
+        </section>
+      )}
+
+      {liveActionsEnabled && hasSerataContext && eventId && (
+        <section>
+          <h2 className={styles.cardTitle} style={{ marginBottom: "var(--space-3)" }}>
+            Aggiungi tavolo extra (solo questa serata)
+          </h2>
+          <p className={styles.pageDesc} style={{ marginBottom: "var(--space-3)" }}>
+            I tavoli extra non sono tavoli standard della sede: restano legati alla serata e condividono lo stesso
+            stato live della tabella e della mappa.
+          </p>
+          <form
+            onSubmit={handleAddExtraTable}
+            className={styles.formStack}
+            style={{ maxWidth: "24rem", marginTop: 0 }}
+          >
+            <div className={styles.field}>
+              <label className={styles.fieldLabel} htmlFor="extra-table-name">
+                Nome
+              </label>
+              <input
+                id="extra-table-name"
+                className={styles.fieldInput}
+                value={newExtraName}
+                onChange={(e) => setNewExtraName(e.target.value)}
+                placeholder="es. Tavolo DJ"
+                required
+              />
+            </div>
+            <div className={styles.field}>
+              <label className={styles.fieldLabel} htmlFor="extra-table-cap">
+                Capacità
+              </label>
+              <input
+                id="extra-table-cap"
+                type="number"
+                min={0}
+                className={styles.fieldInput}
+                value={newExtraCapacity}
+                onChange={(e) => setNewExtraCapacity(e.target.value)}
+              />
+            </div>
+            <div className={styles.field}>
+              <label className={styles.fieldLabel} htmlFor="extra-table-zone">
+                Zona (opzionale)
+              </label>
+              <input
+                id="extra-table-zone"
+                className={styles.fieldInput}
+                value={newExtraZone}
+                onChange={(e) => setNewExtraZone(e.target.value)}
+              />
+            </div>
+            {addExtraError && (
+              <p style={{ color: "var(--error, #ef4444)", fontSize: 14 }}>{addExtraError}</p>
+            )}
+            <button type="submit" className="btn primary" disabled={addingExtra}>
+              {addingExtra ? "Creazione…" : "Aggiungi tavolo extra"}
+            </button>
+          </form>
         </section>
       )}
 
@@ -397,7 +652,7 @@ export function TavoliClient({
           <p className={styles.pageDesc} style={{ marginBottom: "var(--space-3)" }}>
             Finché la mappa non è attiva (nessuna piantina o allineamento incompleto), puoi creare tavoli manualmente
             per questa sede.
-            {hasOpenEvent
+            {hasSerataContext
               ? " Stesso elenco usato per prenotazioni e stato live nella serata aperta."
               : " Con una serata aperta, gli stessi tavoli saranno usati per prenotazioni e stato live."}
           </p>
@@ -452,9 +707,9 @@ export function TavoliClient({
             }}
           >
             <h2 className={styles.cardTitle} style={{ margin: 0 }}>
-              {hasOpenEvent ? "Mappa live" : "Mappa tavoli sede"}
+              {hasSerataContext ? "Mappa live" : "Mappa tavoli sede"}
             </h2>
-            {!hasOpenEvent && (
+            {!hasSerataContext && (
               <span
                 className="small"
                 style={{
@@ -471,7 +726,7 @@ export function TavoliClient({
             )}
           </div>
           <p className={styles.pageDesc} style={{ marginBottom: "var(--space-3)" }}>
-            {hasOpenEvent
+            {hasSerataContext
               ? "Stesso stato della tabella sopra. Clicca un tavolo sulla piantina per aggiornare stato e dettagli."
               : "Disposizione dei tavoli sulla piantina (configurazione). Codice sul disegno; capacità e zona nella tabella struttura sopra. Consultazione: nessuna modifica da qui."}
           </p>
@@ -482,9 +737,11 @@ export function TavoliClient({
             objects={floorplanObjects}
             tables={floorplanTables}
             liveRows={liveRows}
+            eventExtras={sortedExtraTables}
             canEditLive={liveActionsEnabled}
-            structureOnly={!hasOpenEvent}
+            structureOnly={!hasSerataContext}
             onLiveUpdated={handleLiveUpdated}
+            onExtraMapChanged={() => router.refresh()}
           />
         </section>
       )}
@@ -493,18 +750,18 @@ export function TavoliClient({
         <section>
           <div className={styles.clubInfoNotice} style={{ maxWidth: "40rem" }}>
             <h2 className={styles.clubInfoNoticeTitle}>
-              {hasOpenEvent ? "Mappa non attiva" : "Completare l’allineamento piantina"}
+              {hasSerataContext ? "Mappa non attiva" : "Completare l’allineamento piantina"}
             </h2>
             <p className={styles.pageDesc} style={{ marginBottom: 0 }}>
               La piantina risulta assegnata ma l’allineamento tra oggetti piantina e tavoli operativi non è ancora
               completo (o ci sono ancora tavoli manuali da consolidare). L’elenco struttura tavoli resta disponibile;
-              {hasOpenEvent
+              {hasSerataContext
                 ? " la mappa si abilita quando ogni tavolo sulla sede è in corrispondenza 1:1 con la piantina."
                 : " la mappa si abilita quando l’allineamento è completo; lo stato live sarà disponibile con una serata aperta."}
             </p>
             {mapReadiness && (
               <div style={{ marginTop: "var(--space-3)", color: "var(--muted)", fontSize: 14 }}>
-                <div>{hasOpenEvent ? "Diagnostica readiness:" : "Dettaglio allineamento:"}</div>
+                <div>{hasSerataContext ? "Diagnostica readiness:" : "Dettaglio allineamento:"}</div>
                 <ul style={{ margin: "var(--space-2) 0 0", paddingLeft: "1.1rem" }}>
                   <li>
                     Oggetti TABLE senza venue_table collegato:{" "}
@@ -536,7 +793,7 @@ export function TavoliClient({
         </section>
       )}
 
-      {hasOpenEvent && (
+      {hasSerataContext && (
         <section>
           <h2 className={styles.cardTitle} style={{ marginBottom: "var(--space-3)" }}>
             Prenotazioni
@@ -564,7 +821,10 @@ export function TavoliClient({
             <p className={styles.pageDesc}>Nessuna prenotazione per questa serata.</p>
           ) : (
             <ul style={{ listStyle: "none", padding: 0, margin: 0 }}>
-              {reservations.map((r) => (
+              {reservations.map((r) => {
+                const tbl = sortedTables.find((t) => t.id === r.venueTableId);
+                const opGuest = getLiveForVenue(r.venueTableId, tbl?.code ?? "").guestName;
+                return (
                 <li
                   key={r.id}
                   style={{
@@ -575,8 +835,8 @@ export function TavoliClient({
                     fontSize: 14,
                   }}
                 >
-                  Tavolo {sortedTables.find((t) => t.id === r.venueTableId)?.code ?? r.venueTableId}
-                  {r.guestName ? ` — ${r.guestName}` : ""}
+                  Tavolo {tbl?.code ?? r.venueTableId}
+                  {opGuest ? ` — ${opGuest}` : ""}
                   {r.pax > 0 ? ` (${r.pax} pax)` : ""}
                   <span style={{ color: "var(--muted)", marginLeft: "var(--space-2)" }}>
                     {r.status}
@@ -607,13 +867,14 @@ export function TavoliClient({
                     </span>
                   )}
                 </li>
-              ))}
+              );
+              })}
             </ul>
           )}
         </section>
       )}
 
-      {canManage && hasOpenEvent && eventId && sortedTables.length > 0 && (
+      {canManage && hasSerataContext && eventId && sortedTables.length > 0 && (
         <section style={{ marginTop: "var(--space-6)" }}>
           <h2 className={styles.cardTitle} style={{ marginBottom: "var(--space-3)" }}>
             Nuova prenotazione

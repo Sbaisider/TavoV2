@@ -5,9 +5,13 @@
  * Step 5A/6: integrity + operationalMatter via `reservation-integrity-enrichment.service` (single derivation path).
  * Step 7: at most one operational hold per (eventId, venueTableId) — see `findOperationalVenueTableHoldConflict`.
  * Step 8: business status transitions — `reservation-status-machine` + `transitionReservationStatus` + live reconcile.
+ *
+ * Modello v1: una sola prenotazione operativa alla volta per (evento, tavolo). Nessuno split/merge/doppio hold.
+ * Nome ospite in sala: `event_table_live.guest_name` (impostato alla creazione prenotazione da payload, non riletto da `table_reservations`).
  */
 
 import type { TableReservation } from "@/db/schema";
+import { getWorkingEventForTenant } from "@/lib/active-event";
 import * as liveContext from "@/services/events/live-context.service";
 import * as eventsRepo from "@/repos/events.repo";
 import * as venueTablesRepo from "@/repos/venue-tables.repo";
@@ -216,14 +220,23 @@ export async function createReservation(
   let eventLocationId: string;
 
   if (payload.eventId) {
-    const required = await liveContext.requireEventOpen(tenantId, payload.eventId);
+    const required = await liveContext.requireEventOperableForSerata(tenantId, payload.eventId);
     if (!required.ok) {
       return { ok: false, code: required.code, message: required.message };
     }
     eventId = required.event.id;
     eventLocationId = required.event.locationId;
   } else {
-    const required = await liveContext.requireOpenEvent(tenantId);
+    const ev = await getWorkingEventForTenant(tenantId);
+    if (!ev) {
+      return {
+        ok: false,
+        code: liveContext.LIVE_CONTEXT_CODES.NO_ACTIVE_EVENT,
+        message:
+          "Nessuna serata aperta o programmata per questo club. Crea o programma una serata da Serate.",
+      };
+    }
+    const required = await liveContext.requireEventOperableForSerata(tenantId, ev.id);
     if (!required.ok) {
       return { ok: false, code: required.code, message: required.message };
     }
@@ -287,6 +300,7 @@ export async function createReservation(
   const liveSynced = await liveTableService.setReservedFromReservation(tenantId, id, {
     peopleCount: pax,
     notes: payload.notes?.trim() || null,
+    guestName: payload.guestName?.trim() || null,
   });
   if (!liveSynced) {
     await tableReservationsRepo.deleteById(id);
@@ -329,9 +343,9 @@ export async function transitionReservationStatus(
     };
   }
 
-  const open = await liveContext.requireEventOpen(tenantId, row.eventId);
-  if (!open.ok) {
-    return { ok: false, code: open.code, message: open.message };
+  const operable = await liveContext.requireEventOperableForSerata(tenantId, row.eventId);
+  if (!operable.ok) {
+    return { ok: false, code: operable.code, message: operable.message };
   }
 
   const enriched = await enrichSingleReservationForTenant(tenantId, row);

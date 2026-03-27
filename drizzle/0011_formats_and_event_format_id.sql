@@ -7,6 +7,6 @@ CREATE TABLE IF NOT EXISTS `formats` (
   `description` TEXT,
   `created_at` TEXT NOT NULL
 );
-
+--> statement-breakpoint
 -- Link Event (Serata) to Format; nullable for backward compatibility with existing events.
 ALTER TABLE `events` ADD COLUMN `format_id` TEXT REFERENCES `formats`(`id`);

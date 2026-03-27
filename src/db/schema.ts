@@ -1,4 +1,13 @@
-import { sqliteTable, text, integer, primaryKey, index, uniqueIndex } from "drizzle-orm/sqlite-core";
+import { sql } from "drizzle-orm";
+import {
+  sqliteTable,
+  text,
+  integer,
+  primaryKey,
+  index,
+  uniqueIndex,
+  check,
+} from "drizzle-orm/sqlite-core";
 
 // --- Users & tenants ---
 
@@ -262,6 +271,7 @@ export const tableReservations = sqliteTable(
     tenantId: text("tenant_id").notNull().references(() => tenants.id),
     eventId: text("event_id").notNull().references(() => events.id),
     venueTableId: text("venue_table_id").notNull().references(() => venueTables.id),
+    /** Snapshot su riga prenotazione (export/audit). Per la serata il nome operativo è solo `event_table_live.guest_name`. */
     guestName: text("guest_name"),
     pax: integer("pax").notNull().default(0),
     status: text("status", {
@@ -303,7 +313,33 @@ export const tableRequests = sqliteTable(
   })
 );
 
-// --- Event operational: live table state per (event, table) — single source for map ---
+// --- Event-only extra tables (serata); not venue_tables — same live row shape via event_table_live ---
+
+export const eventExtraTables = sqliteTable(
+  "event_extra_tables",
+  {
+    id: text("id").primaryKey(),
+    tenantId: text("tenant_id").notNull().references(() => tenants.id),
+    eventId: text("event_id").notNull().references(() => events.id),
+    name: text("name").notNull(),
+    capacity: integer("capacity").notNull().default(4),
+    zone: text("zone"),
+    sortOrder: integer("sort_order").notNull().default(0),
+    /** Posizione overlay sulla mappa serata (stesso sistema di coordinate del canvas piantina). Null = solo elenco. */
+    mapCanvasX: integer("map_canvas_x"),
+    mapCanvasY: integer("map_canvas_y"),
+    mapCanvasW: integer("map_canvas_w"),
+    mapCanvasH: integer("map_canvas_h"),
+    mapCanvasRotation: integer("map_canvas_rotation").default(0),
+    createdAt: text("created_at").notNull(),
+    updatedAt: text("updated_at").notNull(),
+  },
+  (table) => ({
+    eventIdIdx: index("event_extra_tables_event_id_idx").on(table.eventId),
+  })
+);
+
+// --- Event operational: live table state per (event, venue table OR extra table) — single source for map ---
 
 export const eventTableLive = sqliteTable(
   "event_table_live",
@@ -311,7 +347,10 @@ export const eventTableLive = sqliteTable(
     id: text("id").primaryKey(),
     tenantId: text("tenant_id").notNull().references(() => tenants.id),
     eventId: text("event_id").notNull().references(() => events.id),
-    venueTableId: text("venue_table_id").notNull().references(() => venueTables.id),
+    venueTableId: text("venue_table_id").references(() => venueTables.id),
+    eventExtraTableId: text("event_extra_table_id").references(() => eventExtraTables.id, {
+      onDelete: "cascade",
+    }),
     liveStatus: text("live_status", {
       enum: ["FREE", "RESERVED", "ACTIVE"],
     }).notNull().default("FREE"),
@@ -320,14 +359,22 @@ export const eventTableLive = sqliteTable(
     paymentSummary: text("payment_summary"),
     prName: text("pr_name"),
     notes: text("notes"),
+    /** Nome prenotazione / ospite (unica fonte operativa in serata; tabella, mappa, pannello). */
+    guestName: text("guest_name"),
     createdAt: text("created_at").notNull(),
     updatedAt: text("updated_at").notNull(),
   },
   (table) => ({
-    eventVenueUnique: uniqueIndex("event_table_live_event_venue_unique").on(
-      table.eventId,
-      table.venueTableId
+    venueXorExtra: check(
+      "event_table_live_venue_xor_extra",
+      sql`(${table.venueTableId} IS NOT NULL AND ${table.eventExtraTableId} IS NULL) OR (${table.venueTableId} IS NULL AND ${table.eventExtraTableId} IS NOT NULL)`
     ),
+    eventVenueUnique: uniqueIndex("event_table_live_event_venue_uidx")
+      .on(table.eventId, table.venueTableId)
+      .where(sql`${table.venueTableId} IS NOT NULL`),
+    eventExtraUnique: uniqueIndex("event_table_live_event_extra_uidx")
+      .on(table.eventId, table.eventExtraTableId)
+      .where(sql`${table.eventExtraTableId} IS NOT NULL`),
   })
 );
 
@@ -551,6 +598,8 @@ export type TableRequest = typeof tableRequests.$inferSelect;
 export type NewTableRequest = typeof tableRequests.$inferInsert;
 export type EventTableLive = typeof eventTableLive.$inferSelect;
 export type NewEventTableLive = typeof eventTableLive.$inferInsert;
+export type EventExtraTable = typeof eventExtraTables.$inferSelect;
+export type NewEventExtraTable = typeof eventExtraTables.$inferInsert;
 export type AccessRequest = typeof accessRequests.$inferSelect;
 export type NewAccessRequest = typeof accessRequests.$inferInsert;
 export type PlatformAdmin = typeof platformAdmins.$inferSelect;

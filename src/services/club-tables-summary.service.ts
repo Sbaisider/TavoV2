@@ -1,5 +1,5 @@
 import * as tenantsRepo from "@/repos/tenants.repo";
-import * as eventsRepo from "@/repos/events.repo";
+import { getWorkingEventForTenant } from "@/lib/active-event";
 import * as locationsRepo from "@/repos/locations.repo";
 import * as floorplansRepo from "@/repos/floorplans.repo";
 import * as venueTablesRepo from "@/repos/venue-tables.repo";
@@ -96,8 +96,8 @@ export async function getOpenTablesSummaryForClub(
     return { ok: false, code: "CLUB_NOT_FOUND", message: "Club non trovato" };
   }
 
-  const openEvent = await eventsRepo.findOpenByTenantId(tenant.id);
-  if (!openEvent) {
+  const workingEvent = await getWorkingEventForTenant(tenant.id);
+  if (!workingEvent) {
     return {
       ok: true,
       summary: {
@@ -119,16 +119,16 @@ export async function getOpenTablesSummaryForClub(
     };
   }
 
-  const eventLocationId = (openEvent.locationId || "").trim();
+  const eventLocationId = (workingEvent.locationId || "").trim();
   const eventBlock = {
-    id: openEvent.id,
-    name: openEvent.name,
-    status: openEvent.status,
+    id: workingEvent.id,
+    name: workingEvent.name,
+    status: workingEvent.status,
     locationId: eventLocationId || null,
   };
 
   if (!eventLocationId) {
-    const reservations = await reservationsSnapshotForEvent(tenant.id, openEvent.id);
+    const reservations = await reservationsSnapshotForEvent(tenant.id, workingEvent.id);
     return {
       ok: true,
       summary: {
@@ -148,7 +148,7 @@ export async function getOpenTablesSummaryForClub(
         ...(includeAudit
           ? {
               audit: buildOpenEventTablesAudit({
-                openEvent,
+                openEvent: workingEvent,
                 locationResolved: null,
                 assignedLayout: null,
                 operationalTables: [],
@@ -163,7 +163,7 @@ export async function getOpenTablesSummaryForClub(
   if (!location || location.tenantId !== tenant.id) {
     const operationalTables: Awaited<ReturnType<typeof venueTablesRepo.listByTenantIdAndLocationId>> =
       [];
-    const reservations = await reservationsSnapshotForEvent(tenant.id, openEvent.id);
+    const reservations = await reservationsSnapshotForEvent(tenant.id, workingEvent.id);
     return {
       ok: true,
       summary: {
@@ -186,7 +186,7 @@ export async function getOpenTablesSummaryForClub(
         ...(includeAudit
           ? {
               audit: buildOpenEventTablesAudit({
-                openEvent,
+                openEvent: workingEvent,
                 locationResolved: null,
                 assignedLayout: null,
                 operationalTables,
@@ -207,7 +207,7 @@ export async function getOpenTablesSummaryForClub(
 
   const audit = includeAudit
     ? buildOpenEventTablesAudit({
-        openEvent,
+        openEvent: workingEvent,
         locationResolved: { id: location.id, name: location.name },
         assignedLayout,
         operationalTables,
@@ -225,7 +225,7 @@ export async function getOpenTablesSummaryForClub(
       }))
     : undefined;
 
-  const reservations = await reservationsSnapshotForEvent(tenant.id, openEvent.id);
+  const reservations = await reservationsSnapshotForEvent(tenant.id, workingEvent.id);
 
   return {
     ok: true,

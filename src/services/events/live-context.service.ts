@@ -11,6 +11,8 @@ export const LIVE_CONTEXT_CODES = {
   EVENT_NOT_OPEN: "EVENT_NOT_OPEN",
   EVENT_CLOSED: "EVENT_CLOSED",
   EVENT_NOT_FOUND: "EVENT_NOT_FOUND",
+  /** draft / cancelled / stato non utilizzabile per mutazioni su serata */
+  EVENT_NOT_OPERABLE: "EVENT_NOT_OPERABLE",
 } as const;
 
 export type RequireOpenEventSuccess = { ok: true; event: Event };
@@ -73,6 +75,56 @@ export async function requireEventOpen(
       ok: false,
       code: LIVE_CONTEXT_CODES.EVENT_NOT_OPEN,
       message: "L'evento non è aperto. Le operazioni live sono consentite solo con una serata aperta.",
+    };
+  }
+  return { ok: true, event };
+}
+
+/**
+ * Mutazioni su prenotazioni / stato live: consentite con serata **scheduled** o **open**.
+ * Esclusi draft, closed, cancelled.
+ */
+export async function requireEventOperableForSerata(
+  tenantId: string,
+  eventId: string
+): Promise<RequireOpenEventSuccess | RequireOpenEventFailure> {
+  const event = await eventsRepo.getById(eventId);
+  if (!event) {
+    return {
+      ok: false,
+      code: LIVE_CONTEXT_CODES.EVENT_NOT_FOUND,
+      message: "Evento non trovato",
+    };
+  }
+  if (event.tenantId !== tenantId) {
+    return {
+      ok: false,
+      code: LIVE_CONTEXT_CODES.EVENT_NOT_FOUND,
+      message: "Evento non trovato",
+    };
+  }
+  if (event.status === "closed") {
+    return {
+      ok: false,
+      code: LIVE_CONTEXT_CODES.EVENT_CLOSED,
+      message: "La serata è chiusa. Le operazioni non sono consentite.",
+    };
+  }
+  if (event.status === "cancelled" || event.status === "draft") {
+    return {
+      ok: false,
+      code: LIVE_CONTEXT_CODES.EVENT_NOT_OPERABLE,
+      message:
+        event.status === "draft"
+          ? "La serata è in bozza: pubblicala (scheduled) o aprila prima di gestire tavoli e prenotazioni."
+          : "La serata è annullata.",
+    };
+  }
+  if (event.status !== "open" && event.status !== "scheduled") {
+    return {
+      ok: false,
+      code: LIVE_CONTEXT_CODES.EVENT_NOT_OPERABLE,
+      message: "Stato serata non valido per questa operazione.",
     };
   }
   return { ok: true, event };

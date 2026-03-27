@@ -6,13 +6,25 @@
  * syncs position/size via floorplan_objects and code/capacity via venue_tables.
  */
 
-import React, { useCallback, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FloorplanObject } from "@/db/schema";
 import type { VenueTable } from "@/db/schema";
+import type { ShapeStyle } from "@/lib/floorPlanDocument";
 
 const HANDLE_R = 8;
 const MIN_SIZE = 20;
 const SAFE_MARGIN = 24;
+const ZOOM_MIN = 0.25;
+const ZOOM_MAX = 2;
+
+/** Read-only viewer: scale 1 = entire document visible (fit); no zoom-out below fit. */
+const READ_SCALE_MIN = 1;
+const READ_SCALE_MAX = 2.5;
+const READ_ZOOM_STEP = 1.09;
+/** Definite height so SVG `height: 100%` + `meet` actually fit in the box (not intrinsic viewBox height). */
+const READ_VIEWER_HEIGHT_CSS = "max(300px, min(68vh, calc(100dvh - 240px)))";
+/** Inner inset so the map does not touch the frame; improves perceived fit. */
+const READ_VIEWER_INSET_PX = 14;
 
 type ObjWithMeta = FloorplanObject & { venueTable?: VenueTable };
 
@@ -29,6 +41,52 @@ type Props = {
 
 function clamp(x: number, min: number, max: number) {
   return Math.max(min, Math.min(max, x));
+}
+
+/** Polygon rows store `{ points, style? }`; RECT/ELLIPSE rows store `ShapeStyle` JSON only. */
+function parseObjectMeta(metaJson: string | null): { points?: { x: number; y: number }[]; style?: ShapeStyle } {
+  if (!metaJson?.trim()) return {};
+  try {
+    const v = JSON.parse(metaJson) as Record<string, unknown>;
+    if (!v || typeof v !== "object") return {};
+    if (Array.isArray(v.points)) {
+      const points = v.points.filter(
+        (p): p is { x: number; y: number } =>
+          !!p &&
+          typeof p === "object" &&
+          typeof (p as { x: unknown }).x === "number" &&
+          Number.isFinite((p as { x: number }).x) &&
+          typeof (p as { y: unknown }).y === "number" &&
+          Number.isFinite((p as { y: number }).y)
+      );
+      const st = v.style;
+      return {
+        points: points.length ? points : undefined,
+        style: st && typeof st === "object" ? (st as ShapeStyle) : undefined,
+      };
+    }
+    if ("stroke" in v || "fill" in v || "strokeWidth" in v || "fillOpacity" in v) {
+      return { style: v as unknown as ShapeStyle };
+    }
+    return {};
+  } catch {
+    return {};
+  }
+}
+
+function parseLabelFontSize(metaJson: string | null): number {
+  if (!metaJson?.trim()) return 14;
+  try {
+    const v = JSON.parse(metaJson) as { fontSize?: unknown };
+    if (typeof v.fontSize === "number" && Number.isFinite(v.fontSize) && v.fontSize > 0) return v.fontSize;
+  } catch {
+    /* ignore */
+  }
+  return 14;
+}
+
+function polygonPointsToPathD(points: { x: number; y: number }[]): string {
+  return points.map((p, i) => `${i === 0 ? "M" : "L"} ${p.x} ${p.y}`).join(" ") + " Z";
 }
 
 export function ClubFloorplanEditor({
@@ -56,10 +114,37 @@ export function ClubFloorplanEditor({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
+  /** Read-only: scale 1 = full document fit; cx/cy = view center in document space (for zoom > 1 + pan). */
+  const [readView, setReadView] = useState(() => ({
+    scale: 1,
+    cx: width / 2,
+    cy: height / 2,
+  }));
+  const [readDragging, setReadDragging] = useState(false);
+  const readPanRef = useRef<{
+    pointerId: number;
+    startClientX: number;
+    startClientY: number;
+    startCx: number;
+    startCy: number;
+    vbW: number;
+    vbH: number;
+    rectW: number;
+    rectH: number;
+  } | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [newTableCodes, setNewTableCodes] = useState<Record<string, string>>({});
   const viewportRef = useRef<HTMLDivElement>(null);
+  const readSvgRef = useRef<SVGSVGElement | null>(null);
+
+  useEffect(() => {
+    if (!canEdit) {
+      setReadView({ scale: 1, cx: width / 2, cy: height / 2 });
+      readPanRef.current = null;
+      setReadDragging(false);
+    }
+  }, [canEdit, width, height, floorplanId]);
 
   const allObjects = [...lockedObjects, ...unlockedObjects];
 
@@ -307,15 +392,335 @@ export function ClubFloorplanEditor({
     interactionRef.current = null;
   }, []);
 
+  const handleReadPointerDown = useCallback(
+    (e: React.PointerEvent) => {
+      if (e.button !== 0) return;
+      const z = clamp(readView.scale, READ_SCALE_MIN, READ_SCALE_MAX);
+      if (z <= READ_SCALE_MIN + 1e-9) return;
+      const el = readSvgRef.current;
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      const vbW = width / z;
+      const vbH = height / z;
+      readPanRef.current = {
+        pointerId: e.pointerId,
+        startClientX: e.clientX,
+        startClientY: e.clientY,
+        startCx: readView.cx,
+        startCy: readView.cy,
+        vbW,
+        vbH,
+        rectW: Math.max(1, rect.width),
+        rectH: Math.max(1, rect.height),
+      };
+      setReadDragging(true);
+      el.setPointerCapture(e.pointerId);
+    },
+    [readView.cx, readView.cy, readView.scale, width, height]
+  );
+
+  const handleReadPointerMove = useCallback(
+    (e: React.PointerEvent) => {
+      const d = readPanRef.current;
+      if (!d || d.pointerId !== e.pointerId) return;
+      const rdx = (e.clientX - d.startClientX) * (d.vbW / d.rectW);
+      const rdy = (e.clientY - d.startClientY) * (d.vbH / d.rectH);
+      const nx = d.startCx - rdx;
+      const ny = d.startCy - rdy;
+      setReadView((rv) => {
+        const zz = clamp(rv.scale, READ_SCALE_MIN, READ_SCALE_MAX);
+        const vbW = width / zz;
+        const vbH = height / zz;
+        let vbX = nx - vbW / 2;
+        let vbY = ny - vbH / 2;
+        vbX = clamp(vbX, 0, Math.max(0, width - vbW));
+        vbY = clamp(vbY, 0, Math.max(0, height - vbH));
+        return { ...rv, cx: vbX + vbW / 2, cy: vbY + vbH / 2 };
+      });
+    },
+    [width, height]
+  );
+
+  const handleReadPointerUp = useCallback((e: React.PointerEvent) => {
+    const d = readPanRef.current;
+    if (d?.pointerId !== e.pointerId) return;
+    readPanRef.current = null;
+    setReadDragging(false);
+    try {
+      readSvgRef.current?.releasePointerCapture(e.pointerId);
+    } catch {
+      try {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      } catch {
+        /* not captured */
+      }
+    }
+  }, []);
+
+  const onViewportPointerDown = useCallback(
+    (e: React.PointerEvent) => {
+      if (!canEdit) {
+        handleReadPointerDown(e);
+        return;
+      }
+      handlePointerDown(e);
+    },
+    [canEdit, handleReadPointerDown, handlePointerDown]
+  );
+
+  const onViewportPointerMove = useCallback(
+    (e: React.PointerEvent) => {
+      if (!canEdit) {
+        handleReadPointerMove(e);
+        return;
+      }
+      handlePointerMove(e);
+    },
+    [canEdit, handleReadPointerMove, handlePointerMove]
+  );
+
+  const onViewportPointerUp = useCallback(
+    (e: React.PointerEvent) => {
+      if (!canEdit) {
+        handleReadPointerUp(e);
+        return;
+      }
+      handlePointerUp(e);
+    },
+    [canEdit, handleReadPointerUp, handlePointerUp]
+  );
+
+  const onViewportPointerCancel = useCallback(
+    (e: React.PointerEvent) => {
+      if (!canEdit) {
+        handleReadPointerUp(e);
+        return;
+      }
+      handlePointerUp(e);
+    },
+    [canEdit, handleReadPointerUp, handlePointerUp]
+  );
+
   const selectedObj = selectedId ? allObjects.find((o) => o.id === selectedId) : null;
 
+  /** Read-only: viewBox from scale (1 = full fit) + optional pan when zoomed in. */
+  const readOnlyViewBox = useMemo(() => {
+    if (canEdit || width <= 0 || height <= 0) return null;
+    const z = clamp(readView.scale, READ_SCALE_MIN, READ_SCALE_MAX);
+    if (z <= READ_SCALE_MIN + 1e-9) {
+      return `0 0 ${width} ${height}`;
+    }
+    const vbW = width / z;
+    const vbH = height / z;
+    let vbX = readView.cx - vbW / 2;
+    let vbY = readView.cy - vbH / 2;
+    vbX = clamp(vbX, 0, Math.max(0, width - vbW));
+    vbY = clamp(vbY, 0, Math.max(0, height - vbH));
+    return `${vbX} ${vbY} ${vbW} ${vbH}`;
+  }, [canEdit, width, height, readView]);
+
+  const readZoomIn = useCallback(() => {
+    setReadView((rv) => {
+      const z = clamp(rv.scale * READ_ZOOM_STEP, READ_SCALE_MIN, READ_SCALE_MAX);
+      return { ...rv, scale: z };
+    });
+  }, []);
+
+  const readZoomOut = useCallback(() => {
+    setReadView((rv) => {
+      const z = clamp(rv.scale / READ_ZOOM_STEP, READ_SCALE_MIN, READ_SCALE_MAX);
+      if (z <= READ_SCALE_MIN + 1e-9) {
+        return { scale: 1, cx: width / 2, cy: height / 2 };
+      }
+      return { ...rv, scale: z };
+    });
+  }, [width, height]);
+
+  const readFit = useCallback(() => {
+    setReadView({ scale: 1, cx: width / 2, cy: height / 2 });
+  }, [width, height]);
+
+  const onViewportWheel = useCallback(
+    (e: React.WheelEvent) => {
+      if (!canEdit) {
+        if (!e.ctrlKey && !e.metaKey) return;
+        e.preventDefault();
+        const factor = Math.exp(-e.deltaY * 0.00075);
+        const f = clamp(factor, 0.94, 1.065);
+        setReadView((rv) => {
+          const z = clamp(rv.scale * f, READ_SCALE_MIN, READ_SCALE_MAX);
+          if (z <= READ_SCALE_MIN + 1e-9) {
+            return { scale: 1, cx: width / 2, cy: height / 2 };
+          }
+          return { ...rv, scale: z };
+        });
+        return;
+      }
+      if (e.ctrlKey) {
+        e.preventDefault();
+        setZoom((z) => clamp(z - e.deltaY * 0.002, ZOOM_MIN, ZOOM_MAX));
+      }
+    },
+    [canEdit, width, height]
+  );
+
+  const canvasInner = (
+    <>
+      <rect x={0} y={0} width={width} height={height} fill="#1a1d2e" stroke="var(--line)" strokeWidth={1} />
+      {allObjects.map((o) => {
+        const isSelected = selectedId === o.id;
+        const isLocked = o.isLocked;
+        const strokeDefault = isLocked ? "var(--muted)" : isSelected ? "var(--accent)" : "var(--line)";
+        const sw = isSelected ? 2 : 1;
+        const structuralFill = "rgba(212,175,55,0.2)";
+        const cx = o.width / 2;
+        const cy = o.height / 2;
+        const rot = `translate(${o.x}, ${o.y}) rotate(${o.rotation} ${cx} ${cy})`;
+
+        if (o.type === "POLYGON") {
+          const { points, style } = parseObjectMeta(o.metaJson);
+          const fill = style?.fill ?? structuralFill;
+          const stroke = style?.stroke ?? strokeDefault;
+          const strokeW = style?.strokeWidth ?? sw;
+          if (points && points.length >= 3) {
+            return (
+              <path
+                key={o.id}
+                d={polygonPointsToPathD(points)}
+                fill={fill}
+                fillOpacity={style?.fillOpacity}
+                stroke={stroke}
+                strokeWidth={strokeW}
+              />
+            );
+          }
+          return (
+            <g key={o.id} transform={rot}>
+              <rect
+                x={0}
+                y={0}
+                width={o.width}
+                height={o.height}
+                fill={fill}
+                fillOpacity={style?.fillOpacity}
+                stroke={stroke}
+                strokeWidth={strokeW}
+                strokeDasharray={isLocked ? "4 4" : undefined}
+              />
+            </g>
+          );
+        }
+
+        if (o.type === "ELLIPSE") {
+          const { style } = parseObjectMeta(o.metaJson);
+          const w = o.width;
+          const h = o.height;
+          return (
+            <g key={o.id} transform={rot}>
+              <ellipse
+                cx={w / 2}
+                cy={h / 2}
+                rx={w / 2}
+                ry={h / 2}
+                fill={style?.fill ?? structuralFill}
+                fillOpacity={style?.fillOpacity}
+                stroke={style?.stroke ?? strokeDefault}
+                strokeWidth={style?.strokeWidth ?? sw}
+              />
+            </g>
+          );
+        }
+
+        if (o.type === "RECT") {
+          const { style } = parseObjectMeta(o.metaJson);
+          return (
+            <g key={o.id} transform={rot}>
+              <rect
+                x={0}
+                y={0}
+                width={o.width}
+                height={o.height}
+                fill={style?.fill ?? structuralFill}
+                fillOpacity={style?.fillOpacity}
+                stroke={style?.stroke ?? strokeDefault}
+                strokeWidth={style?.strokeWidth ?? sw}
+              />
+            </g>
+          );
+        }
+
+        if (o.type === "LABEL") {
+          const fs = parseLabelFontSize(o.metaJson);
+          const w = o.width;
+          const h = o.height;
+          const ty = Math.max(fs, (h + fs * 0.5) / 2 - 2);
+          return (
+            <g key={o.id} transform={rot}>
+              <text x={0} y={ty} fill="var(--text)" fontSize={fs}>
+                {o.label ?? ""}
+              </text>
+            </g>
+          );
+        }
+
+        const fill =
+          o.type === "OBSTACLE_RECT"
+            ? "rgba(248,113,113,0.25)"
+            : o.type === "TABLE"
+              ? "rgba(34,197,94,0.2)"
+              : structuralFill;
+        const stroke = strokeDefault;
+        return (
+          <g key={o.id} transform={rot}>
+            <rect
+              x={0}
+              y={0}
+              width={o.width}
+              height={o.height}
+              fill={fill}
+              stroke={stroke}
+              strokeWidth={sw}
+              strokeDasharray={isLocked ? "4 4" : undefined}
+            />
+            {o.type === "TABLE" && (
+              <text x={4} y={o.height / 2 + 4} fill="var(--text)" fontSize={12}>
+                {o.venueTable?.code ?? newTableCodes[o.id] ?? "T"}
+              </text>
+            )}
+            {isSelected && !isLocked && (
+              <>
+                {(["nw", "ne", "sw", "se"] as const).map((h) => {
+                  const hx = h === "nw" || h === "sw" ? 0 : o.width;
+                  const hy = h === "nw" || h === "ne" ? 0 : o.height;
+                  return <circle key={h} cx={hx} cy={hy} r={HANDLE_R} fill="var(--accent)" />;
+                })}
+              </>
+            )}
+          </g>
+        );
+      })}
+    </>
+  );
+
+  const readScaleClamped = clamp(readView.scale, READ_SCALE_MIN, READ_SCALE_MAX);
+  const readZoomLabel =
+    readScaleClamped <= READ_SCALE_MIN + 1e-9 ? "Adatta" : `${Math.round(readScaleClamped * 100)}%`;
+
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-4)" }}>
+    <div
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        gap: "var(--space-4)",
+        width: "100%",
+        ...(canEdit ? { flex: "1 1 0%", minHeight: 0 } : {}),
+      }}
+    >
       {canEdit && (
         <div style={{ display: "flex", alignItems: "center", gap: "var(--space-3)", flexWrap: "wrap" }}>
-          <button type="button" className="btn small" onClick={() => setZoom((z) => Math.max(0.25, z - 0.1))}>−</button>
+          <button type="button" className="btn small" onClick={() => setZoom((z) => Math.max(ZOOM_MIN, z - 0.1))}>−</button>
           <span style={{ minWidth: "3rem" }}>{Math.round(zoom * 100)}%</span>
-          <button type="button" className="btn small" onClick={() => setZoom((z) => Math.min(2, z + 0.1))}>+</button>
+          <button type="button" className="btn small" onClick={() => setZoom((z) => Math.min(ZOOM_MAX, z + 0.1))}>+</button>
           <button type="button" className="btn small" onClick={() => addObject("TABLE")}>Tavolo</button>
           <button type="button" className="btn small" onClick={() => addObject("LABEL")}>Etichetta</button>
           <button type="button" className="btn small" onClick={() => addObject("OBSTACLE_RECT")}>Ostacolo</button>
@@ -347,63 +752,131 @@ export function ClubFloorplanEditor({
       <div
         ref={viewportRef}
         style={{
-          flex: 1,
-          minHeight: 400,
           overflow: "hidden",
           background: "var(--surface)",
           border: "1px solid var(--line)",
           borderRadius: "var(--r-m)",
           position: "relative",
+          boxSizing: "border-box",
+          ...(canEdit
+            ? {
+                flex: 1,
+                minHeight: 400,
+              }
+            : {
+                height: READ_VIEWER_HEIGHT_CSS,
+                flex: "0 0 auto",
+                padding: READ_VIEWER_INSET_PX,
+              }),
+          cursor:
+            !canEdit && readScaleClamped > READ_SCALE_MIN + 1e-9
+              ? readDragging
+                ? "grabbing"
+                : "grab"
+              : undefined,
+          touchAction: !canEdit && readScaleClamped > READ_SCALE_MIN + 1e-9 ? "none" : undefined,
         }}
-        onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
-        onPointerUp={handlePointerUp}
-        onPointerCancel={handlePointerUp}
-        onWheel={(e) => {
-          if (e.ctrlKey) {
-            e.preventDefault();
-            setZoom((z) => Math.max(0.25, Math.min(2, z - e.deltaY * 0.002)));
-          }
-        }}
+        onPointerDown={onViewportPointerDown}
+        onPointerMove={onViewportPointerMove}
+        onPointerUp={onViewportPointerUp}
+        onPointerCancel={onViewportPointerCancel}
+        onWheel={onViewportWheel}
       >
-        <svg width="100%" height="100%" style={{ display: "block" }}>
-          <g transform={`translate(${pan.x}, ${pan.y}) scale(${zoom})`}>
-            <rect x={0} y={0} width={width} height={height} fill="#1a1d2e" stroke="var(--line)" strokeWidth={1} />
-            {allObjects.map((o) => {
-              const isSelected = selectedId === o.id;
-              const isLocked = o.isLocked;
-              const stroke = isLocked ? "var(--muted)" : isSelected ? "var(--accent)" : "var(--line)";
-              const fill = o.type === "OBSTACLE_RECT" ? "rgba(248,113,113,0.25)" : o.type === "TABLE" ? "rgba(34,197,94,0.2)" : "rgba(212,175,55,0.2)";
-              return (
-                <g key={o.id} transform={`translate(${o.x}, ${o.y}) rotate(${o.rotation})`}>
-                  <rect
-                    x={0}
-                    y={0}
-                    width={o.width}
-                    height={o.height}
-                    fill={fill}
-                    stroke={stroke}
-                    strokeWidth={isSelected ? 2 : 1}
-                    strokeDasharray={isLocked ? "4 4" : undefined}
-                  />
-                  {(o.type === "LABEL" || o.type === "TABLE") && (
-                    <text x={4} y={o.height / 2 + 4} fill="var(--text)" fontSize={12}>
-                      {o.type === "TABLE" ? (o.venueTable?.code ?? newTableCodes[o.id] ?? "T") : (o.label ?? "")}
-                    </text>
-                  )}
-                  {isSelected && !isLocked && (
-                    <>
-                      {(["nw", "ne", "sw", "se"] as const).map((h, i) => {
-                        const cx = h === "nw" || h === "sw" ? 0 : o.width;
-                        const cy = h === "nw" || h === "ne" ? 0 : o.height;
-                        return <circle key={h} cx={cx} cy={cy} r={HANDLE_R} fill="var(--accent)" />;
-                      })}
-                    </>
-                  )}
-                </g>
-              );
-            })}
-          </g>
+        {!canEdit && (
+          <>
+            <div
+              role="toolbar"
+              aria-label="Controlli zoom piantina"
+              style={{
+                position: "absolute",
+                right: 10,
+                top: 10,
+                zIndex: 2,
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 4,
+                padding: "5px 8px",
+                borderRadius: "var(--r-m)",
+                border: "1px solid var(--line)",
+                background: "var(--surface)",
+                boxShadow: "0 1px 4px rgba(0,0,0,0.07)",
+              }}
+              onPointerDown={(e) => e.stopPropagation()}
+            >
+              <button
+                type="button"
+                className="btn small"
+                onClick={readZoomOut}
+                disabled={readScaleClamped <= READ_SCALE_MIN + 1e-9}
+                aria-label="Riduci zoom"
+                style={{ minWidth: "2rem", padding: "2px 8px" }}
+              >
+                −
+              </button>
+              <span
+                style={{
+                  minWidth: "3.25rem",
+                  textAlign: "center",
+                  fontSize: 12,
+                  fontVariantNumeric: "tabular-nums",
+                  color: "var(--text)",
+                }}
+              >
+                {readZoomLabel}
+              </span>
+              <button
+                type="button"
+                className="btn small"
+                onClick={readZoomIn}
+                disabled={readScaleClamped >= READ_SCALE_MAX - 1e-9}
+                aria-label="Aumenta zoom"
+                style={{ minWidth: "2rem", padding: "2px 8px" }}
+              >
+                +
+              </button>
+              <button
+                type="button"
+                className="btn small"
+                onClick={readFit}
+                aria-label="Adatta la piantina al riquadro"
+                style={{ padding: "2px 10px", marginLeft: 2 }}
+              >
+                Adatta
+              </button>
+            </div>
+            <p
+              className="small"
+              style={{
+                position: "absolute",
+                left: 10,
+                bottom: 8,
+                margin: 0,
+                fontSize: 11,
+                color: "var(--muted)",
+                pointerEvents: "none",
+                zIndex: 1,
+                maxWidth: "min(280px, 70%)",
+                lineHeight: 1.35,
+              }}
+            >
+              Ctrl + rotella per zoom
+              {readScaleClamped > READ_SCALE_MIN + 1e-9 ? " · trascina per spostare" : ""}
+            </p>
+          </>
+        )}
+        <svg
+          ref={canEdit ? undefined : readSvgRef}
+          width="100%"
+          height="100%"
+          style={{ display: "block", minHeight: 0 }}
+          viewBox={canEdit ? undefined : readOnlyViewBox ?? `0 0 ${width} ${height}`}
+          preserveAspectRatio={canEdit ? undefined : "xMidYMid meet"}
+        >
+          {canEdit ? (
+            <g transform={`translate(${pan.x}, ${pan.y}) scale(${zoom})`}>{canvasInner}</g>
+          ) : (
+            canvasInner
+          )}
         </svg>
       </div>
     </div>

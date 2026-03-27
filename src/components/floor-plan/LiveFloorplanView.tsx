@@ -1,29 +1,34 @@
 "use client";
 
 /**
- * Floorplan: live mode (stato per serata) o struttura (`structureOnly`: solo layout/configurazione tavoli).
- * In live, click apre il pannello modifica; in struttura, solo consultazione. No drag/resize.
+ * Floorplan: live serata o struttura (`structureOnly`).
+ * Tavoli standard: dalla piantina sede. Extra serata: overlay temporaneo (coordinate su `event_extra_tables`),
+ * non modifica la piantina standard.
+ *
+ * Modello v1: un solo stato live per tavolo per serata; niente split/merge/doppie prenotazioni sullo stesso tavolo.
  */
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import type { FloorplanObject } from "@/db/schema";
-import type { VenueTable } from "@/db/schema";
+import type { VenueTable, EventExtraTable } from "@/db/schema";
 import { LiveTableEditPanel, type LiveRow } from "./LiveTableEditPanel";
 
 export type { LiveRow };
 
 type Props = {
   clubSlug: string;
-  /** Serata aperta richiesta per modificare lo stato live; null = solo struttura (nessun PATCH). */
   eventId: string | null;
   floorplan: { id: string; width: number; height: number };
   objects: FloorplanObject[];
   tables: VenueTable[];
   liveRows: LiveRow[];
+  /** Righe complete `event_extra_tables` (nome + geometria overlay mappa serata). */
+  eventExtras: EventExtraTable[];
   canEditLive: boolean;
-  /** Nessun overlay stato live: solo geometria/codici tavolo (es. senza serata aperta). */
   structureOnly?: boolean;
   onLiveUpdated?: (row: LiveRow) => void;
+  /** Dopo PATCH posizione extra sulla mappa (drag o pannello). */
+  onExtraMapChanged?: () => void;
 };
 
 const STATUS_COLORS: Record<"FREE" | "RESERVED" | "ACTIVE", string> = {
@@ -34,6 +39,30 @@ const STATUS_COLORS: Record<"FREE" | "RESERVED" | "ACTIVE", string> = {
 
 const STRUCTURE_FILL = "rgba(148, 163, 184, 0.22)";
 
+function extraHasMapPlacement(et: EventExtraTable): boolean {
+  return (
+    et.mapCanvasX != null &&
+    et.mapCanvasY != null &&
+    et.mapCanvasW != null &&
+    et.mapCanvasH != null
+  );
+}
+
+type Selection =
+  | { kind: "venue"; venueTableId: string }
+  | { kind: "extra"; eventExtraTableId: string }
+  | null;
+
+type MapDragState = {
+  id: string;
+  startClientX: number;
+  startClientY: number;
+  originX: number;
+  originY: number;
+  w: number;
+  h: number;
+};
+
 export function LiveFloorplanView({
   clubSlug,
   eventId,
@@ -41,49 +70,149 @@ export function LiveFloorplanView({
   objects,
   tables,
   liveRows,
+  eventExtras,
   canEditLive,
   structureOnly = false,
   onLiveUpdated,
+  onExtraMapChanged,
 }: Props) {
   const interactiveLive = canEditLive && !structureOnly;
+  const svgRef = useRef<SVGSVGElement | null>(null);
 
   useEffect(() => {
-    if (structureOnly) setSelectedVenueTableId(null);
+    if (structureOnly) setSelection(null);
   }, [structureOnly]);
 
   const tableByObjectId = new Map<string, VenueTable>(
     tables.filter((t) => t.floorplanObjectId).map((t) => [t.floorplanObjectId!, t])
   );
-  const liveByVenueTableId = new Map<string, LiveRow>(liveRows.map((r) => [r.venueTableId, r]));
+  const liveByVenueTableId = new Map(
+    liveRows.filter((r) => r.kind === "venue" && r.venueTableId).map((r) => [r.venueTableId!, r])
+  );
+  const liveByExtraId = new Map(
+    liveRows.filter((r) => r.kind === "extra" && r.eventExtraTableId).map((r) => [r.eventExtraTableId!, r])
+  );
 
   const tableObjects = objects.filter((o) => o.type === "TABLE" && tableByObjectId.has(o.id));
   const otherObjects = objects.filter((o) => o.type !== "TABLE" || !tableByObjectId.has(o.id));
 
-  const [selectedVenueTableId, setSelectedVenueTableId] = useState<string | null>(null);
+  const [selection, setSelection] = useState<Selection>(null);
   const [zoom] = useState(1);
+  const [mapDrag, setMapDrag] = useState<MapDragState | null>(null);
+  const [dragPreview, setDragPreview] = useState<{ id: string; x: number; y: number } | null>(null);
+  const dragCommitRef = useRef<{ id: string; x: number; y: number } | null>(null);
 
-  const getLiveForTable = useCallback(
-    (venueTableId: string): LiveRow => {
+  const getLiveForVenueTable = useCallback(
+    (venueTableId: string, tableUiLabel: string): LiveRow => {
       const row = liveByVenueTableId.get(venueTableId);
       if (row) return row;
       return {
         id: "",
+        kind: "venue",
         venueTableId,
+        eventExtraTableId: null,
+        displayCode: tableUiLabel,
         liveStatus: "FREE",
         peopleCount: 0,
         payersCount: 0,
         paymentSummary: null,
         prName: null,
         notes: null,
+        guestName: null,
       };
     },
     [liveByVenueTableId]
   );
 
-  const selectedTable = selectedVenueTableId
-    ? tables.find((t) => t.id === selectedVenueTableId)
-    : null;
-  const selectedLive = selectedVenueTableId ? getLiveForTable(selectedVenueTableId) : null;
+  const extraRowsForUi: LiveRow[] = eventExtras.map((et) => {
+    const row = liveByExtraId.get(et.id);
+    if (row) return row;
+    return {
+      id: "",
+      kind: "extra" as const,
+      venueTableId: null,
+      eventExtraTableId: et.id,
+      displayCode: et.name,
+      liveStatus: "FREE",
+      peopleCount: 0,
+      payersCount: 0,
+      paymentSummary: null,
+      prName: null,
+      notes: null,
+      guestName: null,
+    };
+  });
+
+  const extrasWithoutMap = eventExtras.filter((et) => !extraHasMapPlacement(et));
+  const extrasOnMap = eventExtras.filter((et) => extraHasMapPlacement(et));
+
+  useEffect(() => {
+    if (!mapDrag) return;
+    const svg = svgRef.current;
+    const onMove = (e: PointerEvent) => {
+      if (!svg) return;
+      const rect = svg.getBoundingClientRect();
+      const scale = floorplan.width / rect.width;
+      const dx = (e.clientX - mapDrag.startClientX) * scale;
+      const dy = (e.clientY - mapDrag.startClientY) * scale;
+      let nx = mapDrag.originX + dx;
+      let ny = mapDrag.originY + dy;
+      nx = Math.max(0, Math.min(floorplan.width - mapDrag.w, nx));
+      ny = Math.max(0, Math.min(floorplan.height - mapDrag.h, ny));
+      const next = { id: mapDrag.id, x: nx, y: ny };
+      dragCommitRef.current = next;
+      setDragPreview(next);
+    };
+    const onUp = async () => {
+      const preview = dragCommitRef.current;
+      dragCommitRef.current = null;
+      setMapDrag(null);
+      setDragPreview(null);
+      if (preview && interactiveLive && eventId) {
+        try {
+          const res = await fetch(
+            `/api/club/${encodeURIComponent(clubSlug)}/event-extra-tables/${encodeURIComponent(preview.id)}`,
+            {
+              method: "PATCH",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                mapCanvasX: Math.round(preview.x),
+                mapCanvasY: Math.round(preview.y),
+              }),
+              credentials: "same-origin",
+            }
+          );
+          if (res.ok) onExtraMapChanged?.();
+        } catch {
+          /* ignore */
+        }
+      }
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+    };
+  }, [mapDrag, floorplan.width, floorplan.height, clubSlug, interactiveLive, eventId, onExtraMapChanged]);
+
+  const selectedLive: LiveRow | null =
+    selection?.kind === "venue"
+      ? (() => {
+          const vt = tables.find((t) => t.id === selection.venueTableId);
+          if (!vt) return null;
+          return getLiveForVenueTable(vt.id, vt.code);
+        })()
+      : selection?.kind === "extra"
+        ? extraRowsForUi.find((r) => r.eventExtraTableId === selection.eventExtraTableId) ?? null
+        : null;
+
+  const selectedExtraRecord: EventExtraTable | null =
+    selection?.kind === "extra"
+      ? eventExtras.find((e) => e.id === selection.eventExtraTableId) ?? null
+      : null;
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-4)" }}>
@@ -162,6 +291,7 @@ export function LiveFloorplanView({
         }}
       >
         <svg
+          ref={svgRef}
           width={floorplan.width * zoom}
           height={floorplan.height * zoom}
           style={{ display: "block" }}
@@ -196,8 +326,9 @@ export function LiveFloorplanView({
           ))}
           {tableObjects.map((o) => {
             const vt = tableByObjectId.get(o.id)!;
-            const live = getLiveForTable(vt.id);
-            const isSelected = !structureOnly && selectedVenueTableId === vt.id;
+            const live = getLiveForVenueTable(vt.id, vt.code);
+            const isSelected =
+              !structureOnly && selection?.kind === "venue" && selection.venueTableId === vt.id;
             const fill = structureOnly ? STRUCTURE_FILL : STATUS_COLORS[live.liveStatus];
             const stroke = isSelected ? "var(--accent)" : "var(--line)";
             const structureTitleParts = [
@@ -211,7 +342,7 @@ export function LiveFloorplanView({
                 key={o.id}
                 transform={`translate(${o.x}, ${o.y}) rotate(${o.rotation})`}
                 style={{ cursor: interactiveLive ? "pointer" : "default" }}
-                onClick={() => interactiveLive && setSelectedVenueTableId(vt.id)}
+                onClick={() => interactiveLive && setSelection({ kind: "venue", venueTableId: vt.id })}
                 role={interactiveLive ? "button" : undefined}
                 aria-label={
                   structureOnly
@@ -223,7 +354,7 @@ export function LiveFloorplanView({
                 onKeyDown={(e) => {
                   if (interactiveLive && (e.key === "Enter" || e.key === " ")) {
                     e.preventDefault();
-                    setSelectedVenueTableId(vt.id);
+                    setSelection({ kind: "venue", venueTableId: vt.id });
                   }
                 }}
               >
@@ -242,19 +373,109 @@ export function LiveFloorplanView({
               </g>
             );
           })}
+          {!structureOnly &&
+            interactiveLive &&
+            extrasOnMap.map((et) => {
+              const live = liveByExtraId.get(et.id) ?? extraRowsForUi.find((r) => r.eventExtraTableId === et.id)!;
+              const px =
+                dragPreview?.id === et.id ? dragPreview.x : (et.mapCanvasX as number);
+              const py =
+                dragPreview?.id === et.id ? dragPreview.y : (et.mapCanvasY as number);
+              const w = et.mapCanvasW as number;
+              const h = et.mapCanvasH as number;
+              const rot = et.mapCanvasRotation ?? 0;
+              const isSel =
+                selection?.kind === "extra" && selection.eventExtraTableId === et.id;
+              const stroke = isSel ? "var(--accent)" : "var(--line)";
+              return (
+                <g
+                  key={`extra-${et.id}`}
+                  transform={`translate(${px}, ${py}) rotate(${rot})`}
+                  style={{ cursor: interactiveLive ? "grab" : "default" }}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (interactiveLive) setSelection({ kind: "extra", eventExtraTableId: et.id });
+                  }}
+                  onPointerDown={(e) => {
+                    if (!interactiveLive) return;
+                    e.stopPropagation();
+                    (e.currentTarget as SVGGElement).setPointerCapture?.(e.pointerId);
+                    const start = { id: et.id, x: px, y: py };
+                    dragCommitRef.current = start;
+                    setMapDrag({
+                      id: et.id,
+                      startClientX: e.clientX,
+                      startClientY: e.clientY,
+                      originX: px,
+                      originY: py,
+                      w,
+                      h,
+                    });
+                    setDragPreview(start);
+                  }}
+                  role="button"
+                  aria-label={`Tavolo extra ${et.name}, ${live.liveStatus}`}
+                >
+                  <rect
+                    x={0}
+                    y={0}
+                    width={w}
+                    height={h}
+                    fill={STATUS_COLORS[live.liveStatus]}
+                    stroke={stroke}
+                    strokeWidth={isSel ? 2 : 1}
+                    strokeDasharray="6 3"
+                  />
+                  <text x={4} y={Math.min(h / 2 + 4, h - 2)} fill="var(--text)" fontSize={11}>
+                    {et.name.length > 18 ? `${et.name.slice(0, 16)}…` : et.name}
+                  </text>
+                </g>
+              );
+            })}
         </svg>
       </div>
 
-      {interactiveLive && eventId && selectedTable && selectedLive && (
+      {!structureOnly && interactiveLive && eventId && extrasWithoutMap.length > 0 && (
+        <div>
+          <h3 className="small" style={{ marginBottom: "var(--space-2)", color: "var(--muted)" }}>
+            Tavoli extra senza posizione su mappa (clic per modificare; imposta coordinate nel pannello)
+          </h3>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--space-2)" }}>
+            {extrasWithoutMap.map((et) => {
+              const row = extraRowsForUi.find((r) => r.eventExtraTableId === et.id);
+              if (!row?.eventExtraTableId) return null;
+              const eid = row.eventExtraTableId;
+              const isSel = selection?.kind === "extra" && selection.eventExtraTableId === eid;
+              return (
+                <button
+                  key={eid}
+                  type="button"
+                  className="btn small"
+                  onClick={() => setSelection({ kind: "extra", eventExtraTableId: eid })}
+                  style={{
+                    borderColor: isSel ? "var(--accent)" : undefined,
+                    background: isSel ? "var(--surface)" : undefined,
+                  }}
+                >
+                  <span style={{ fontWeight: 600 }}>{row.displayCode}</span>
+                  <span style={{ marginLeft: 8, color: "var(--muted)" }}>{row.liveStatus}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {interactiveLive && eventId && selectedLive && (
         <LiveTableEditPanel
           clubSlug={clubSlug}
           eventId={eventId}
-          venueTableId={selectedTable.id}
-          tableCode={selectedTable.code}
           live={selectedLive}
-          onClose={() => setSelectedVenueTableId(null)}
+          extraTableForMap={selectedExtraRecord}
+          onExtraMapChanged={onExtraMapChanged}
+          onClose={() => setSelection(null)}
           onSaved={(row) => {
-            setSelectedVenueTableId(null);
+            setSelection(null);
             onLiveUpdated?.(row);
           }}
         />

@@ -81,6 +81,15 @@ export async function findOpenByTenantId(tenantId: string): Promise<Event | null
   return row ?? null;
 }
 
+/** Latest scheduled serata for tenant (by dateStart desc). Used when no open event exists. */
+export async function findLatestScheduledByTenantId(tenantId: string): Promise<Event | null> {
+  const row = await db.query.events.findFirst({
+    where: and(eq(events.tenantId, tenantId), eq(events.status, "scheduled")),
+    orderBy: desc(events.dateStart),
+  });
+  return row ?? null;
+}
+
 /**
  * Preferred event for read-only listing when no explicit eventId is given.
  * Priority: open event, then latest scheduled (by dateStart desc), then latest closed.

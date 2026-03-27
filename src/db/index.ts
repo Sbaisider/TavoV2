@@ -1,6 +1,7 @@
 import Database from "better-sqlite3";
 import { drizzle } from "drizzle-orm/better-sqlite3";
 import * as schema from "./schema";
+import fs from "fs";
 import path from "path";
 
 function getDbPath(): string {
@@ -14,6 +15,7 @@ function getDbPath(): string {
 }
 
 const dbPath = getDbPath();
+fs.mkdirSync(path.dirname(dbPath), { recursive: true });
 
 // Singleton: reuse the same Database instance across module re-evaluation (Next.js can load
 // this module twice, leading to two connections to the same file and writes not visible to reads).

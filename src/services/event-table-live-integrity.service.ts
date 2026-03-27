@@ -24,6 +24,7 @@ export function purgeStaleEventTableLiveRowsForTenant(tenantId: string): PurgeSt
     .prepare(
       `DELETE FROM event_table_live
        WHERE tenant_id = ?
+         AND venue_table_id IS NOT NULL
          AND venue_table_id NOT IN (SELECT id FROM venue_tables)`
     )
     .run(tenantId);

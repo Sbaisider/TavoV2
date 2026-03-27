@@ -193,6 +193,19 @@ export async function seedMaterializedOperationalTableOnA(
     .set({ isActive: true, updatedAt: t })
     .where(eq(schema.floorplans.id, floorplanId));
 
+  /** Mirrors production: unassign only clears `is_active` when an assignment row exists. */
+  await db.insert(schema.floorplanAssignments).values({
+    id: crypto.randomUUID(),
+    tenantId: base.tenantId,
+    locationId: base.locationAId,
+    layoutId: null,
+    sourceLayoutId: null,
+    sourceLayoutUpdatedAt: null,
+    materializedFloorplanId: floorplanId,
+    isActive: true,
+    updatedAt: t,
+  });
+
   const { syncOperationalTablesFromAssignedLayout } = await import(
     "@/services/floorplan-materialization.service"
   );

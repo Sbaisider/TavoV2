@@ -67,8 +67,8 @@ type OpenTablesSummary = {
 
 type Props = {
   clubSlug: string;
-  /** false = vista struttura sede (nessuna serata aperta); true = contesto serata live */
-  hasOpenEvent?: boolean;
+  /** false = solo struttura sede; true = contesto serata di lavoro (scheduled o open) */
+  hasSerataContext?: boolean;
 };
 
 function floorplanStatusLabel(
@@ -84,7 +84,7 @@ function floorplanStatusLabel(
   return "Non verificabile (nessuna serata open)";
 }
 
-export function TablesSummaryCard({ clubSlug, hasOpenEvent = true }: Props) {
+export function TablesSummaryCard({ clubSlug, hasSerataContext = true }: Props) {
   const [summary, setSummary] = useState<OpenTablesSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -129,12 +129,12 @@ export function TablesSummaryCard({ clubSlug, hasOpenEvent = true }: Props) {
 
   const audit = summary?.audit;
 
-  const structureMode = !hasOpenEvent;
+  const structureMode = !hasSerataContext;
 
   return (
     <section className={styles.card} style={{ marginBottom: "var(--space-4)" }}>
       <h2 className={styles.cardTitle} style={{ marginBottom: "var(--space-2)" }}>
-        {structureMode ? "Riepilogo tavoli sede" : "Riepilogo serata open"}
+        {structureMode ? "Riepilogo tavoli sede" : "Riepilogo serata"}
       </h2>
 
       {loading && (
@@ -149,13 +149,14 @@ export function TablesSummaryCard({ clubSlug, hasOpenEvent = true }: Props) {
         <div className={styles.sectionStack}>
           {structureMode ? (
             <p className={styles.pageDesc}>
-              Vista strutturale dei tavoli della sede: puoi consultarli e prepararli in qualsiasi momento. Stato live,
-              prenotazioni e pagamenti saranno disponibili quando apri una serata su questa sede.
+              Vista strutturale dei tavoli della sede: programma o apri una serata per vedere qui il contesto operativo
+              (prenotazioni e riepilogo legati alla serata di lavoro).
             </p>
           ) : (
             <>
               <p className={styles.pageDesc}>
-                <strong>Serata open:</strong> {summary.event ? summary.event.name : "Nessuna serata open attiva"}
+                <strong>Serata ({summary.event?.status === "scheduled" ? "programmata" : "aperta"}):</strong>{" "}
+                {summary.event ? summary.event.name : "Nessuna serata attiva"}
               </p>
               {summary.event && (
                 <p className={styles.pageDesc}>
@@ -191,7 +192,7 @@ export function TablesSummaryCard({ clubSlug, hasOpenEvent = true }: Props) {
             <strong>{structureMode ? "Tavoli sulla sede:" : "Tavoli operativi:"}</strong>{" "}
             {summary.operationalTables.count}
           </p>
-          {hasOpenEvent && summary.reservations && (
+          {hasSerataContext && summary.reservations && (
             <>
               <p className={styles.pageDesc} style={{ marginTop: "var(--space-2)" }}>
                 <strong>Prenotazioni (solo operative)</strong>

@@ -26,6 +26,16 @@ export async function getActiveEventForTenant(tenantId: string): Promise<Event |
 }
 
 /**
+ * Serata “di lavoro” per tavoli/prenotazioni/live: prima la serata **open**, altrimenti l’ultima **scheduled**.
+ * Non include draft/closed/cancelled. Una sola fonte di contesto operativo lato club quando non si passa un eventId esplicito.
+ */
+export async function getWorkingEventForTenant(tenantId: string): Promise<Event | null> {
+  const open = await eventsRepo.findOpenByTenantId(tenantId);
+  if (open) return open;
+  return eventsRepo.findLatestScheduledByTenantId(tenantId);
+}
+
+/**
  * Get the current open event for the tenant, or a structured domain failure.
  * Use when the operation requires an active event and must fail cleanly if none exists.
  */

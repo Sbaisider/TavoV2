@@ -27,12 +27,15 @@ const POLYGON_HANDLE_RADIUS_WORLD = 4;
 const POLYGON_EDGE_HIT_THRESHOLD_WORLD = 7;
 const LABEL_DEFAULT_W = 220;
 const LABEL_DEFAULT_H = 30;
+const ROTATE_HANDLE_OFFSET_WORLD = 20;
+const ROTATE_HANDLE_RADIUS_WORLD = 6;
 
 type HitResult =
   | { kind: "vertex"; objectId: string; vertexIndex: number }
   | { kind: "edge"; objectId: string; edgeIndex: number }
   | { kind: "movePolygon"; objectId: string }
   | { kind: "resize"; objectId: string; handle: "nw" | "ne" | "sw" | "se" }
+  | { kind: "rotate"; objectId: string }
   | { kind: "drag"; objectId: string }
   | { kind: "drawPolygon" }
   | { kind: "canvas" }
@@ -134,6 +137,67 @@ function getLabelFrame(label: DocumentObjectLabel): { w: number; h: number } {
   };
 }
 
+function radFromDeg(deg: number): number {
+  return (deg * Math.PI) / 180;
+}
+
+function degFromRad(rad: number): number {
+  return (rad * 180) / Math.PI;
+}
+
+function normalizeDeg(deg: number): number {
+  let d = deg % 360;
+  if (d <= -180) d += 360;
+  if (d > 180) d -= 360;
+  return d;
+}
+
+function getRectLikeMetrics(
+  o: DocumentObject
+): { x: number; y: number; w: number; h: number; rot: number } | null {
+  if (o.type === "LABEL") {
+    const f = getLabelFrame(o);
+    return { x: o.x, y: o.y, w: f.w, h: f.h, rot: o.rotation ?? 0 };
+  }
+  if (o.type === "TABLE") {
+    const w = Math.max(20, o.w ?? 60);
+    const h = Math.max(20, o.h ?? 60);
+    return { x: o.x, y: o.y, w, h, rot: o.rotation ?? 0 };
+  }
+  if (o.type === "SHAPE" && o.kind !== "POLYGON") {
+    const w = Math.max(20, o.w ?? 60);
+    const h = Math.max(20, o.h ?? 24);
+    return { x: o.x, y: o.y, w, h, rot: o.rotation ?? 0 };
+  }
+  return null;
+}
+
+function worldToLocalPoint(
+  world: { x: number; y: number },
+  m: { x: number; y: number; w: number; h: number; rot: number }
+): { x: number; y: number } {
+  const cx = m.x + m.w / 2;
+  const cy = m.y + m.h / 2;
+  const dx = world.x - cx;
+  const dy = world.y - cy;
+  const a = -radFromDeg(m.rot);
+  const cos = Math.cos(a);
+  const sin = Math.sin(a);
+  const rx = dx * cos - dy * sin;
+  const ry = dx * sin + dy * cos;
+  return { x: rx + m.w / 2, y: ry + m.h / 2 };
+}
+
+function rotateVec(x: number, y: number, deg: number): { x: number; y: number } {
+  const a = radFromDeg(deg);
+  const cos = Math.cos(a);
+  const sin = Math.sin(a);
+  return {
+    x: x * cos - y * sin,
+    y: x * sin + y * cos,
+  };
+}
+
 function pointInPolygon(world: { x: number; y: number }, pts: { x: number; y: number }[]): boolean {
   let inside = false;
   const n = pts.length;
@@ -178,44 +242,58 @@ function hitTest(
 ): HitResult {
   for (let i = objects.length - 1; i >= 0; i--) {
     const o = objects[i];
+    const rect = getRectLikeMetrics(o);
+    if (rect && selectedId === o.id) {
+      const local = worldToLocalPoint(world, rect);
+      const rhx = rect.w / 2;
+      const rhy = -ROTATE_HANDLE_OFFSET_WORLD;
+      if (Math.hypot(local.x - rhx, local.y - rhy) <= ROTATE_HANDLE_RADIUS_WORLD + 1) {
+        return { kind: "rotate", objectId: o.id };
+      }
+    }
     if (o.type === "LABEL") {
       const { w, h } = getLabelFrame(o);
       if (selectedId === o.id) {
         const handles: ("nw" | "ne" | "se" | "sw")[] = ["nw", "ne", "se", "sw"];
-        const coords = [[o.x, o.y], [o.x + w, o.y], [o.x + w, o.y + h], [o.x, o.y + h]];
+        const m = { x: o.x, y: o.y, w, h, rot: o.rotation ?? 0 };
+        const local = worldToLocalPoint(world, m);
+        const coords = [[0, 0], [w, 0], [w, h], [0, h]];
         for (let hi = 0; hi < 4; hi++) {
-          const [cx, cy] = coords[hi];
-          if (Math.hypot(world.x - cx, world.y - cy) <= HANDLE_WORLD + 1) {
+          const [cx, cy] = coords[hi]!;
+          if (Math.hypot(local.x - cx, local.y - cy) <= HANDLE_WORLD + 1) {
             return { kind: "resize", objectId: o.id, handle: handles[hi] };
           }
         }
       }
-      if (world.x >= o.x && world.x <= o.x + w && world.y >= o.y && world.y <= o.y + h)
-        return { kind: "drag", objectId: o.id };
+      {
+        const m = { x: o.x, y: o.y, w, h, rot: o.rotation ?? 0 };
+        const local = worldToLocalPoint(world, m);
+        if (local.x >= 0 && local.x <= w && local.y >= 0 && local.y <= h) {
+          return { kind: "drag", objectId: o.id };
+        }
+      }
     }
     if (o.type === "TABLE") {
       const w = Math.max(20, o.w ?? 60);
       const h = Math.max(20, o.h ?? 60);
-      const left = o.x;
-      const top = o.y;
-      const right = o.x + w;
-      const bottom = o.y + h;
       if (selectedId === o.id) {
         const handles: ("nw" | "ne" | "se" | "sw")[] = ["nw", "ne", "se", "sw"];
-        const coords = [
-          [left, top],
-          [right, top],
-          [right, bottom],
-          [left, bottom],
-        ];
+        const m = { x: o.x, y: o.y, w, h, rot: o.rotation ?? 0 };
+        const local = worldToLocalPoint(world, m);
+        const coords = [[0, 0], [w, 0], [w, h], [0, h]];
         for (let hi = 0; hi < 4; hi++) {
-          const [cx, cy] = coords[hi];
-          if (Math.hypot(world.x - cx, world.y - cy) <= HANDLE_WORLD)
+          const [cx, cy] = coords[hi]!;
+          if (Math.hypot(local.x - cx, local.y - cy) <= HANDLE_WORLD)
             return { kind: "resize", objectId: o.id, handle: handles[hi] };
         }
       }
-      if (world.x >= left && world.x <= right && world.y >= top && world.y <= bottom)
-        return { kind: "drag", objectId: o.id };
+      {
+        const m = { x: o.x, y: o.y, w, h, rot: o.rotation ?? 0 };
+        const local = worldToLocalPoint(world, m);
+        if (local.x >= 0 && local.x <= w && local.y >= 0 && local.y <= h) {
+          return { kind: "drag", objectId: o.id };
+        }
+      }
     }
     if (o.type === "SHAPE") {
       if (o.kind === "POLYGON" && o.points && o.points.length >= 3) {
@@ -234,17 +312,24 @@ function hitTest(
         } else if (pointInPolygon(world, o.points)) return { kind: "drag", objectId: o.id };
       } else {
         const w = Math.max(20, o.w ?? 60), h = Math.max(20, o.h ?? 24);
-        const left = o.x, top = o.y, right = o.x + w, bottom = o.y + h;
         if (selectedId === o.id) {
           const handles: ("nw" | "ne" | "se" | "sw")[] = ["nw", "ne", "se", "sw"];
-          const coords = [[left, top], [right, top], [right, bottom], [left, bottom]];
+          const m = { x: o.x, y: o.y, w, h, rot: o.rotation ?? 0 };
+          const local = worldToLocalPoint(world, m);
+          const coords = [[0, 0], [w, 0], [w, h], [0, h]];
           for (let hi = 0; hi < 4; hi++) {
-            const [cx, cy] = coords[hi];
-            if (Math.hypot(world.x - cx, world.y - cy) <= HANDLE_WORLD) return { kind: "resize", objectId: o.id, handle: handles[hi] };
+            const [cx, cy] = coords[hi]!;
+            if (Math.hypot(local.x - cx, local.y - cy) <= HANDLE_WORLD)
+              return { kind: "resize", objectId: o.id, handle: handles[hi] };
           }
         }
-        if (world.x >= left && world.x <= right && world.y >= top && world.y <= bottom)
-          return { kind: "drag", objectId: o.id };
+        {
+          const m = { x: o.x, y: o.y, w, h, rot: o.rotation ?? 0 };
+          const local = worldToLocalPoint(world, m);
+          if (local.x >= 0 && local.x <= w && local.y >= 0 && local.y <= h) {
+            return { kind: "drag", objectId: o.id };
+          }
+        }
       }
     }
   }
@@ -284,6 +369,7 @@ export const FloorPlanTemplateEditor = forwardRef<FloorPlanTemplateEditorHandle,
     const historyPastRef = useRef<FloorPlanDocument[]>([]);
     const historyFutureRef = useRef<FloorPlanDocument[]>([]);
     const isHistoryRestoreRef = useRef(false);
+    const labelTextEditBeforeDocRef = useRef<FloorPlanDocument | null>(null);
     const selectedObject = selectedId ? doc.objects.find((o) => o.id === selectedId) ?? null : null;
 
     const getCanvasPoint = useCallback(
@@ -306,6 +392,21 @@ export const FloorPlanTemplateEditor = forwardRef<FloorPlanTemplateEditorHandle,
       historyPastRef.current = [...historyPastRef.current, cloneDoc(previous)].slice(-HISTORY_LIMIT);
       historyFutureRef.current = [];
     }, []);
+
+    const beginLabelTextEdit = useCallback(() => {
+      if (!labelTextEditBeforeDocRef.current) {
+        labelTextEditBeforeDocRef.current = cloneDoc(doc);
+      }
+    }, [doc]);
+
+    const commitLabelTextEdit = useCallback(() => {
+      const before = labelTextEditBeforeDocRef.current;
+      labelTextEditBeforeDocRef.current = null;
+      if (!before) return;
+      if (JSON.stringify(before) !== JSON.stringify(doc)) {
+        pushHistory(before);
+      }
+    }, [doc, pushHistory]);
 
     const withHistory = useCallback(
       (mutate: (current: FloorPlanDocument) => FloorPlanDocument) => {
@@ -333,9 +434,7 @@ export const FloorPlanTemplateEditor = forwardRef<FloorPlanTemplateEditorHandle,
     const updateObjectNoHistory = useCallback((id: string, patch: Partial<DocumentObject>) => {
       setDoc((d) => ({
         ...d,
-        objects: d.objects.map((o) =>
-          o.id === id ? clampObject({ ...o, ...patch } as DocumentObject, d.canvas.w, d.canvas.h) : o
-        ),
+        objects: d.objects.map((o) => (o.id === id ? ({ ...o, ...patch } as DocumentObject) : o)),
       }));
     }, []);
 
@@ -395,7 +494,7 @@ export const FloorPlanTemplateEditor = forwardRef<FloorPlanTemplateEditorHandle,
       (tool: ToolMode, x: number, y: number) => {
         if (tool === "rect") {
           const id = crypto.randomUUID();
-          setDoc((d) => ({
+          withHistory((d) => ({
             ...d,
             objects: [
               ...d.objects,
@@ -408,7 +507,7 @@ export const FloorPlanTemplateEditor = forwardRef<FloorPlanTemplateEditorHandle,
         }
         if (tool === "ellipse") {
           const id = crypto.randomUUID();
-          setDoc((d) => ({
+          withHistory((d) => ({
             ...d,
             objects: [
               ...d.objects,
@@ -422,7 +521,7 @@ export const FloorPlanTemplateEditor = forwardRef<FloorPlanTemplateEditorHandle,
         if (tool === "label") {
           const id = crypto.randomUUID();
           const initialText = "Nuova label";
-          setDoc((d) => ({
+          withHistory((d) => ({
             ...d,
             objects: [
               ...d.objects,
@@ -436,7 +535,7 @@ export const FloorPlanTemplateEditor = forwardRef<FloorPlanTemplateEditorHandle,
           return;
         }
       },
-      []
+      [withHistory]
     );
 
     const startPolygon = useCallback(() => {
@@ -452,7 +551,7 @@ export const FloorPlanTemplateEditor = forwardRef<FloorPlanTemplateEditorHandle,
         if (!pts || pts.length < 3) return;
         const clamped = clampPolygonPoints(pts, doc.canvas.w, doc.canvas.h);
         const id = crypto.randomUUID();
-        setDoc((d) => ({
+        withHistory((d) => ({
           ...d,
           objects: [...d.objects, { id, type: "SHAPE", kind: "POLYGON", x: 0, y: 0, points: clamped } as DocumentObjectShape],
         }));
@@ -461,20 +560,24 @@ export const FloorPlanTemplateEditor = forwardRef<FloorPlanTemplateEditorHandle,
         setSelectedPanel("object");
         setActiveTool("select");
       },
-      [doc.canvas.h, doc.canvas.w, polygonDrawingPoints]
+      [doc.canvas.h, doc.canvas.w, polygonDrawingPoints, withHistory]
     );
 
     const interactionRef = useRef<{
-    mode: string;
-    targetId?: string;
-    startWorld?: { x: number; y: number };
-    startSnapshot?: unknown;
-    beforeDoc?: FloorPlanDocument;
-    vertexIndex?: number;
-    edgeIndex?: number;
-    handle?: ResizeCorner;
-    backgroundCorner?: ResizeCorner;
-  }>({ mode: "idle" });
+      mode: "idle" | "drag" | "resize" | "rotate" | "moveVertex" | "moveEdge" | "resizeBackground" | "dragBackground";
+      targetId?: string;
+      startWorld?: { x: number; y: number };
+      startSnapshot?: unknown;
+      beforeDoc?: FloorPlanDocument;
+      vertexIndex?: number;
+      edgeIndex?: number;
+      handle?: ResizeCorner;
+      backgroundCorner?: ResizeCorner;
+      // rotate-only
+      rotateCenter?: { x: number; y: number };
+      startRotationDeg?: number;
+      startAngleDeg?: number;
+    }>({ mode: "idle" });
 
     const handlePointerDown = useCallback(
     (e: React.PointerEvent) => {
@@ -545,6 +648,27 @@ export const FloorPlanTemplateEditor = forwardRef<FloorPlanTemplateEditorHandle,
         return;
       }
       if (hit.kind === "drawPolygon") return;
+      if (hit.kind === "rotate") {
+        const o = doc.objects.find((x) => x.id === hit.objectId);
+        if (!o) return;
+        const m = getRectLikeMetrics(o);
+        if (!m) return;
+        const center = { x: m.x + m.w / 2, y: m.y + m.h / 2 };
+        const startAngleDeg = degFromRad(Math.atan2(world.y - center.y, world.x - center.x));
+        interactionRef.current = {
+          mode: "rotate",
+          targetId: o.id,
+          startWorld: world,
+          rotateCenter: center,
+          startRotationDeg: m.rot ?? 0,
+          startAngleDeg,
+          beforeDoc: cloneDoc(doc),
+        };
+        setSelectedId(o.id);
+        setSelectedPanel("object");
+        e.currentTarget.setPointerCapture(e.pointerId);
+        return;
+      }
       if (hit.kind === "drag" || hit.kind === "movePolygon") {
         const o = doc.objects.find((x) => x.id === hit.objectId);
         if (o) {
@@ -567,28 +691,44 @@ export const FloorPlanTemplateEditor = forwardRef<FloorPlanTemplateEditorHandle,
         if (!o) return;
         setSelectedId(o.id);
         setSelectedPanel("object");
-        if (o.type === "LABEL") {
-          const frame = getLabelFrame(o);
-          interactionRef.current = {
-            mode: "resize",
-            targetId: o.id,
-            handle: hit.handle,
-            startWorld: world,
-            startSnapshot: { startLeft: o.x, startTop: o.y, startW: frame.w, startH: frame.h, isLabel: true },
-            beforeDoc: cloneDoc(doc),
-          };
-        } else {
-          const w = o.type === "TABLE" ? Math.max(20, o.w ?? 60) : o.w ?? 60;
-          const h = o.type === "TABLE" ? Math.max(20, o.h ?? 60) : o.h ?? 24;
-          interactionRef.current = {
-            mode: "resize",
-            targetId: o.id,
-            handle: hit.handle,
-            startWorld: world,
-            startSnapshot: { startLeft: o.x, startTop: o.y, startW: w, startH: h },
-            beforeDoc: cloneDoc(doc),
-          };
-        }
+        const m = getRectLikeMetrics(o);
+        if (!m) return;
+        const cornersLocal = {
+          nw: { x: 0, y: 0 },
+          ne: { x: m.w, y: 0 },
+          sw: { x: 0, y: m.h },
+          se: { x: m.w, y: m.h },
+        } as const;
+        const oppositeByHandle = {
+          nw: "se",
+          ne: "sw",
+          sw: "ne",
+          se: "nw",
+        } as const;
+        const opposite = oppositeByHandle[hit.handle];
+        const oppositeLocal = cornersLocal[opposite];
+        const c = { x: m.x + m.w / 2, y: m.y + m.h / 2 };
+        const vec = { x: oppositeLocal.x - m.w / 2, y: oppositeLocal.y - m.h / 2 };
+        const rvec = rotateVec(vec.x, vec.y, m.rot);
+        const anchorWorld = { x: c.x + rvec.x, y: c.y + rvec.y };
+        interactionRef.current = {
+          mode: "resize",
+          targetId: o.id,
+          handle: hit.handle,
+          startWorld: world,
+          startSnapshot: {
+            startLeft: m.x,
+            startTop: m.y,
+            startW: m.w,
+            startH: m.h,
+            startRot: m.rot,
+            anchorWorld,
+            isLabel: o.type === "LABEL",
+            minW: o.type === "LABEL" ? 80 : 20,
+            minH: o.type === "LABEL" ? 24 : 20,
+          },
+          beforeDoc: cloneDoc(doc),
+        };
         e.currentTarget.setPointerCapture(e.pointerId);
       } else if (hit.kind === "vertex" || hit.kind === "edge") {
         if (hit.kind === "edge" && e.altKey) {
@@ -622,7 +762,12 @@ export const FloorPlanTemplateEditor = forwardRef<FloorPlanTemplateEditorHandle,
     (e: React.PointerEvent) => {
       const world = getCanvasPoint(e);
       const hover = hitTest(world, doc.objects, selectedId, false);
-      if (hover.kind === "drag" || hover.kind === "movePolygon" || hover.kind === "resize") {
+      if (
+        hover.kind === "drag" ||
+        hover.kind === "movePolygon" ||
+        hover.kind === "resize" ||
+        hover.kind === "rotate"
+      ) {
         setHoveredId(hover.objectId);
       } else if (hover.kind === "vertex" || hover.kind === "edge") {
         setHoveredId(hover.objectId);
@@ -644,20 +789,75 @@ export const FloorPlanTemplateEditor = forwardRef<FloorPlanTemplateEditorHandle,
           }
         }
       } else if (cur.mode === "resize" && cur.targetId && cur.handle && cur.startWorld && cur.startSnapshot) {
-        const snap = cur.startSnapshot as { startLeft: number; startTop: number; startW: number; startH: number; isLabel?: boolean };
-        const nextRect = resizeFromCorner(
-          { x: snap.startLeft, y: snap.startTop, w: snap.startW, h: snap.startH },
-          cur.handle as ResizeCorner,
-          world,
-          20,
-          20
-        );
-        if (snap.isLabel) {
-          updateObjectNoHistory(cur.targetId, { x: nextRect.x, y: nextRect.y });
-          updateLabelFrame(cur.targetId, { w: nextRect.w, h: nextRect.h }, false);
-        } else {
-          updateObjectNoHistory(cur.targetId, { x: nextRect.x, y: nextRect.y, w: nextRect.w, h: nextRect.h });
+        const snap = cur.startSnapshot as {
+          startLeft: number;
+          startTop: number;
+          startW: number;
+          startH: number;
+          startRot: number;
+          anchorWorld: { x: number; y: number };
+          isLabel?: boolean;
+          minW: number;
+          minH: number;
+        };
+        const vWorld = {
+          x: world.x - snap.anchorWorld.x,
+          y: world.y - snap.anchorWorld.y,
+        };
+        const inv = rotateVec(vWorld.x, vWorld.y, -snap.startRot);
+        const minW = snap.minW;
+        const minH = snap.minH;
+        let w = snap.startW;
+        let h = snap.startH;
+        let topLeftLocal = { x: 0, y: 0 };
+        // Coordinates local to anchor corner, with object local axes.
+        switch (cur.handle as ResizeCorner) {
+          case "se":
+            w = Math.max(minW, inv.x);
+            h = Math.max(minH, inv.y);
+            topLeftLocal = { x: 0, y: 0 };
+            break;
+          case "sw":
+            w = Math.max(minW, -inv.x);
+            h = Math.max(minH, inv.y);
+            topLeftLocal = { x: -w, y: 0 };
+            break;
+          case "ne":
+            w = Math.max(minW, inv.x);
+            h = Math.max(minH, -inv.y);
+            topLeftLocal = { x: 0, y: -h };
+            break;
+          case "nw":
+            w = Math.max(minW, -inv.x);
+            h = Math.max(minH, -inv.y);
+            topLeftLocal = { x: -w, y: -h };
+            break;
         }
+        const topLeftWorldOffset = rotateVec(topLeftLocal.x, topLeftLocal.y, snap.startRot);
+        const nextX = snap.anchorWorld.x + topLeftWorldOffset.x;
+        const nextY = snap.anchorWorld.y + topLeftWorldOffset.y;
+        if (snap.isLabel) {
+          updateObjectNoHistory(cur.targetId, { x: nextX, y: nextY });
+          updateLabelFrame(cur.targetId, { w, h }, false);
+        } else {
+          updateObjectNoHistory(cur.targetId, { x: nextX, y: nextY, w, h });
+        }
+      } else if (
+        cur.mode === "rotate" &&
+        cur.targetId &&
+        cur.rotateCenter &&
+        typeof cur.startRotationDeg === "number" &&
+        typeof cur.startAngleDeg === "number"
+      ) {
+        const nowAngleDeg = degFromRad(
+          Math.atan2(world.y - cur.rotateCenter.y, world.x - cur.rotateCenter.x)
+        );
+        const delta = normalizeDeg(nowAngleDeg - cur.startAngleDeg);
+        let next = cur.startRotationDeg + delta;
+        if (e.shiftKey) {
+          next = Math.round(next / 15) * 15;
+        }
+        updateObjectNoHistory(cur.targetId, { rotation: next } as Partial<DocumentObject>);
       } else if (cur.mode === "moveVertex" && cur.targetId && cur.vertexIndex !== undefined && Array.isArray(cur.startSnapshot)) {
         const pts = (cur.startSnapshot as { x: number; y: number }[]).map((p, i) => (i === cur.vertexIndex ? { x: p.x + world.x - (cur.startWorld!.x), y: p.y + world.y - (cur.startWorld!.y) } : p));
         const clamped = clampPolygonPoints(pts, doc.canvas.w, doc.canvas.h);
@@ -707,6 +907,7 @@ export const FloorPlanTemplateEditor = forwardRef<FloorPlanTemplateEditorHandle,
         if (hit.kind === "drag") {
           const o = doc.objects.find((x) => x.id === hit.objectId);
           if (o?.type === "LABEL") {
+            beginLabelTextEdit();
             setSelectedId(o.id);
             setEditingOriginalText(o.text);
             setEditingLabelId(o.id);
@@ -714,7 +915,7 @@ export const FloorPlanTemplateEditor = forwardRef<FloorPlanTemplateEditorHandle,
           }
         }
       },
-      [doc.objects, getCanvasPoint, selectedId]
+      [doc.objects, getCanvasPoint, selectedId, beginLabelTextEdit]
     );
 
     useEffect(() => {
@@ -993,28 +1194,40 @@ export const FloorPlanTemplateEditor = forwardRef<FloorPlanTemplateEditorHandle,
               )}
               {doc.objects.map((o) => {
                 if (o.type === "LABEL") {
+                  const frame = getLabelFrame(o);
                   return (
-                    <g key={o.id} transform={`translate(${o.x}, ${o.y}) rotate(${o.rotation ?? 0})`}>
+                    <g
+                      key={o.id}
+                      transform={`translate(${o.x}, ${o.y}) rotate(${o.rotation ?? 0} ${frame.w / 2} ${
+                        frame.h / 2
+                      })`}
+                    >
                       {editingLabelId === o.id ? (
-                        <foreignObject x={0} y={-2} width={getLabelFrame(o).w} height={Math.max(34, getLabelFrame(o).h)}>
+                        <foreignObject x={0} y={-2} width={frame.w} height={Math.max(34, frame.h)}>
                           <input
                             className={styles.inlineInput}
                             autoFocus
                             value={o.text}
-                            onChange={(ev) => updateObject(o.id, { text: ev.target.value } as Partial<DocumentObject>)}
+                            onChange={(ev) => {
+                              beginLabelTextEdit();
+                              updateObjectNoHistory(o.id, { text: ev.target.value } as Partial<DocumentObject>);
+                            }}
                             onBlur={() => {
+                              commitLabelTextEdit();
                               setEditingLabelId(null);
                               setEditingOriginalText(null);
                             }}
                             onKeyDown={(ev) => {
                               if (ev.key === "Enter") {
+                                commitLabelTextEdit();
                                 setEditingLabelId(null);
                                 setEditingOriginalText(null);
                               }
                               if (ev.key === "Escape") {
                                 if (editingOriginalText != null) {
-                                  updateObject(o.id, { text: editingOriginalText } as Partial<DocumentObject>);
+                                  updateObjectNoHistory(o.id, { text: editingOriginalText } as Partial<DocumentObject>);
                                 }
+                                labelTextEditBeforeDocRef.current = null;
                                 setEditingLabelId(null);
                                 setEditingOriginalText(null);
                               }
@@ -1036,8 +1249,8 @@ export const FloorPlanTemplateEditor = forwardRef<FloorPlanTemplateEditorHandle,
                           <rect
                             x={-3}
                             y={-3}
-                            width={getLabelFrame(o).w + 6}
-                            height={getLabelFrame(o).h + 6}
+                            width={frame.w + 6}
+                            height={frame.h + 6}
                             fill="none"
                             stroke={selectedId === o.id ? "var(--accent)" : "#9ca3af"}
                             strokeWidth={selectedId === o.id ? 2 : 1.25}
@@ -1046,9 +1259,9 @@ export const FloorPlanTemplateEditor = forwardRef<FloorPlanTemplateEditorHandle,
                           {selectedId === o.id
                             ? [
                                 [0, 0],
-                                [getLabelFrame(o).w, 0],
-                                [getLabelFrame(o).w, getLabelFrame(o).h],
-                                [0, getLabelFrame(o).h],
+                                [frame.w, 0],
+                                [frame.w, frame.h],
+                                [0, frame.h],
                               ].map(([hx, hy], idx) => (
                                 <circle
                                   key={`lh-${idx}`}
@@ -1061,6 +1274,36 @@ export const FloorPlanTemplateEditor = forwardRef<FloorPlanTemplateEditorHandle,
                                 />
                               ))
                             : null}
+                          {selectedId === o.id ? (
+                            <>
+                              <line
+                                x1={frame.w / 2}
+                                y1={0}
+                                x2={frame.w / 2}
+                                y2={-ROTATE_HANDLE_OFFSET_WORLD}
+                                stroke="rgba(245,210,106,0.9)"
+                                strokeWidth={1.5}
+                              />
+                              <circle
+                                cx={frame.w / 2}
+                                cy={-ROTATE_HANDLE_OFFSET_WORLD}
+                                r={ROTATE_HANDLE_RADIUS_WORLD}
+                                fill="#f5d26a"
+                                stroke="#0b0f17"
+                                strokeWidth={1.5}
+                              />
+                              <text
+                                x={frame.w / 2}
+                                y={-ROTATE_HANDLE_OFFSET_WORLD + 4}
+                                textAnchor="middle"
+                                fontSize={12}
+                                fill="#0b0f17"
+                                pointerEvents="none"
+                              >
+                                ↻
+                              </text>
+                            </>
+                          ) : null}
                         </>
                       )}
                     </g>
@@ -1071,7 +1314,7 @@ export const FloorPlanTemplateEditor = forwardRef<FloorPlanTemplateEditorHandle,
                   const h = Math.max(20, o.h ?? 60);
                   const isSelected = selectedId === o.id;
                   return (
-                    <g key={o.id} transform={`translate(${o.x}, ${o.y}) rotate(${o.rotation ?? 0})`}>
+                    <g key={o.id} transform={`translate(${o.x}, ${o.y}) rotate(${o.rotation ?? 0} ${w / 2} ${h / 2})`}>
                       <rect
                         x={0}
                         y={0}
@@ -1108,6 +1351,36 @@ export const FloorPlanTemplateEditor = forwardRef<FloorPlanTemplateEditorHandle,
                             strokeWidth={2}
                           />
                         ))}
+                      {isSelected ? (
+                        <>
+                          <line
+                            x1={w / 2}
+                            y1={0}
+                            x2={w / 2}
+                            y2={-ROTATE_HANDLE_OFFSET_WORLD}
+                            stroke="rgba(245,210,106,0.9)"
+                            strokeWidth={1.5}
+                          />
+                          <circle
+                            cx={w / 2}
+                            cy={-ROTATE_HANDLE_OFFSET_WORLD}
+                            r={ROTATE_HANDLE_RADIUS_WORLD}
+                            fill="#f5d26a"
+                            stroke="#0b0f17"
+                            strokeWidth={1.5}
+                          />
+                          <text
+                            x={w / 2}
+                            y={-ROTATE_HANDLE_OFFSET_WORLD + 4}
+                            textAnchor="middle"
+                            fontSize={12}
+                            fill="#0b0f17"
+                            pointerEvents="none"
+                          >
+                            ↻
+                          </text>
+                        </>
+                      ) : null}
                     </g>
                   );
                 }
@@ -1140,7 +1413,7 @@ export const FloorPlanTemplateEditor = forwardRef<FloorPlanTemplateEditorHandle,
                   const isSelected = selectedId === o.id;
                   if (o.kind === "ELLIPSE") {
                     return (
-                      <g key={o.id} transform={`translate(${o.x + w/2}, ${o.y + h/2}) rotate(${o.rotation ?? 0}) translate(${-w/2}, ${-h/2})`}>
+                      <g key={o.id} transform={`translate(${o.x}, ${o.y}) rotate(${o.rotation ?? 0} ${w / 2} ${h / 2})`}>
                         <ellipse
                           cx={w/2}
                           cy={h/2}
@@ -1153,11 +1426,41 @@ export const FloorPlanTemplateEditor = forwardRef<FloorPlanTemplateEditorHandle,
                         {isSelected && [["nw",0,0],["ne",w,0],["sw",0,h],["se",w,h]].map(([handle, cx, cy]) => (
                           <circle key={String(handle)} cx={cx} cy={cy} r={HANDLE_WORLD} fill="#f5d26a" stroke="#0b0f17" strokeWidth={2} />
                         ))}
+                        {isSelected ? (
+                          <>
+                            <line
+                              x1={w / 2}
+                              y1={0}
+                              x2={w / 2}
+                              y2={-ROTATE_HANDLE_OFFSET_WORLD}
+                              stroke="rgba(245,210,106,0.9)"
+                              strokeWidth={1.5}
+                            />
+                            <circle
+                              cx={w / 2}
+                              cy={-ROTATE_HANDLE_OFFSET_WORLD}
+                              r={ROTATE_HANDLE_RADIUS_WORLD}
+                              fill="#f5d26a"
+                              stroke="#0b0f17"
+                              strokeWidth={1.5}
+                            />
+                            <text
+                              x={w / 2}
+                              y={-ROTATE_HANDLE_OFFSET_WORLD + 4}
+                              textAnchor="middle"
+                              fontSize={12}
+                              fill="#0b0f17"
+                              pointerEvents="none"
+                            >
+                              ↻
+                            </text>
+                          </>
+                        ) : null}
                       </g>
                     );
                   }
                   return (
-                    <g key={o.id} transform={`translate(${o.x}, ${o.y}) rotate(${o.rotation ?? 0})`}>
+                    <g key={o.id} transform={`translate(${o.x}, ${o.y}) rotate(${o.rotation ?? 0} ${w / 2} ${h / 2})`}>
                       <rect
                         x={0}
                         y={0}
@@ -1170,6 +1473,36 @@ export const FloorPlanTemplateEditor = forwardRef<FloorPlanTemplateEditorHandle,
                       {isSelected && [["nw",0,0],["ne",w,0],["sw",0,h],["se",w,h]].map(([handle, hx, hy]) => (
                         <circle key={String(handle)} cx={hx} cy={hy} r={HANDLE_WORLD} fill="#f5d26a" stroke="#0b0f17" strokeWidth={2} />
                       ))}
+                      {isSelected ? (
+                        <>
+                          <line
+                            x1={w / 2}
+                            y1={0}
+                            x2={w / 2}
+                            y2={-ROTATE_HANDLE_OFFSET_WORLD}
+                            stroke="rgba(245,210,106,0.9)"
+                            strokeWidth={1.5}
+                          />
+                          <circle
+                            cx={w / 2}
+                            cy={-ROTATE_HANDLE_OFFSET_WORLD}
+                            r={ROTATE_HANDLE_RADIUS_WORLD}
+                            fill="#f5d26a"
+                            stroke="#0b0f17"
+                            strokeWidth={1.5}
+                          />
+                          <text
+                            x={w / 2}
+                            y={-ROTATE_HANDLE_OFFSET_WORLD + 4}
+                            textAnchor="middle"
+                            fontSize={12}
+                            fill="#0b0f17"
+                            pointerEvents="none"
+                          >
+                            ↻
+                          </text>
+                        </>
+                      ) : null}
                     </g>
                   );
                 }
@@ -1291,6 +1624,21 @@ export const FloorPlanTemplateEditor = forwardRef<FloorPlanTemplateEditorHandle,
                 />
               </div>
             </div>
+            {selectedObject.type !== "SHAPE" || selectedObject.kind !== "POLYGON" ? (
+              <div className={styles.field} style={{ marginTop: 8 }}>
+                <label className={styles.fieldLabel}>Rotation (deg)</label>
+                <input
+                  className={styles.fieldInput}
+                  type="number"
+                  value={selectedObject.rotation ?? 0}
+                  onChange={(e) =>
+                    updateObject(selectedObject.id, {
+                      rotation: Number(e.target.value) || 0,
+                    } as Partial<DocumentObject>)
+                  }
+                />
+              </div>
+            ) : null}
             {selectedObject.type === "TABLE" ? (
               <div style={{ marginTop: 8 }}>
                 <label className={styles.fieldLabel}>Codice (tavolo operativo)</label>
@@ -1377,7 +1725,11 @@ export const FloorPlanTemplateEditor = forwardRef<FloorPlanTemplateEditorHandle,
                 <input
                   className={styles.fieldInput}
                   value={selectedObject.text}
-                  onChange={(e) => updateObject(selectedObject.id, { text: e.target.value } as Partial<DocumentObject>)}
+                  onFocus={() => beginLabelTextEdit()}
+                  onChange={(e) =>
+                    updateObjectNoHistory(selectedObject.id, { text: e.target.value } as Partial<DocumentObject>)
+                  }
+                  onBlur={() => commitLabelTextEdit()}
                 />
                 <label className={styles.fieldLabel} style={{ marginTop: 8 }}>
                   Font size

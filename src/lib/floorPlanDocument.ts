@@ -71,6 +71,11 @@ export type DocumentObjectTable = {
 
 export type DocumentObject = DocumentObjectShape | DocumentObjectLabel | DocumentObjectTable;
 
+function normalizeRotation(value: unknown): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) return 0;
+  return value;
+}
+
 function isDocumentObjectTable(o: unknown): o is DocumentObjectTable {
   if (!o || typeof o !== "object") return false;
   const t = o as DocumentObjectTable;
@@ -138,17 +143,40 @@ export function parseDocumentJson(json: string): FloorPlanDocument {
         h: typeof parsed.background?.h === "number" ? parsed.background.h : canvasH,
       },
       objects: Array.isArray(parsed.objects)
-        ? parsed.objects.filter((o): o is DocumentObject => {
-            if (o == null || typeof o !== "object" || typeof (o as { id?: string }).id !== "string") {
-              return false;
-            }
-            if ((o as DocumentObjectLabel).type === "LABEL") return true;
-            if (isDocumentObjectTable(o)) return true;
-            return (
-              (o as DocumentObjectShape).type === "SHAPE" &&
-              ["RECT", "ELLIPSE", "POLYGON"].includes((o as DocumentObjectShape).kind)
-            );
-          })
+        ? parsed.objects
+            .map((o): DocumentObject | null => {
+              if (o == null || typeof o !== "object" || typeof (o as { id?: string }).id !== "string") {
+                return null;
+              }
+              if ((o as DocumentObjectLabel).type === "LABEL") {
+                const l = o as DocumentObjectLabel;
+                if (typeof l.x !== "number" || typeof l.y !== "number") return null;
+                return {
+                  ...l,
+                  rotation: normalizeRotation(l.rotation),
+                };
+              }
+              if (isDocumentObjectTable(o)) {
+                const t = o as DocumentObjectTable;
+                return {
+                  ...t,
+                  rotation: normalizeRotation(t.rotation),
+                };
+              }
+              if (
+                (o as DocumentObjectShape).type === "SHAPE" &&
+                ["RECT", "ELLIPSE", "POLYGON"].includes((o as DocumentObjectShape).kind)
+              ) {
+                const s = o as DocumentObjectShape;
+                if (typeof s.x !== "number" || typeof s.y !== "number") return null;
+                return {
+                  ...s,
+                  rotation: normalizeRotation(s.rotation),
+                };
+              }
+              return null;
+            })
+            .filter((o): o is DocumentObject => o !== null)
         : [],
     };
     return doc;
@@ -240,6 +268,7 @@ export function clampObject(
       ...obj,
       x: Math.max(m, Math.min(canvasW - m - w, obj.x)),
       y: Math.max(m, Math.min(canvasH - m - h, obj.y)),
+      rotation: normalizeRotation(obj.rotation),
     };
   }
   if (obj.type === "TABLE") {
@@ -259,7 +288,7 @@ export function clampObject(
   if (obj.type === "SHAPE") {
     if (obj.kind === "POLYGON" && obj.points?.length) {
       const clamped = clampPolygonPoints(obj.points, canvasW, canvasH);
-      return { ...obj, points: clamped };
+      return { ...obj, points: clamped, rotation: normalizeRotation(obj.rotation) };
     }
     const w = Math.max(20, obj.w ?? 60);
     const h = Math.max(20, obj.h ?? 24);
@@ -269,6 +298,7 @@ export function clampObject(
       y: Math.max(m, Math.min(canvasH - m - h, obj.y)),
       w,
       h,
+      rotation: normalizeRotation(obj.rotation),
     };
   }
   return obj;

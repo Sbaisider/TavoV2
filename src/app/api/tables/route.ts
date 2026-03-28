@@ -82,8 +82,8 @@ export async function GET(request: NextRequest) {
 
 /**
  * POST /api/tables — create a table.
- * Richiesti: tenantId, code; serve locationId oppure floorplanId (per derivare la sede dalla piantina).
- * floorplanId opzionale se locationId è valorizzato; se entrambi, la piantina deve essere della stessa sede.
+ * Richiesti: tenantId, code. Opzionale: locationId, floorplanId, ecc.
+ * Senza locationId né floorplanId: tavolo di club senza sede (location_id NULL).
  */
 export async function POST(request: NextRequest) {
   const requestId = getOrCreateRequestId(request.headers);
@@ -118,21 +118,29 @@ export async function POST(request: NextRequest) {
   const bodyLoc = typeof bodyLocationId === "string" ? bodyLocationId.trim() : "";
   const bodyFp = typeof bodyFloorplanId === "string" ? bodyFloorplanId.trim() : "";
 
-  if (!bodyLoc && !bodyFp) {
+  const ctx = await requireTenantRole(tenantId, auth.session, ALLOWED_ROLES);
+  if (!ctx) {
     return NextResponse.json(
-      jsonErrorStructured(
-        "BAD_REQUEST",
-        "Specificare locationId oppure floorplanId per ancorare il tavolo alla sede",
-        requestId
-      ),
+      jsonErrorStructured("FORBIDDEN", "Solo owner o manager possono creare tavoli", requestId),
+      { status: 403 }
+    );
+  }
+
+  const trimmedCode = code.trim();
+  if (!trimmedCode) {
+    return NextResponse.json(
+      jsonErrorStructured("BAD_REQUEST", "Il codice tavolo è obbligatorio", requestId),
       { status: 400 }
     );
   }
 
-  let resolvedLocationId: string;
-  let resolvedFloorplanId: string | null = bodyFp || null;
+  let resolvedLocationId: string | null;
+  let resolvedFloorplanId: string | null;
 
-  if (bodyFp) {
+  if (!bodyLoc && !bodyFp) {
+    resolvedLocationId = null;
+    resolvedFloorplanId = null;
+  } else if (bodyFp) {
     const floorplan = await floorplansRepo.getById(bodyFp);
     if (!floorplan || floorplan.tenantId !== tenantId) {
       return NextResponse.json(
@@ -151,6 +159,7 @@ export async function POST(request: NextRequest) {
       );
     }
     resolvedLocationId = floorplan.locationId;
+    resolvedFloorplanId = bodyFp;
   } else {
     const loc = await locationsRepo.getById(bodyLoc);
     if (!loc || loc.tenantId !== tenantId) {
@@ -163,36 +172,34 @@ export async function POST(request: NextRequest) {
     resolvedFloorplanId = null;
   }
 
-  const ctx = await requireTenantRole(tenantId, auth.session, ALLOWED_ROLES);
-  if (!ctx) {
-    return NextResponse.json(
-      jsonErrorStructured("FORBIDDEN", "Solo owner o manager possono creare tavoli", requestId),
-      { status: 403 }
+  if (resolvedLocationId === null) {
+    const dupClub = await venueTablesRepo.findByTenantIdNullLocationAndCode(tenantId, trimmedCode);
+    if (dupClub) {
+      return NextResponse.json(
+        jsonErrorStructured(
+          "DUPLICATE_CODE",
+          "Un tavolo con questo codice esiste già tra i tavoli senza sede",
+          requestId
+        ),
+        { status: 409 }
+      );
+    }
+  } else {
+    const dupLoc = await venueTablesRepo.findByTenantIdLocationIdAndCode(
+      tenantId,
+      resolvedLocationId,
+      trimmedCode
     );
-  }
-
-  const trimmedCode = code.trim();
-  if (!trimmedCode) {
-    return NextResponse.json(
-      jsonErrorStructured("BAD_REQUEST", "Il codice tavolo è obbligatorio", requestId),
-      { status: 400 }
-    );
-  }
-
-  const dupLoc = await venueTablesRepo.findByTenantIdLocationIdAndCode(
-    tenantId,
-    resolvedLocationId,
-    trimmedCode
-  );
-  if (dupLoc) {
-    return NextResponse.json(
-      jsonErrorStructured(
-        "DUPLICATE_CODE",
-        "Un tavolo con questo codice esiste già per questa sede",
-        requestId
-      ),
-      { status: 409 }
-    );
+    if (dupLoc) {
+      return NextResponse.json(
+        jsonErrorStructured(
+          "DUPLICATE_CODE",
+          "Un tavolo con questo codice esiste già per questa sede",
+          requestId
+        ),
+        { status: 409 }
+      );
+    }
   }
 
   const id = crypto.randomUUID();
@@ -215,7 +222,18 @@ export async function POST(request: NextRequest) {
         ? floorplanObjectId.trim() || null
         : null;
 
-  if (!floorplanObjectIdVal) {
+  if (resolvedLocationId === null && floorplanObjectIdVal) {
+    return NextResponse.json(
+      jsonErrorStructured(
+        "BAD_REQUEST",
+        "Tavolo senza sede: non usare floorplanObjectId",
+        requestId
+      ),
+      { status: 400 }
+    );
+  }
+
+  if (!floorplanObjectIdVal && resolvedLocationId !== null) {
     const readiness = await getFloorplanMapReadinessForLocation(tenantId, resolvedLocationId);
     if (readiness.mapEnabled) {
       return NextResponse.json(

@@ -1,5 +1,5 @@
 import { db } from "@/db";
-import { floorplanRequests } from "@/db/schema";
+import { floorplanRequests, tenants } from "@/db/schema";
 import { eq, desc } from "drizzle-orm";
 import type { FloorplanRequest } from "@/db/schema";
 
@@ -24,6 +24,29 @@ export type UpdateFloorplanRequest = Partial<
 /** List all requests (platform-admin). Newest first. */
 export async function listAll(): Promise<FloorplanRequest[]> {
   return db.select().from(floorplanRequests).orderBy(desc(floorplanRequests.createdAt));
+}
+
+/** List all requests with tenant display name (platform-admin). Newest first. */
+export async function listAllForAdmin(): Promise<Array<FloorplanRequest & { tenantName: string | null }>> {
+  return db
+    .select({
+      id: floorplanRequests.id,
+      tenantId: floorplanRequests.tenantId,
+      requestedByUserId: floorplanRequests.requestedByUserId,
+      locationId: floorplanRequests.locationId,
+      noteFromUser: floorplanRequests.noteFromUser,
+      status: floorplanRequests.status,
+      reviewedAt: floorplanRequests.reviewedAt,
+      reviewedByUserId: floorplanRequests.reviewedByUserId,
+      noteFromAdmin: floorplanRequests.noteFromAdmin,
+      assignedTemplateId: floorplanRequests.assignedTemplateId,
+      createdFloorplanId: floorplanRequests.createdFloorplanId,
+      createdAt: floorplanRequests.createdAt,
+      tenantName: tenants.name,
+    })
+    .from(floorplanRequests)
+    .leftJoin(tenants, eq(floorplanRequests.tenantId, tenants.id))
+    .orderBy(desc(floorplanRequests.createdAt));
 }
 
 /** List requests by tenant (club owner/manager). */

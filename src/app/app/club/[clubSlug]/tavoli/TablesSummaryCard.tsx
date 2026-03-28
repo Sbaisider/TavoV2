@@ -7,7 +7,7 @@ type OperationalTableAuditRow = {
   id: string;
   code: string;
   name: string | null;
-  locationId: string;
+  locationId: string | null;
   floorplanId: string | null;
   floorplanObjectId: string | null;
 };

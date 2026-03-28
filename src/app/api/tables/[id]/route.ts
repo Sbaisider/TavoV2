@@ -5,6 +5,8 @@ import { requireAuth } from "@/lib/auth";
 import { requireMembership, requireTenantRole } from "@/lib/rbac";
 import * as venueTablesRepo from "@/repos/venue-tables.repo";
 import * as floorplansRepo from "@/repos/floorplans.repo";
+import * as tableReservationsRepo from "@/repos/table-reservations.repo";
+import * as eventTableLiveRepo from "@/repos/event-table-live.repo";
 import { FLOORPLAN_CONFIG_ROLES } from "@/lib/session";
 
 /** Club roles allowed to update tables (owner/manager only). */
@@ -86,11 +88,10 @@ export async function PATCH(request: NextRequest, { params }: Params) {
   if (body.code !== undefined && typeof body.code === "string") {
     const code = body.code.trim();
     if (code) {
-      const existing = await venueTablesRepo.findByTenantIdLocationIdAndCode(
-        row.tenantId,
-        row.locationId,
-        code
-      );
+      const existing =
+        row.locationId == null
+          ? await venueTablesRepo.findByTenantIdNullLocationAndCode(row.tenantId, code)
+          : await venueTablesRepo.findByTenantIdLocationIdAndCode(row.tenantId, row.locationId, code);
       if (existing && existing.id !== id) {
         return NextResponse.json(
           jsonErrorStructured(
@@ -158,4 +159,52 @@ export async function PATCH(request: NextRequest, { params }: Params) {
   await venueTablesRepo.update(id, updates);
   const updated = await venueTablesRepo.getById(id);
   return NextResponse.json(jsonSuccess(updated ?? row, requestId));
+}
+
+/** DELETE /api/tables/:id — elimina tavolo solo se non esistono prenotazioni su di esso. */
+export async function DELETE(request: NextRequest, { params }: Params) {
+  const requestId = getOrCreateRequestId(request.headers);
+  const auth = await requireAuth(request);
+  if (!auth.session) {
+    return NextResponse.json(
+      jsonErrorStructured("UNAUTHORIZED", "Sessione richiesta", requestId),
+      { status: 401 }
+    );
+  }
+
+  const { id } = await params;
+  const row = await venueTablesRepo.getById(id);
+  if (!row) {
+    return NextResponse.json(
+      jsonErrorStructured("NOT_FOUND", "Tavolo non trovato", requestId),
+      { status: 404 }
+    );
+  }
+
+  const ctx = await requireTenantRole(row.tenantId, auth.session, ALLOWED_ROLES);
+  if (!ctx) {
+    return NextResponse.json(
+      jsonErrorStructured("FORBIDDEN", "Solo owner o manager possono eliminare tavoli", requestId),
+      { status: 403 }
+    );
+  }
+
+  const counts = await tableReservationsRepo.countByVenueTableIds([id]);
+  const reservationCount = counts.get(id) ?? 0;
+  if (reservationCount > 0) {
+    return NextResponse.json(
+      jsonErrorStructured(
+        "HAS_RESERVATIONS",
+        `Impossibile eliminare: ci sono ${reservationCount} prenotazione/i attive collegate a questo tavolo (escluse quelle annullate).`,
+        requestId,
+        { reservationCount }
+      ),
+      { status: 409 }
+    );
+  }
+
+  await tableReservationsRepo.deleteAllByVenueTableId(id);
+  await eventTableLiveRepo.deleteAllByVenueTableForTenant(row.tenantId, id);
+  await venueTablesRepo.removeById(id);
+  return NextResponse.json(jsonSuccess({ deleted: true }, requestId));
 }

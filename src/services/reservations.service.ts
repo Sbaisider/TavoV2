@@ -195,12 +195,100 @@ export async function listReservations(
   };
 }
 
+export const PAX_PAYMENT_METHODS = ["carta", "contanti"] as const;
+export type PaxPaymentMethod = (typeof PAX_PAYMENT_METHODS)[number];
+
+function normalizePaxPaymentJson(
+  pax: number,
+  raw: unknown
+): { ok: true; value: string | null } | { ok: false; message: string } {
+  if (pax <= 0) {
+    return { ok: true, value: null };
+  }
+  if (raw === undefined || raw === null) {
+    return {
+      ok: true,
+      value: JSON.stringify(Array<PaxPaymentMethod>(pax).fill("contanti")),
+    };
+  }
+  if (!Array.isArray(raw)) {
+    return { ok: false, message: "paxPaymentMethods deve essere un array" };
+  }
+  if (raw.length !== pax) {
+    return {
+      ok: false,
+      message: `paxPaymentMethods deve contenere esattamente ${pax} valori (uno per ogni pax)`,
+    };
+  }
+  const out: PaxPaymentMethod[] = [];
+  for (let i = 0; i < pax; i++) {
+    const m = raw[i];
+    if (m !== "carta" && m !== "contanti") {
+      return {
+        ok: false,
+        message: 'Ogni pagamento deve essere "carta" o "contanti"',
+      };
+    }
+    out.push(m);
+  }
+  return { ok: true, value: JSON.stringify(out) };
+}
+
+function roundMoney(n: number): number {
+  return Math.round(n * 100) / 100;
+}
+
+function normalizePaxPricesJson(
+  pax: number,
+  raw: unknown
+): { ok: true; value: string | null } | { ok: false; message: string } {
+  if (pax <= 0) {
+    return { ok: true, value: null };
+  }
+  if (raw === undefined || raw === null) {
+    return { ok: true, value: JSON.stringify(Array(pax).fill(0)) };
+  }
+  if (!Array.isArray(raw)) {
+    return { ok: false, message: "paxPrices deve essere un array" };
+  }
+  if (raw.length !== pax) {
+    return {
+      ok: false,
+      message: `paxPrices deve contenere esattamente ${pax} valori (uno per ogni pax)`,
+    };
+  }
+  const out: number[] = [];
+  for (let i = 0; i < pax; i++) {
+    const v = raw[i];
+    const n = typeof v === "number" && !Number.isNaN(v) ? v : Number(v);
+    if (!Number.isFinite(n) || n < 0) {
+      return {
+        ok: false,
+        message: "Ogni prezzo deve essere un numero ≥ 0",
+      };
+    }
+    if (n > 1_000_000) {
+      return { ok: false, message: "Prezzo non valido (troppo alto)" };
+    }
+    out.push(roundMoney(n));
+  }
+  return { ok: true, value: JSON.stringify(out) };
+}
+
 export type CreateReservationPayload = {
   venueTableId: string;
   guestName?: string | null;
   pax?: number | null;
   notes?: string | null;
   eventId?: string | null;
+  /** Nome PR (testo libero; account PR in seguito). */
+  prName?: string | null;
+  /** Zona operativa (testo libero). */
+  zone?: string | null;
+  /** Un elemento per ogni pax quando pax > 0. */
+  paxPaymentMethods?: PaxPaymentMethod[] | null;
+  /** Importo EUR per ogni pax (stessa lunghezza di `pax`). */
+  paxPrices?: number[] | null;
 };
 
 export type CreateReservationResult =
@@ -255,12 +343,21 @@ export async function createReservation(
       message: "Tavolo non trovato o non appartiene a questo club",
     };
   }
-  if (venueTable.locationId !== eventLocationId) {
+  const evLoc = (eventLocationId || "").trim() || null;
+  const vtLoc = venueTable.locationId?.trim() || null;
+  if (vtLoc != null && evLoc != null && vtLoc !== evLoc) {
     return {
       ok: false,
       code: VENUE_TABLE_LOCATION_MISMATCH_CODE,
       message:
         "Il tavolo non appartiene alla stessa sede dell'evento (venue_table.location_id !== event.location_id).",
+    };
+  }
+  if (vtLoc != null && !evLoc) {
+    return {
+      ok: false,
+      code: VENUE_TABLE_LOCATION_MISMATCH_CODE,
+      message: "L'evento non ha una sede ma il tavolo è legato a una sede.",
     };
   }
 
@@ -284,6 +381,19 @@ export async function createReservation(
     ? Math.round(Number(payload.pax))
     : 0;
 
+  const paxPay = normalizePaxPaymentJson(pax, payload.paxPaymentMethods);
+  if (!paxPay.ok) {
+    return { ok: false, code: "BAD_REQUEST", message: paxPay.message };
+  }
+
+  const paxPrices = normalizePaxPricesJson(pax, payload.paxPrices);
+  if (!paxPrices.ok) {
+    return { ok: false, code: "BAD_REQUEST", message: paxPrices.message };
+  }
+
+  const prName = payload.prName?.trim() || null;
+  const zone = payload.zone?.trim() || null;
+
   await tableReservationsRepo.create({
     id,
     tenantId,
@@ -293,6 +403,10 @@ export async function createReservation(
     pax,
     status: "RESERVED",
     notes: payload.notes?.trim() || null,
+    prName,
+    zone,
+    paxPaymentJson: paxPay.value,
+    paxPricesJson: paxPrices.value,
     createdAt: now,
     updatedAt: now,
   });
@@ -318,6 +432,226 @@ export async function createReservation(
   }
 
   return { ok: true, reservation: await enrichSingleReservationForTenant(tenantId, row) };
+}
+
+/**
+ * Dopo spostamento o eliminazione, ricalcola la riga live del tavolo in base alle prenotazioni rimanenti.
+ */
+export async function reconcileLiveForVenueTableInEvent(
+  tenantId: string,
+  eventId: string,
+  venueTableId: string
+): Promise<boolean> {
+  const rows = await tableReservationsRepo.listByTenantEventAndVenueTable(
+    tenantId,
+    eventId,
+    venueTableId
+  );
+  for (const r of rows) {
+    const enriched = await enrichSingleReservationForTenant(tenantId, r);
+    if (venueTableIdHeldByOperationalReservation(enriched.operationalMatter, enriched.status)) {
+      return liveTableService.reconcileLiveRowForReservation(tenantId, r);
+    }
+  }
+  return liveTableService.clearLiveHoldForVenueTable(tenantId, eventId, venueTableId);
+}
+
+export type UpdateReservationPayload = {
+  venueTableId: string;
+  guestName?: string | null;
+  pax?: number | null;
+  notes?: string | null;
+  prName?: string | null;
+  zone?: string | null;
+  paxPaymentMethods?: PaxPaymentMethod[] | null;
+  paxPrices?: number[] | null;
+};
+
+export async function updateReservation(
+  tenantId: string,
+  reservationId: string,
+  payload: UpdateReservationPayload
+): Promise<CreateReservationResult> {
+  const row = await tableReservationsRepo.getByIdAndTenantId(reservationId, tenantId);
+  if (!row) {
+    return { ok: false, code: RESERVATION_NOT_FOUND_CODE, message: "Prenotazione non trovata" };
+  }
+
+  const operable = await liveContext.requireEventOperableForSerata(tenantId, row.eventId);
+  if (!operable.ok) {
+    return { ok: false, code: operable.code, message: operable.message };
+  }
+
+  const enriched = await enrichSingleReservationForTenant(tenantId, row);
+  if (enriched.operationalMatter !== "ACTIVE") {
+    return {
+      ok: false,
+      code: RESERVATION_NOT_OPERABLE_CODE,
+      message:
+        "Impossibile modificare questa prenotazione (non operativa o annullata).",
+    };
+  }
+
+  const event = await eventsRepo.getById(row.eventId);
+  if (!event || event.tenantId !== tenantId) {
+    return { ok: false, code: "EVENT_NOT_FOUND", message: "Evento non trovato" };
+  }
+  const eventLocationId = normalizeLocationId(event.locationId);
+
+  const venueTableId = payload.venueTableId.trim();
+  if (!venueTableId) {
+    return { ok: false, code: "BAD_REQUEST", message: "venueTableId è obbligatorio" };
+  }
+
+  const venueTable = await venueTablesRepo.getByIdAndTenantId(venueTableId, tenantId);
+  if (!venueTable) {
+    return {
+      ok: false,
+      code: "VENUE_TABLE_NOT_FOUND",
+      message: "Tavolo non trovato o non appartiene a questo club",
+    };
+  }
+
+  const evLoc = (eventLocationId || "").trim() || null;
+  const vtLoc = venueTable.locationId?.trim() || null;
+  if (vtLoc != null && evLoc != null && vtLoc !== evLoc) {
+    return {
+      ok: false,
+      code: VENUE_TABLE_LOCATION_MISMATCH_CODE,
+      message:
+        "Il tavolo non appartiene alla stessa sede dell'evento (venue_table.location_id !== event.location_id).",
+    };
+  }
+  if (vtLoc != null && !evLoc) {
+    return {
+      ok: false,
+      code: VENUE_TABLE_LOCATION_MISMATCH_CODE,
+      message: "L'evento non ha una sede ma il tavolo è legato a una sede.",
+    };
+  }
+
+  const pax = Number.isFinite(Number(payload.pax)) && Number(payload.pax) >= 0
+    ? Math.round(Number(payload.pax))
+    : 0;
+
+  const paxPay = normalizePaxPaymentJson(pax, payload.paxPaymentMethods);
+  if (!paxPay.ok) {
+    return { ok: false, code: "BAD_REQUEST", message: paxPay.message };
+  }
+
+  const paxPricesNorm = normalizePaxPricesJson(pax, payload.paxPrices);
+  if (!paxPricesNorm.ok) {
+    return { ok: false, code: "BAD_REQUEST", message: paxPricesNorm.message };
+  }
+
+  const prName = payload.prName?.trim() || null;
+  const zone = payload.zone?.trim() || null;
+
+  const oldVenueTableId = row.venueTableId;
+  const venueTableChanged = oldVenueTableId !== venueTableId;
+
+  if (venueTableChanged) {
+    const holdConflict = await findOperationalVenueTableHoldConflict({
+      tenantId,
+      eventId: row.eventId,
+      venueTableId,
+      excludeReservationId: reservationId,
+    });
+    if (holdConflict.conflict) {
+      return {
+        ok: false,
+        code: VENUE_TABLE_ALREADY_HELD_CODE,
+        message:
+          `Il tavolo è già tenuto da un'altra prenotazione operativa per questo evento (eventId=${row.eventId}, venueTableId=${venueTableId}).`,
+      };
+    }
+  }
+
+  const snapshot: TableReservation = { ...row };
+  const updatedAt = new Date().toISOString();
+
+  const updatedOk = await tableReservationsRepo.updateDetailsForTenant(reservationId, tenantId, {
+    venueTableId,
+    guestName: payload.guestName?.trim() || null,
+    pax,
+    notes: payload.notes?.trim() || null,
+    prName,
+    zone,
+    paxPaymentJson: paxPay.value,
+    paxPricesJson: paxPricesNorm.value,
+    updatedAt,
+  });
+
+  if (!updatedOk) {
+    return { ok: false, code: "INTERNAL", message: "Aggiornamento non applicato" };
+  }
+
+  const updated = await tableReservationsRepo.getByIdAndTenantId(reservationId, tenantId);
+  if (!updated) {
+    return { ok: false, code: "INTERNAL", message: "Prenotazione non recuperata dopo aggiornamento" };
+  }
+
+  const liveOk = await liveTableService.reconcileLiveRowForReservation(tenantId, updated);
+  if (!liveOk) {
+    await tableReservationsRepo.updateDetailsForTenant(reservationId, tenantId, {
+      venueTableId: snapshot.venueTableId,
+      guestName: snapshot.guestName,
+      pax: snapshot.pax,
+      notes: snapshot.notes,
+      prName: snapshot.prName,
+      zone: snapshot.zone,
+      paxPaymentJson: snapshot.paxPaymentJson,
+      paxPricesJson: snapshot.paxPricesJson,
+      updatedAt: new Date().toISOString(),
+    });
+    return {
+      ok: false,
+      code: VENUE_TABLE_LOCATION_MISMATCH_CODE,
+      message:
+        "Impossibile sincronizzare lo stato live: sede tavolo diversa dalla sede evento.",
+    };
+  }
+
+  if (venueTableChanged) {
+    await reconcileLiveForVenueTableInEvent(tenantId, row.eventId, oldVenueTableId);
+  }
+
+  const finalRow = await tableReservationsRepo.getByIdAndTenantId(reservationId, tenantId);
+  if (!finalRow) {
+    return { ok: false, code: "INTERNAL", message: "Prenotazione non recuperata dopo riconciliazione" };
+  }
+
+  return { ok: true, reservation: await enrichSingleReservationForTenant(tenantId, finalRow) };
+}
+
+export type DeleteReservationResult =
+  | { ok: true }
+  | { ok: false; code: string; message: string };
+
+export async function deleteReservation(
+  tenantId: string,
+  reservationId: string
+): Promise<DeleteReservationResult> {
+  const row = await tableReservationsRepo.getByIdAndTenantId(reservationId, tenantId);
+  if (!row) {
+    return { ok: false, code: RESERVATION_NOT_FOUND_CODE, message: "Prenotazione non trovata" };
+  }
+
+  const operable = await liveContext.requireEventOperableForSerata(tenantId, row.eventId);
+  if (!operable.ok) {
+    return { ok: false, code: operable.code, message: operable.message };
+  }
+
+  const eventId = row.eventId;
+  const venueTableId = row.venueTableId;
+
+  const deleted = await tableReservationsRepo.deleteByIdAndTenantId(reservationId, tenantId);
+  if (!deleted) {
+    return { ok: false, code: "INTERNAL", message: "Eliminazione non applicata" };
+  }
+
+  await reconcileLiveForVenueTableInEvent(tenantId, eventId, venueTableId);
+  return { ok: true };
 }
 
 export const RESERVATION_NOT_FOUND_CODE = "RESERVATION_NOT_FOUND" as const;

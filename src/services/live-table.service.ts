@@ -141,7 +141,11 @@ export async function getLiveStateForEvent(
   for (const r of rawRows) {
     if (r.venueTableId) {
       const t = tableMap.get(r.venueTableId);
-      if (t != null && t.locationId === eventLocationId) {
+      const tLoc = t?.locationId?.trim() || null;
+      const evLoc = eventLocationId?.trim() || null;
+      const venueMatches =
+        t != null && evLoc != null && (tLoc === null || tLoc === evLoc);
+      if (venueMatches) {
         liveRows.push(mapDbRowToLiveRow(r, t.code));
       } else {
         excludedVenue += 1;
@@ -243,12 +247,21 @@ export async function updateLiveState(
       message: "Tavolo non trovato o non appartiene a questo club",
     };
   }
-  if (venueTable.locationId !== eventLocationId) {
+  const evLoc = (eventLocationId || "").trim() || null;
+  const vtLoc = venueTable.locationId?.trim() || null;
+  if (vtLoc != null && evLoc != null && vtLoc !== evLoc) {
     return {
       ok: false,
       code: VENUE_TABLE_LOCATION_MISMATCH_CODE,
       message:
         "Il tavolo non appartiene alla stessa sede dell'evento (venue_table.location_id !== event.location_id).",
+    };
+  }
+  if (vtLoc != null && !evLoc) {
+    return {
+      ok: false,
+      code: VENUE_TABLE_LOCATION_MISMATCH_CODE,
+      message: "L'evento non ha una sede ma il tavolo è legato a una sede.",
     };
   }
 
@@ -443,13 +456,11 @@ export async function setReservedFromReservation(
   const event = await eventsRepo.getById(eventId);
   const venueTable = await venueTablesRepo.getByIdAndTenantId(venueTableId, tenantId);
   const eventLoc = (event?.locationId || "").trim();
-  if (
-    !event ||
-    event.tenantId !== tenantId ||
-    !venueTable ||
-    !eventLoc ||
-    venueTable.locationId !== eventLoc
-  ) {
+  if (!event || event.tenantId !== tenantId || !venueTable || !eventLoc) {
+    return false;
+  }
+  const vtLoc = venueTable.locationId?.trim() || null;
+  if (vtLoc != null && vtLoc !== eventLoc) {
     return false;
   }
 
@@ -514,13 +525,11 @@ export async function setActiveFromReservation(
   const event = await eventsRepo.getById(eventId);
   const venueTable = await venueTablesRepo.getByIdAndTenantId(venueTableId, tenantId);
   const eventLoc = (event?.locationId || "").trim();
-  if (
-    !event ||
-    event.tenantId !== tenantId ||
-    !venueTable ||
-    !eventLoc ||
-    venueTable.locationId !== eventLoc
-  ) {
+  if (!event || event.tenantId !== tenantId || !venueTable || !eventLoc) {
+    return false;
+  }
+  const vtLoc = venueTable.locationId?.trim() || null;
+  if (vtLoc != null && vtLoc !== eventLoc) {
     return false;
   }
 
@@ -593,12 +602,15 @@ export async function reconcileLiveRowForReservation(
     return setActiveFromReservation(tenantId, reservation.id, {
       peopleCount: reservation.pax,
       notes: reservation.notes,
+      prName: reservation.prName,
     });
   }
   if (reservation.status === "RESERVED") {
     return setReservedFromReservation(tenantId, reservation.id, {
       peopleCount: reservation.pax,
       notes: reservation.notes,
+      guestName: reservation.guestName,
+      prName: reservation.prName,
     });
   }
   return clearLiveHoldForVenueTable(tenantId, reservation.eventId, reservation.venueTableId);

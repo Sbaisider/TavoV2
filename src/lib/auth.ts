@@ -18,7 +18,9 @@ function getSecret(): Uint8Array {
       throw new Error(`${AUTH_SECRET_ENV} must be set and at least 32 characters in production.`);
     }
     console.warn(`[auth] ${AUTH_SECRET_ENV} must be set and at least 32 characters. Using fallback in dev only.`);
-    return new TextEncoder().encode(secret || "dev-secret-min-32-chars-required!!");
+    return new TextEncoder().encode(
+      secret || "tavo-dev-auth-secret-2026-local-only-not-for-production-use",
+    );
   }
   return new TextEncoder().encode(secret);
 }

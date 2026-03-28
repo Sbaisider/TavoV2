@@ -12,7 +12,7 @@ export type OperationalTableAuditRow = {
   id: string;
   code: string;
   name: string | null;
-  locationId: string;
+  locationId: string | null;
   floorplanId: string | null;
   floorplanObjectId: string | null;
 };
@@ -84,7 +84,7 @@ export function buildOpenEventTablesAudit(input: {
 
   const allTablesMatchEventLocation =
     !eventLocationId ||
-    rows.every((r) => r.locationId === eventLocationId);
+    rows.every((r) => r.locationId == null || r.locationId === eventLocationId);
 
   const layoutId = input.assignedLayout?.id ?? null;
   const materializedRowsReferenceAssignedLayout =

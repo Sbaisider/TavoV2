@@ -21,6 +21,6 @@ export async function GET(request: NextRequest) {
       { status: 403 }
     );
   }
-  const list = await floorplanRequestsRepo.listAll();
+  const list = await floorplanRequestsRepo.listAllForAdmin();
   return NextResponse.json(jsonSuccess(list, requestId));
 }

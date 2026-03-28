@@ -140,6 +140,19 @@ export async function removeById(id: string): Promise<void> {
   await db.delete(eventTableLive).where(eq(eventTableLive.id, id));
 }
 
+/** Rimuove tutte le righe live legate a un tavolo sede (prima di eliminare venue_tables). */
+export async function deleteAllByVenueTableForTenant(tenantId: string, venueTableId: string): Promise<void> {
+  await db
+    .delete(eventTableLive)
+    .where(
+      and(
+        eq(eventTableLive.tenantId, tenantId),
+        eq(eventTableLive.venueTableId, venueTableId),
+        isNotNull(eventTableLive.venueTableId)
+      )
+    );
+}
+
 export async function upsertVenueLive(data: InsertEventTableLiveVenue): Promise<void> {
   const existing = await getByEventAndVenueTable(data.eventId, data.venueTableId);
   if (existing) {

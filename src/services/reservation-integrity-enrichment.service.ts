@@ -79,6 +79,7 @@ export function evaluateReservationOperationalIntegrity(input: {
     issues.push(RESERVATION_INTEGRITY_ISSUES.VENUE_TABLE_NOT_FOUND);
   } else if (
     input.eventLocationId &&
+    input.venueTable.locationId != null &&
     input.venueTable.locationId !== input.eventLocationId
   ) {
     issues.push(RESERVATION_INTEGRITY_ISSUES.VENUE_TABLE_LOCATION_MISMATCH);

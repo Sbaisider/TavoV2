@@ -1,6 +1,6 @@
 import { db } from "@/db";
 import { venueTables } from "@/db/schema";
-import { eq, asc, and } from "drizzle-orm";
+import { eq, asc, and, isNull } from "drizzle-orm";
 import type { VenueTable } from "@/db/schema";
 
 export type InsertVenueTable = Pick<
@@ -41,6 +41,15 @@ export async function listByTenantId(tenantId: string): Promise<VenueTable[]> {
     .select()
     .from(venueTables)
     .where(eq(venueTables.tenantId, tenantId))
+    .orderBy(asc(venueTables.sortOrder), asc(venueTables.code));
+}
+
+/** Tavoli del club senza sede (location_id NULL). */
+export async function listByTenantIdWhereLocationIsNull(tenantId: string): Promise<VenueTable[]> {
+  return db
+    .select()
+    .from(venueTables)
+    .where(and(eq(venueTables.tenantId, tenantId), isNull(venueTables.locationId)))
     .orderBy(asc(venueTables.sortOrder), asc(venueTables.code));
 }
 
@@ -98,6 +107,22 @@ export async function findByTenantIdLocationIdAndCode(
   return row ?? null;
 }
 
+/** Unicità codice per tavoli senza sede (stesso tenant). */
+export async function findByTenantIdNullLocationAndCode(
+  tenantId: string,
+  code: string
+): Promise<{ id: string } | null> {
+  const row = await db.query.venueTables.findFirst({
+    where: and(
+      eq(venueTables.tenantId, tenantId),
+      isNull(venueTables.locationId),
+      eq(venueTables.code, code)
+    ),
+    columns: { id: true },
+  });
+  return row ?? null;
+}
+
 /** Find table by floorplan and code (editor / legacy duplicate check when floorplan is set). */
 export async function findByFloorplanIdAndCode(
   floorplanId: string,
@@ -118,4 +143,9 @@ export async function create(data: InsertVenueTable): Promise<void> {
 /** Update a table by id. */
 export async function update(id: string, data: UpdateVenueTable): Promise<void> {
   await db.update(venueTables).set(data).where(eq(venueTables.id, id));
+}
+
+/** Delete a table row (caller must delete dipendenze o usare transazione). */
+export async function removeById(id: string): Promise<void> {
+  await db.delete(venueTables).where(eq(venueTables.id, id));
 }

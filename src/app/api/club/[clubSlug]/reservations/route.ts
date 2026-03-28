@@ -6,6 +6,7 @@ import { requireMembership, requireTenantRole } from "@/lib/rbac";
 import { RESERVATION_CREATE_ROLES } from "@/lib/session";
 import * as tenantsRepo from "@/repos/tenants.repo";
 import * as reservationsService from "@/services/reservations.service";
+import type { PaxPaymentMethod } from "@/services/reservations.service";
 import { LIVE_CONTEXT_CODES } from "@/services/events/live-context.service";
 import {
   VENUE_TABLE_LOCATION_MISMATCH_CODE,
@@ -77,7 +78,8 @@ export async function GET(
 /**
  * POST /api/club/[clubSlug]/reservations
  * Create a table reservation. Tenant from clubSlug.
- * Body: { venueTableId, guestName?, pax?, notes?, eventId? }
+ * Body: { venueTableId, guestName?, pax?, notes?, eventId?, prName?, zone?, paxPaymentMethods? }
+ * `paxPaymentMethods`: array di lunghezza `pax`, valori "carta" | "contanti" (opzionale: default contanti per tutti).
  * `guestName` viene scritto anche su `table_reservations` (audit); il nome operativo in sala è `event_table_live.guest_name`.
  * If eventId absent: require active event (409 if none).
  */
@@ -129,6 +131,28 @@ export async function POST(
     );
   }
 
+  let paxPaymentMethods: PaxPaymentMethod[] | null | undefined = undefined;
+  if (body.paxPaymentMethods !== undefined && body.paxPaymentMethods !== null) {
+    if (!Array.isArray(body.paxPaymentMethods)) {
+      return NextResponse.json(
+        jsonErrorStructured("BAD_REQUEST", "paxPaymentMethods deve essere un array", requestId),
+        { status: 400 }
+      );
+    }
+    paxPaymentMethods = body.paxPaymentMethods as PaxPaymentMethod[];
+  }
+
+  let paxPrices: number[] | null | undefined = undefined;
+  if (body.paxPrices !== undefined && body.paxPrices !== null) {
+    if (!Array.isArray(body.paxPrices)) {
+      return NextResponse.json(
+        jsonErrorStructured("BAD_REQUEST", "paxPrices deve essere un array", requestId),
+        { status: 400 }
+      );
+    }
+    paxPrices = body.paxPrices.map((x: unknown) => Number(x)) as number[];
+  }
+
   const result = await reservationsService.createReservation(tenant.id, {
     venueTableId,
     guestName:
@@ -155,12 +179,33 @@ export async function POST(
         : typeof body.eventId === "string"
           ? body.eventId
           : null,
+    prName:
+      body.prName === undefined || body.prName === null
+        ? null
+        : typeof body.prName === "string"
+          ? body.prName
+          : null,
+    zone:
+      body.zone === undefined || body.zone === null
+        ? null
+        : typeof body.zone === "string"
+          ? body.zone
+          : null,
+    paxPaymentMethods,
+    paxPrices,
   });
 
   if (result.ok) {
     return NextResponse.json(
       jsonSuccess(result.reservation, requestId),
       { status: 201 }
+    );
+  }
+
+  if (result.code === "BAD_REQUEST") {
+    return NextResponse.json(
+      jsonErrorStructured(result.code, result.message, requestId),
+      { status: 400 }
     );
   }
 

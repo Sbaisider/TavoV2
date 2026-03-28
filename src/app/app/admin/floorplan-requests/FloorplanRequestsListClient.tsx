@@ -6,6 +6,7 @@ import styles from "../admin.module.css";
 type RequestRow = {
   id: string;
   tenantId: string;
+  tenantName: string | null;
   requestedByUserId: string;
   locationId: string | null;
   noteFromUser: string | null;
@@ -55,7 +56,9 @@ export function FloorplanRequestsListClient() {
       });
       const data = await res.json();
       if (data?.ok) {
-        setRequests((prev) => prev.map((r) => (r.id === reviewingId ? data.data : r)));
+        setRequests((prev) =>
+          prev.map((r) => (r.id === reviewingId ? { ...r, ...data.data } : r))
+        );
         setReviewingId(null);
         setReviewStatus("");
         setReviewNote("");
@@ -92,7 +95,7 @@ export function FloorplanRequestsListClient() {
             ) : (
               requests.map((r) => (
                 <tr key={r.id}>
-                  <td>{r.tenantId}</td>
+                  <td>{r.tenantName ?? r.tenantId}</td>
                   <td>{r.locationId ?? "—"}</td>
                   <td>{r.noteFromUser ?? "—"}</td>
                   <td>{r.status}</td>

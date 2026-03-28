@@ -163,8 +163,8 @@ export const venueTables = sqliteTable(
   {
     id: text("id").primaryKey(),
     tenantId: text("tenant_id").notNull().references(() => tenants.id),
-    /** Sede del tavolo; asse operativo indipendente dalla piantina. */
-    locationId: text("location_id").notNull().references(() => locations.id),
+    /** Sede del tavolo; null = tavolo di club non legato a una sede. */
+    locationId: text("location_id").references(() => locations.id),
     /** Opzionale: piantina su cui il tavolo è posizionato (layer premium). */
     floorplanId: text("floorplan_id").references(() => floorplans.id),
     floorplanObjectId: text("floorplan_object_id").references(() => floorplanObjects.id),
@@ -278,6 +278,14 @@ export const tableReservations = sqliteTable(
       enum: ["RESERVED", "SEATED", "CANCELLED"],
     }).notNull().default("RESERVED"),
     notes: text("notes"),
+    /** Nome PR (testo libero; collegamento account PR in futuro). */
+    prName: text("pr_name"),
+    /** Zona indicata per la prenotazione (testo libero). */
+    zone: text("zone"),
+    /** JSON: array di lunghezza `pax`, valori "carta" | "contanti" per ogni pax. */
+    paxPaymentJson: text("pax_payment_json"),
+    /** JSON: array di lunghezza `pax`, importo pagato da ogni pax (numero ≥ 0, EUR). */
+    paxPricesJson: text("pax_prices_json"),
     createdAt: text("created_at").notNull(),
     updatedAt: text("updated_at").notNull(),
   },

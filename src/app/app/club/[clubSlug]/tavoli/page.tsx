@@ -1,16 +1,12 @@
 import { notFound } from "next/navigation";
 import { requireSession } from "@/lib/auth";
 import { requireMembership } from "@/lib/rbac";
-import {
-  RESERVATION_CREATE_ROLES,
-  LIVE_TABLE_EDIT_ROLES,
-  FLOORPLAN_CONFIG_ROLES,
-} from "@/lib/session";
+import { LIVE_TABLE_EDIT_ROLES, FLOORPLAN_CONFIG_ROLES } from "@/lib/session";
 import { getWorkingEventForTenant } from "@/lib/active-event";
 import * as tenantsRepo from "@/repos/tenants.repo";
 import * as locationsRepo from "@/repos/locations.repo";
-import * as reservationsService from "@/services/reservations.service";
 import * as venueTablesRepo from "@/repos/venue-tables.repo";
+import * as tableReservationsRepo from "@/repos/table-reservations.repo";
 import * as floorplansRepo from "@/repos/floorplans.repo";
 import * as floorplanObjectsRepo from "@/repos/floorplan-objects.repo";
 import * as liveTableService from "@/services/live-table.service";
@@ -64,9 +60,6 @@ export default async function TavoliPage({ params }: Props) {
     workingEvent?.locationId?.trim() || null
   );
 
-  const canManage = RESERVATION_CREATE_ROLES.includes(
-    ctx.membership.role as (typeof RESERVATION_CREATE_ROLES)[number]
-  );
   const canEditLive = LIVE_TABLE_EDIT_ROLES.includes(
     ctx.membership.role as (typeof LIVE_TABLE_EDIT_ROLES)[number]
   );
@@ -76,7 +69,15 @@ export default async function TavoliPage({ params }: Props) {
 
   let mapReadiness: Awaited<ReturnType<typeof getFloorplanMapReadinessForLocation>> | null = null;
   let showFloorplanMap = false;
-  let tables: Awaited<ReturnType<typeof venueTablesRepo.listByTenantIdAndLocationId>> = [];
+  /** Tutti i `venue_tables` del tenant (ogni sede + senza sede), così l’elenco non resta vuoto se la sede non è risolta. */
+  const tables = await venueTablesRepo.listByTenantId(tenant.id);
+  const reservationCountByTableId: Record<string, number> = {};
+  if (tables.length > 0) {
+    const counts = await tableReservationsRepo.countByVenueTableIds(tables.map((t) => t.id));
+    for (const t of tables) {
+      reservationCountByTableId[t.id] = counts.get(t.id) ?? 0;
+    }
+  }
   let floorplan: Awaited<ReturnType<typeof floorplansRepo.listByLocationId>>[number] | null = null;
   let floorplanObjects: Awaited<ReturnType<typeof floorplanObjectsRepo.listByFloorplanId>> = [];
   let floorplanTables: Awaited<ReturnType<typeof venueTablesRepo.listByFloorplanId>> = [];
@@ -89,7 +90,6 @@ export default async function TavoliPage({ params }: Props) {
     );
     mapReadiness = await getFloorplanMapReadinessForLocation(tenant.id, structureLocationId);
     showFloorplanMap = mapReadiness.mapEnabled;
-    tables = await venueTablesRepo.listByTenantIdAndLocationId(tenant.id, structureLocationId);
     const floorplans = await floorplansRepo.listByLocationId(structureLocationId);
     const fp = floorplans.find((f) => f.tenantId === tenant.id && f.isActive) ?? null;
     floorplan = fp;
@@ -98,12 +98,6 @@ export default async function TavoliPage({ params }: Props) {
       floorplanTables = await venueTablesRepo.listByFloorplanId(fp.id);
     }
   }
-
-  const listResult = workingEvent
-    ? await reservationsService.listReservations(tenant.id, workingEvent.id)
-    : null;
-  const reservations = listResult?.ok ? listResult.reservations : [];
-  const reservationsIntegritySummary = listResult?.ok ? listResult.integritySummary : null;
 
   const liveResult = workingEvent
     ? await liveTableService.getLiveStateForEvent(tenant.id, workingEvent.id)
@@ -117,9 +111,7 @@ export default async function TavoliPage({ params }: Props) {
 
   return (
     <>
-      <h1 className={`h1 ${styles.pageTitle}`}>
-        {workingEvent ? "Tavoli e prenotazioni" : "Tavoli della sede"}
-      </h1>
+      <h1 className={`h1 ${styles.pageTitle}`}>Tavoli</h1>
       {workingEvent ? (
         <p className={styles.pageDesc}>
           {workingEvent.status === "scheduled" ? (
@@ -151,13 +143,10 @@ export default async function TavoliPage({ params }: Props) {
       <TavoliClient
         tenantId={tenant.id}
         clubSlug={clubSlug}
-        reservationsIntegritySummary={reservationsIntegritySummary}
         eventId={workingEvent?.id ?? null}
-        serataStatus={workingEvent?.status ?? null}
         eventLocationId={structureLocationId}
-        initialReservations={reservations}
+        reservationCountByTableId={reservationCountByTableId}
         tables={tables}
-        canManage={canManage}
         canEditLive={canEditLive}
         canManageVenueTables={canManageVenueTables}
         mapReadiness={mapReadiness}

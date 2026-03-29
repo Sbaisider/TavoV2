@@ -20,7 +20,6 @@ import {
   canUseFloorplanFeaturesForLocation,
   getFloorplanCapabilityForTenant,
 } from "@/services/floorplan-capabilities.service";
-import { getFloorplanMapReadinessForLocation } from "@/services/floorplan-map-readiness.service";
 import { db } from "@/db";
 import { locations } from "@/db/schema";
 import { eq } from "drizzle-orm";
@@ -63,7 +62,6 @@ export default async function SerateDetailPage({ params }: Props) {
 
   const eventLocationId = (event.locationId || "").trim() || null;
   const capability = await getFloorplanCapabilityForTenant(tenant.id);
-  let mapReadiness: Awaited<ReturnType<typeof getFloorplanMapReadinessForLocation>> | null = null;
   let floorplan: Awaited<ReturnType<typeof floorplansRepo.listByLocationId>>[number] | null = null;
   let floorplanObjects: Awaited<ReturnType<typeof floorplanObjectsRepo.listByFloorplanId>> = [];
   let floorplanTables: Awaited<ReturnType<typeof venueTablesRepo.listByFloorplanId>> = [];
@@ -72,7 +70,6 @@ export default async function SerateDetailPage({ params }: Props) {
 
   if (eventLocationId) {
     hasFloorplanForLocation = await canUseFloorplanFeaturesForLocation(tenant.id, eventLocationId);
-    mapReadiness = await getFloorplanMapReadinessForLocation(tenant.id, eventLocationId);
     const floorplans = await floorplansRepo.listByLocationId(eventLocationId);
     const fp = floorplans.find((f) => f.tenantId === tenant.id && f.isActive) ?? null;
     floorplan = fp;
@@ -114,29 +111,34 @@ export default async function SerateDetailPage({ params }: Props) {
       {eventLocationId && !hasFloorplanForLocation && (
         <FloorplanCapabilityBanner state={capability.state} clubSlug={clubSlug} />
       )}
-      <SerataLiveMap
-        clubSlug={clubSlug}
-        eventId={event.id}
-        eventLocationId={eventLocationId}
-        mapReadiness={mapReadiness}
-        floorplan={
-          floorplan ? { id: floorplan.id, width: floorplan.width, height: floorplan.height } : null
-        }
-        floorplanObjects={floorplanObjects}
-        floorplanTables={floorplanTables}
-        initialLiveRows={initialLiveRows}
-        eventExtraTables={eventExtraTables}
-        unplacedVenueTables={unplacedVenueTables}
-        canEditLive={canEditLive}
-      />
-      <EventTavoliSection
-        clubSlug={clubSlug}
-        eventId={event.id}
-        reservationsIntegritySummary={reservationsIntegritySummary}
-        initialReservations={reservations}
-        tables={tables}
-        canManage={canManageTavoli}
-      />
+      <div className={styles.serataMapTavoliLayout}>
+        <div className={styles.serataMapTavoliCol}>
+          <SerataLiveMap
+            clubSlug={clubSlug}
+            eventId={event.id}
+            eventLocationId={eventLocationId}
+            floorplan={
+              floorplan ? { id: floorplan.id, width: floorplan.width, height: floorplan.height } : null
+            }
+            floorplanObjects={floorplanObjects}
+            floorplanTables={floorplanTables}
+            initialLiveRows={initialLiveRows}
+            eventExtraTables={eventExtraTables}
+            unplacedVenueTables={unplacedVenueTables}
+            canEditLive={canEditLive}
+          />
+        </div>
+        <div className={styles.serataMapTavoliColTavoli}>
+          <EventTavoliSection
+            clubSlug={clubSlug}
+            eventId={event.id}
+            reservationsIntegritySummary={reservationsIntegritySummary}
+            initialReservations={reservations}
+            tables={tables}
+            canManage={canManageTavoli}
+          />
+        </div>
+      </div>
     </>
   );
 }

@@ -13,6 +13,17 @@ import type { FloorplanObject } from "@/db/schema";
 import type { VenueTable, EventExtraTable } from "@/db/schema";
 import { LiveTableEditPanel, type LiveRow } from "./LiveTableEditPanel";
 import { StructuralFloorplanObjectSvg } from "./StructuralFloorplanObjectSvg";
+import { computeLiveFloorplanViewBoxWithDiagnostics } from "./floorplanContentBounds";
+
+function clientToSvgUser(svg: SVGSVGElement, clientX: number, clientY: number): { x: number; y: number } {
+  const pt = svg.createSVGPoint();
+  pt.x = clientX;
+  pt.y = clientY;
+  const ctm = svg.getScreenCTM();
+  if (!ctm) return { x: 0, y: 0 };
+  const out = pt.matrixTransform(ctm.inverse());
+  return { x: out.x, y: out.y };
+}
 
 export type { LiveRow };
 
@@ -61,8 +72,8 @@ type Selection =
 
 type MapDragState = {
   id: string;
-  startClientX: number;
-  startClientY: number;
+  startUserX: number;
+  startUserY: number;
   originX: number;
   originY: number;
   w: number;
@@ -117,7 +128,6 @@ export function LiveFloorplanView({
   const otherObjects = objects.filter((o) => o.type !== "TABLE" || !tableByObjectId.has(o.id));
 
   const [selection, setSelection] = useState<Selection>(null);
-  const [zoom] = useState(1);
   const [mapDrag, setMapDrag] = useState<MapDragState | null>(null);
   const [dragPreview, setDragPreview] = useState<{ id: string; x: number; y: number } | null>(null);
   const dragCommitRef = useRef<{ id: string; x: number; y: number } | null>(null);
@@ -166,17 +176,41 @@ export function LiveFloorplanView({
   const extrasWithoutMap = eventExtras.filter((et) => !extraHasMapPlacement(et));
   const extrasOnMap = eventExtras.filter((et) => extraHasMapPlacement(et));
 
+  const { viewBox, viewBoxDiagnostics } = useMemo(
+    () => {
+      const { viewBox: vb, diagnostics } = computeLiveFloorplanViewBoxWithDiagnostics({
+        docWidth: floorplan.width,
+        docHeight: floorplan.height,
+        otherObjects,
+        tableObjects,
+        extrasOnMap,
+      });
+      return { viewBox: vb, viewBoxDiagnostics: diagnostics };
+    },
+    [floorplan.width, floorplan.height, otherObjects, tableObjects, extrasOnMap]
+  );
+
+  useEffect(() => {
+    if (process.env.NODE_ENV !== "development") return;
+    console.info("[LiveFloorplanView] viewBox crop — valori effettivi", {
+      docWidth: floorplan.width,
+      docHeight: floorplan.height,
+      "viewBox.minX": viewBox.minX,
+      "viewBox.minY": viewBox.minY,
+      "viewBox.width": viewBox.width,
+      "viewBox.height": viewBox.height,
+      diagnostics: viewBoxDiagnostics,
+    });
+  }, [floorplan.width, floorplan.height, viewBox, viewBoxDiagnostics]);
+
   useEffect(() => {
     if (!mapDrag) return;
     const svg = svgRef.current;
     const onMove = (e: PointerEvent) => {
       if (!svg) return;
-      const rect = svg.getBoundingClientRect();
-      const scale = floorplan.width / rect.width;
-      const dx = (e.clientX - mapDrag.startClientX) * scale;
-      const dy = (e.clientY - mapDrag.startClientY) * scale;
-      let nx = mapDrag.originX + dx;
-      let ny = mapDrag.originY + dy;
+      const cur = clientToSvgUser(svg, e.clientX, e.clientY);
+      let nx = mapDrag.originX + (cur.x - mapDrag.startUserX);
+      let ny = mapDrag.originY + (cur.y - mapDrag.startUserY);
       nx = Math.max(0, Math.min(floorplan.width - mapDrag.w, nx));
       ny = Math.max(0, Math.min(floorplan.height - mapDrag.h, ny));
       const next = { id: mapDrag.id, x: nx, y: ny };
@@ -303,24 +337,32 @@ export function LiveFloorplanView({
 
       <div
         style={{
-          minHeight: 320,
-          overflow: "auto",
+          width: "100%",
+          maxHeight: "min(75vh, 920px)",
+          overflow: "hidden",
           background: "var(--surface)",
           border: "1px solid var(--line)",
           borderRadius: "var(--r-m)",
+          lineHeight: 0,
         }}
       >
         <svg
           ref={svgRef}
-          width={floorplan.width * zoom}
-          height={floorplan.height * zoom}
-          style={{ display: "block" }}
+          viewBox={`${viewBox.minX} ${viewBox.minY} ${viewBox.width} ${viewBox.height}`}
+          width="100%"
+          style={{
+            display: "block",
+            width: "100%",
+            height: "auto",
+            maxHeight: "min(75vh, 920px)",
+          }}
+          preserveAspectRatio="xMidYMid meet"
         >
           <rect
-            x={0}
-            y={0}
-            width={floorplan.width}
-            height={floorplan.height}
+            x={viewBox.minX}
+            y={viewBox.minY}
+            width={viewBox.width}
+            height={viewBox.height}
             fill="#1a1d2e"
             stroke="var(--line)"
             strokeWidth={1}
@@ -404,12 +446,14 @@ export function LiveFloorplanView({
                     if (!interactiveLive) return;
                     e.stopPropagation();
                     (e.currentTarget as SVGGElement).setPointerCapture?.(e.pointerId);
+                    const svg = svgRef.current;
+                    const su = svg ? clientToSvgUser(svg, e.clientX, e.clientY) : { x: px, y: py };
                     const start = { id: et.id, x: px, y: py };
                     dragCommitRef.current = start;
                     setMapDrag({
                       id: et.id,
-                      startClientX: e.clientX,
-                      startClientY: e.clientY,
+                      startUserX: su.x,
+                      startUserY: su.y,
                       originX: px,
                       originY: py,
                       w,
@@ -444,10 +488,6 @@ export function LiveFloorplanView({
           <h3 className="small" style={{ marginBottom: "var(--space-2)", color: "var(--muted)" }}>
             Tavoli della sede senza posizione sulla piantina
           </h3>
-          <p className="small" style={{ color: "var(--muted)", marginBottom: "var(--space-3)", maxWidth: "40rem" }}>
-            Questi tavoli sono in elenco per la sede ma non collegati a un oggetto TABLE sul disegno: non compaiono come
-            riquadri sul layout. Lo stato mostrato è quello della serata corrente.
-          </p>
           <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--space-2)" }}>
             {sortedUnplacedVenueTables.map((t) => {
               const live = liveByVenueTableId.get(t.id);

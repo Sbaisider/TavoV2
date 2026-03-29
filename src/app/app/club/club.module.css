@@ -248,3 +248,102 @@
   color: var(--muted);
   margin: var(--space-3) 0 0;
 }
+
+/* Serata — riepilogo evento: distanza dal titolo e card più leggibile */
+.serataEventOverview {
+  margin-top: var(--space-6);
+}
+
+@media (min-width: 768px) {
+  .serataEventOverview {
+    margin-top: var(--space-8);
+  }
+}
+
+.serataEventDetailCard {
+  padding: var(--space-8);
+  gap: var(--space-6);
+}
+
+.serataEventMeta {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(11.5rem, 1fr));
+  gap: var(--space-4) var(--space-5);
+  margin: 0;
+}
+
+.serataEventField {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--r-m);
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
+}
+
+.serataEventMetaLabel {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.serataEventMetaValue {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.45;
+  color: var(--text);
+  word-break: break-word;
+}
+
+.serataEventMetaValueMuted {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.45;
+  color: var(--muted);
+  word-break: break-word;
+}
+
+.serataEventActions {
+  margin-top: 0;
+  padding-top: var(--space-5);
+  border-top: 1px solid var(--line);
+  display: flex;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+/* Serata detail: piantina a sinistra, tavoli/prenotazioni a destra (desktop); stack su mobile */
+.serataMapTavoliLayout {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: var(--space-6);
+  align-items: start;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.serataMapTavoliCol {
+  min-width: 0;
+}
+
+@media (min-width: 960px) {
+  .serataMapTavoliLayout {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    gap: var(--space-8);
+  }
+
+  .serataMapTavoliColTavoli {
+    padding-top: var(--space-12);
+  }
+}
+
+.serataMapTavoliColTavoli {
+  min-width: 0;
+}

@@ -59,51 +59,51 @@ export function EventDetailClient({ event, format, locationName, clubSlug, canMa
 
   return (
     <>
-      <section aria-labelledby="panoramica-heading">
-        <h2 id="panoramica-heading" className={styles.cardTitle} style={{ marginBottom: "var(--space-4)", fontSize: "1.1rem" }}>
-          Panoramica
-        </h2>
-        <div className={styles.card} style={{ maxWidth: "36rem" }}>
-          <dl style={{ display: "grid", gap: "var(--space-3)", margin: 0 }}>
-            <div>
-              <dt className={styles.fieldLabel} style={{ marginBottom: "var(--space-1)" }}>Nome</dt>
-              <dd style={{ margin: 0, fontSize: 16 }}>{event.name}</dd>
+      <section className={styles.serataEventOverview} aria-label="Dettaglio serata">
+        <div className={`${styles.card} ${styles.serataEventDetailCard}`} style={{ maxWidth: "100%" }}>
+          <dl className={styles.serataEventMeta}>
+            <div className={styles.serataEventField}>
+              <dt className={styles.serataEventMetaLabel}>Nome</dt>
+              <dd className={styles.serataEventMetaValue}>{event.name}</dd>
             </div>
             {format && (
-              <div>
-                <dt className={styles.fieldLabel} style={{ marginBottom: "var(--space-1)" }}>Format</dt>
-                <dd style={{ margin: 0, color: "var(--muted)" }}>{format.name}{format.description ? ` — ${format.description}` : ""}</dd>
+              <div className={styles.serataEventField}>
+                <dt className={styles.serataEventMetaLabel}>Format</dt>
+                <dd className={styles.serataEventMetaValueMuted}>
+                  {format.name}
+                  {format.description ? ` — ${format.description}` : ""}
+                </dd>
               </div>
             )}
             {locationName && (
-              <div>
-                <dt className={styles.fieldLabel} style={{ marginBottom: "var(--space-1)" }}>Sede</dt>
-                <dd style={{ margin: 0, color: "var(--muted)" }}>{locationName}</dd>
+              <div className={styles.serataEventField}>
+                <dt className={styles.serataEventMetaLabel}>Sede</dt>
+                <dd className={styles.serataEventMetaValueMuted}>{locationName}</dd>
               </div>
             )}
-            <div>
-              <dt className={styles.fieldLabel} style={{ marginBottom: "var(--space-1)" }}>Data e ora inizio</dt>
-              <dd style={{ margin: 0, color: "var(--muted)" }}>
+            <div className={styles.serataEventField}>
+              <dt className={styles.serataEventMetaLabel}>Data e ora inizio</dt>
+              <dd className={styles.serataEventMetaValueMuted}>
                 {new Date(event.dateStart).toLocaleString("it-IT", { dateStyle: "medium", timeStyle: "short" })}
               </dd>
             </div>
-            <div>
-              <dt className={styles.fieldLabel} style={{ marginBottom: "var(--space-1)" }}>Data e ora fine</dt>
-              <dd style={{ margin: 0, color: "var(--muted)" }}>
+            <div className={styles.serataEventField}>
+              <dt className={styles.serataEventMetaLabel}>Data e ora fine</dt>
+              <dd className={styles.serataEventMetaValueMuted}>
                 {new Date(event.dateEnd).toLocaleString("it-IT", { dateStyle: "medium", timeStyle: "short" })}
               </dd>
             </div>
-            <div>
-              <dt className={styles.fieldLabel} style={{ marginBottom: "var(--space-1)" }}>Stato</dt>
-              <dd style={{ margin: 0 }}>{event.status}</dd>
+            <div className={styles.serataEventField}>
+              <dt className={styles.serataEventMetaLabel}>Stato</dt>
+              <dd className={styles.serataEventMetaValue}>{event.status}</dd>
             </div>
-            <div>
-              <dt className={styles.fieldLabel} style={{ marginBottom: "var(--space-1)" }}>Visibilità</dt>
-              <dd style={{ margin: 0 }}>{event.visibility}</dd>
+            <div className={styles.serataEventField}>
+              <dt className={styles.serataEventMetaLabel}>Visibilità</dt>
+              <dd className={styles.serataEventMetaValue}>{event.visibility}</dd>
             </div>
-            <div>
-              <dt className={styles.fieldLabel} style={{ marginBottom: "var(--space-1)" }}>Valuta</dt>
-              <dd style={{ margin: 0 }}>{event.currency}</dd>
+            <div className={styles.serataEventField}>
+              <dt className={styles.serataEventMetaLabel}>Valuta</dt>
+              <dd className={styles.serataEventMetaValue}>{event.currency}</dd>
             </div>
           </dl>
 
@@ -112,8 +112,8 @@ export function EventDetailClient({ event, format, locationName, clubSlug, canMa
           )}
 
           {canManage && (
-            <div style={{ marginTop: "var(--space-6)", display: "flex", gap: "var(--space-3)", flexWrap: "wrap" }}>
-              {(event.status === "scheduled") && (
+            <div className={styles.serataEventActions}>
+              {event.status === "scheduled" && (
                 <button
                   type="button"
                   className="btn btn-primary"
@@ -137,10 +137,6 @@ export function EventDetailClient({ event, format, locationName, clubSlug, canMa
           )}
         </div>
       </section>
-
-      <p style={{ marginTop: "var(--space-6)", fontSize: 13, color: "var(--muted)" }}>
-        Le sezioni Liste PR, Staff e Note saranno disponibili nelle prossime versioni.
-      </p>
     </>
   );
 }

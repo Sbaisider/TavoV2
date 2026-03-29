@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import type { CSSProperties } from "react";
 import styles from "../../../club.module.css";
 
@@ -201,7 +202,12 @@ export function EventTavoliSection({
   tables,
   canManage,
 }: Props) {
+  const router = useRouter();
   const [reservations, setReservations] = useState<Reservation[]>(initialReservations);
+
+  useEffect(() => {
+    setReservations(initialReservations);
+  }, [initialReservations]);
   const [guestName, setGuestName] = useState("");
   const [pax, setPax] = useState("");
   const [paxPaymentMethods, setPaxPaymentMethods] = useState<PaxPaymentMethod[]>([]);
@@ -305,6 +311,7 @@ export function EventTavoliSection({
       if (data?.ok) {
         setReservations((prev) => prev.filter((x) => x.id !== id));
         if (editingId === id) resetCreateForm();
+        router.refresh();
         return;
       }
       const err = data?.error;
@@ -363,6 +370,7 @@ export function EventTavoliSection({
             )
           );
           resetCreateForm();
+          router.refresh();
           return;
         }
         const err = data?.error;
@@ -397,6 +405,7 @@ export function EventTavoliSection({
           },
         ]);
         resetCreateForm();
+        router.refresh();
         return;
       }
       const err = data?.error;

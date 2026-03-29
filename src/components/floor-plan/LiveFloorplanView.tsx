@@ -8,10 +8,11 @@
  * Modello v1: un solo stato live per tavolo per serata; niente split/merge/doppie prenotazioni sullo stesso tavolo.
  */
 
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FloorplanObject } from "@/db/schema";
 import type { VenueTable, EventExtraTable } from "@/db/schema";
 import { LiveTableEditPanel, type LiveRow } from "./LiveTableEditPanel";
+import { StructuralFloorplanObjectSvg } from "./StructuralFloorplanObjectSvg";
 
 export type { LiveRow };
 
@@ -24,6 +25,11 @@ type Props = {
   liveRows: LiveRow[];
   /** Righe complete `event_extra_tables` (nome + geometria overlay mappa serata). */
   eventExtras: EventExtraTable[];
+  /**
+   * Tavoli operativi della sede senza `floorplanObjectId` (es. creati solo da elenco).
+   * Mostrati in un layer separato sotto la mappa; non crea oggetti piantina.
+   */
+  unplacedVenueTables?: VenueTable[];
   canEditLive: boolean;
   structureOnly?: boolean;
   onLiveUpdated?: (row: LiveRow) => void;
@@ -71,6 +77,7 @@ export function LiveFloorplanView({
   tables,
   liveRows,
   eventExtras,
+  unplacedVenueTables = [],
   canEditLive,
   structureOnly = false,
   onLiveUpdated,
@@ -78,6 +85,19 @@ export function LiveFloorplanView({
 }: Props) {
   const interactiveLive = canEditLive && !structureOnly;
   const svgRef = useRef<SVGSVGElement | null>(null);
+
+  const venueTableById = useMemo(() => {
+    const m = new Map<string, VenueTable>();
+    for (const t of tables) m.set(t.id, t);
+    for (const t of unplacedVenueTables) m.set(t.id, t);
+    return m;
+  }, [tables, unplacedVenueTables]);
+
+  const sortedUnplacedVenueTables = useMemo(
+    () =>
+      [...unplacedVenueTables].sort((a, b) => a.sortOrder - b.sortOrder || a.code.localeCompare(b.code)),
+    [unplacedVenueTables]
+  );
 
   useEffect(() => {
     if (structureOnly) setSelection(null);
@@ -201,7 +221,7 @@ export function LiveFloorplanView({
   const selectedLive: LiveRow | null =
     selection?.kind === "venue"
       ? (() => {
-          const vt = tables.find((t) => t.id === selection.venueTableId);
+          const vt = venueTableById.get(selection.venueTableId);
           if (!vt) return null;
           return getLiveForVenueTable(vt.id, vt.code);
         })()
@@ -306,23 +326,7 @@ export function LiveFloorplanView({
             strokeWidth={1}
           />
           {otherObjects.map((o) => (
-            <g key={o.id} transform={`translate(${o.x}, ${o.y}) rotate(${o.rotation})`}>
-              <rect
-                x={0}
-                y={0}
-                width={o.width}
-                height={o.height}
-                fill="rgba(255,255,255,0.06)"
-                stroke="var(--muted)"
-                strokeWidth={1}
-                strokeDasharray="4 4"
-              />
-              {(o.type === "LABEL" || o.type === "TABLE") && (
-                <text x={4} y={o.height / 2 + 4} fill="var(--muted)" fontSize={12}>
-                  {o.type === "LABEL" ? o.label ?? "" : ""}
-                </text>
-              )}
-            </g>
+            <StructuralFloorplanObjectSvg key={o.id} o={o} />
           ))}
           {tableObjects.map((o) => {
             const vt = tableByObjectId.get(o.id)!;
@@ -434,6 +438,45 @@ export function LiveFloorplanView({
             })}
         </svg>
       </div>
+
+      {!structureOnly && sortedUnplacedVenueTables.length > 0 && (
+        <div style={{ marginTop: "var(--space-4)" }}>
+          <h3 className="small" style={{ marginBottom: "var(--space-2)", color: "var(--muted)" }}>
+            Tavoli della sede senza posizione sulla piantina
+          </h3>
+          <p className="small" style={{ color: "var(--muted)", marginBottom: "var(--space-3)", maxWidth: "40rem" }}>
+            Questi tavoli sono in elenco per la sede ma non collegati a un oggetto TABLE sul disegno: non compaiono come
+            riquadri sul layout. Lo stato mostrato è quello della serata corrente.
+          </p>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--space-2)" }}>
+            {sortedUnplacedVenueTables.map((t) => {
+              const live = liveByVenueTableId.get(t.id);
+              const status = live?.liveStatus ?? "FREE";
+              const isSel = selection?.kind === "venue" && selection.venueTableId === t.id;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  className="btn small"
+                  onClick={() => {
+                    if (interactiveLive && eventId) setSelection({ kind: "venue", venueTableId: t.id });
+                  }}
+                  disabled={!interactiveLive || !eventId}
+                  style={{
+                    borderColor: isSel ? "var(--accent)" : "var(--line)",
+                    background: isSel ? "var(--surface)" : undefined,
+                    borderStyle: "dashed",
+                  }}
+                >
+                  <span style={{ fontWeight: 600 }}>{t.code}</span>
+                  {t.name ? <span style={{ marginLeft: 6, color: "var(--muted)" }}>— {t.name}</span> : null}
+                  <span style={{ marginLeft: 8, color: "var(--muted)", fontSize: 12 }}>{status}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {!structureOnly && interactiveLive && eventId && extrasWithoutMap.length > 0 && (
         <div>

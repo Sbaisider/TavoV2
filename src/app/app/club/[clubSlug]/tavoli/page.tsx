@@ -1,23 +1,14 @@
 import { notFound } from "next/navigation";
 import { requireSession } from "@/lib/auth";
 import { requireMembership } from "@/lib/rbac";
-import { LIVE_TABLE_EDIT_ROLES, FLOORPLAN_CONFIG_ROLES } from "@/lib/session";
+import { FLOORPLAN_CONFIG_ROLES } from "@/lib/session";
 import { getWorkingEventForTenant } from "@/lib/active-event";
 import * as tenantsRepo from "@/repos/tenants.repo";
 import * as locationsRepo from "@/repos/locations.repo";
 import * as venueTablesRepo from "@/repos/venue-tables.repo";
 import * as tableReservationsRepo from "@/repos/table-reservations.repo";
 import * as floorplansRepo from "@/repos/floorplans.repo";
-import * as floorplanObjectsRepo from "@/repos/floorplan-objects.repo";
-import * as liveTableService from "@/services/live-table.service";
-import * as eventExtraTablesService from "@/services/event-extra-tables.service";
-import {
-  canUseFloorplanFeaturesForLocation,
-  getFloorplanCapabilityForTenant,
-} from "@/services/floorplan-capabilities.service";
-import { getFloorplanMapReadinessForLocation } from "@/services/floorplan-map-readiness.service";
 import { TavoliClient } from "./TavoliClient";
-import { FloorplanCapabilityBanner } from "./FloorplanCapabilityBanner";
 import styles from "../../club.module.css";
 
 type Props = { params: Promise<{ clubSlug: string }> };
@@ -51,7 +42,6 @@ export default async function TavoliPage({ params }: Props) {
   const ctx = await requireMembership(tenant.id, session);
   if (!ctx) notFound();
 
-  const capability = await getFloorplanCapabilityForTenant(tenant.id);
   const workingEvent = await getWorkingEventForTenant(tenant.id);
   const tenantLocations = await locationsRepo.listByTenantId(tenant.id);
   const structureLocationId = await resolveTavoliStructureLocationId(
@@ -60,15 +50,10 @@ export default async function TavoliPage({ params }: Props) {
     workingEvent?.locationId?.trim() || null
   );
 
-  const canEditLive = LIVE_TABLE_EDIT_ROLES.includes(
-    ctx.membership.role as (typeof LIVE_TABLE_EDIT_ROLES)[number]
-  );
   const canManageVenueTables = FLOORPLAN_CONFIG_ROLES.includes(
     ctx.membership.role as (typeof FLOORPLAN_CONFIG_ROLES)[number]
   );
 
-  let mapReadiness: Awaited<ReturnType<typeof getFloorplanMapReadinessForLocation>> | null = null;
-  let showFloorplanMap = false;
   /** Tutti i `venue_tables` del tenant (ogni sede + senza sede), così l’elenco non resta vuoto se la sede non è risolta. */
   const tables = await venueTablesRepo.listByTenantId(tenant.id);
   const reservationCountByTableId: Record<string, number> = {};
@@ -78,36 +63,6 @@ export default async function TavoliPage({ params }: Props) {
       reservationCountByTableId[t.id] = counts.get(t.id) ?? 0;
     }
   }
-  let floorplan: Awaited<ReturnType<typeof floorplansRepo.listByLocationId>>[number] | null = null;
-  let floorplanObjects: Awaited<ReturnType<typeof floorplanObjectsRepo.listByFloorplanId>> = [];
-  let floorplanTables: Awaited<ReturnType<typeof venueTablesRepo.listByFloorplanId>> = [];
-  let hasFloorplanForLocation = false;
-
-  if (structureLocationId) {
-    hasFloorplanForLocation = await canUseFloorplanFeaturesForLocation(
-      tenant.id,
-      structureLocationId
-    );
-    mapReadiness = await getFloorplanMapReadinessForLocation(tenant.id, structureLocationId);
-    showFloorplanMap = mapReadiness.mapEnabled;
-    const floorplans = await floorplansRepo.listByLocationId(structureLocationId);
-    const fp = floorplans.find((f) => f.tenantId === tenant.id && f.isActive) ?? null;
-    floorplan = fp;
-    if (fp) {
-      floorplanObjects = await floorplanObjectsRepo.listByFloorplanId(fp.id);
-      floorplanTables = await venueTablesRepo.listByFloorplanId(fp.id);
-    }
-  }
-
-  const liveResult = workingEvent
-    ? await liveTableService.getLiveStateForEvent(tenant.id, workingEvent.id)
-    : null;
-  const initialLiveRows = liveResult?.ok ? liveResult.liveRows : [];
-
-  const extraList = workingEvent
-    ? await eventExtraTablesService.listEventExtraTablesForEvent(tenant.id, workingEvent.id)
-    : null;
-  const eventExtraTables = extraList?.ok ? extraList.tables : [];
 
   return (
     <>
@@ -137,29 +92,11 @@ export default async function TavoliPage({ params }: Props) {
           una piantina attiva per poter usare questa pagina senza contesto serata.
         </p>
       ) : null}
-      {structureLocationId && !hasFloorplanForLocation && (
-        <FloorplanCapabilityBanner state={capability.state} clubSlug={clubSlug} />
-      )}
       <TavoliClient
         tenantId={tenant.id}
-        clubSlug={clubSlug}
-        eventId={workingEvent?.id ?? null}
-        eventLocationId={structureLocationId}
         reservationCountByTableId={reservationCountByTableId}
         tables={tables}
-        canEditLive={canEditLive}
         canManageVenueTables={canManageVenueTables}
-        mapReadiness={mapReadiness}
-        showFloorplanMap={showFloorplanMap}
-        floorplan={
-          floorplan
-            ? { id: floorplan.id, width: floorplan.width, height: floorplan.height }
-            : null
-        }
-        floorplanObjects={floorplanObjects}
-        floorplanTables={floorplanTables}
-        initialLiveRows={initialLiveRows}
-        eventExtraTables={eventExtraTables}
       />
     </>
   );

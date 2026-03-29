@@ -16,7 +16,11 @@ export type FloorplanMapReadinessReason =
   | "VENUE_TABLE_COUNT_MISMATCH";
 
 export type FloorplanMapReadiness = {
-  /** Mappa abilitata solo con piantina attiva, almeno un tavolo su layer, 1:1 oggetti↔venue_tables, nessun tavolo manuale orfano sulla sede. */
+  /**
+   * Allineamento stretto piantina↔tavoli operativi (1:1 oggetti TABLE↔venue_tables, nessun orfano).
+   * Usato per diagnostica UI e per guardrail API (es. blocco creazione manuale quando già coerente).
+   * Non deve essere usato per nascondere il canvas: la piantina base è visibile con floorplan attivo anche se false.
+   */
   mapEnabled: boolean;
   activeFloorplanId: string | null;
   tableObjectCount: number;

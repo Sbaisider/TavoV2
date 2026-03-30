@@ -27,6 +27,7 @@ import { EventDetailClient } from "./EventDetailClient";
 import { EventTavoliSection } from "./EventTavoliSection";
 import { SerataLiveMap } from "./SerataLiveMap";
 import { FloorplanCapabilityBanner } from "../../tavoli/FloorplanCapabilityBanner";
+import type { LiveMapReservation } from "@/components/floor-plan/liveReservationOverlays";
 import styles from "../../../club.module.css";
 
 type Props = { params: Promise<{ clubSlug: string; eventId: string }> };
@@ -58,6 +59,14 @@ export default async function SerateDetailPage({ params }: Props) {
   const listRes = await reservationsService.listReservations(tenant.id, event.id);
   const reservations = listRes.ok ? listRes.reservations : [];
   const reservationsIntegritySummary = listRes.ok ? listRes.integritySummary : null;
+  const initialVenueReservations: LiveMapReservation[] = reservations.map((r) => ({
+    id: r.id,
+    venueTableId: r.venueTableId,
+    guestName: r.guestName ?? null,
+    pax: r.pax,
+    status: r.status,
+    operationalMatter: r.operationalMatter,
+  }));
   const tables = await venueTablesRepo.listByTenantId(tenant.id);
 
   const eventLocationId = (event.locationId || "").trim() || null;
@@ -130,6 +139,7 @@ export default async function SerateDetailPage({ params }: Props) {
             unplacedVenueTables={unplacedVenueTables}
             canEditLive={canEditLive}
             canManageReservations={canManageTavoli}
+            initialVenueReservations={initialVenueReservations}
           />
         </div>
         <div className={styles.serataMapTavoliColTavoli}>

@@ -186,8 +186,14 @@ export function computeLiveFloorplanViewBoxWithDiagnostics(params: {
     EventExtraTable,
     "mapCanvasX" | "mapCanvasY" | "mapCanvasW" | "mapCanvasH" | "mapCanvasRotation"
   >[];
+  /**
+   * Estensione sotto il rect del tavolo in coordinate locali (come `o.height` aggiuntivo sotto),
+   * es. overlay runtime prenotazioni. Solo valori ≥ 0.
+   */
+  tableLocalOverflowBelow?: (o: FloorplanObject) => number;
 }): { viewBox: LiveFloorplanViewBox; diagnostics: LiveFloorplanViewBoxDiagnostics } {
-  const { docWidth, docHeight, otherObjects, tableObjects, extrasOnMap } = params;
+  const { docWidth, docHeight, otherObjects, tableObjects, extrasOnMap, tableLocalOverflowBelow } =
+    params;
 
   let acc: AxisBounds = EMPTY;
   const skippedFullBleedObjectIds: string[] = [];
@@ -201,7 +207,11 @@ export function computeLiveFloorplanViewBoxWithDiagnostics(params: {
     acc = union(acc, b);
   }
   for (const o of tableObjects) {
-    acc = union(acc, boundsRectRotateAroundOrigin(o.x, o.y, o.width, o.height, o.rotation));
+    const extraBelow = Math.max(0, Math.round(tableLocalOverflowBelow?.(o) ?? 0));
+    acc = union(
+      acc,
+      boundsRectRotateAroundOrigin(o.x, o.y, o.width, o.height + extraBelow, o.rotation)
+    );
   }
   for (const et of extrasOnMap) {
     const px = et.mapCanvasX ?? 0;

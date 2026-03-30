@@ -6,6 +6,9 @@
  * non modifica la piantina standard.
  *
  * Modello v1: un solo stato live per tavolo per serata; niente split/merge/doppie prenotazioni sullo stesso tavolo.
+ *
+ * Live serata: in piantina si renderizzano solo i tavoli con almeno una prenotazione operativa mappabile
+ * (`operationalMatter` + anchor floorplan); gli altri tavoli sede restano fuori fino al pass successivo.
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -15,6 +18,14 @@ import type { VenueTable, EventExtraTable } from "@/db/schema";
 import { LiveTableEditPanel, type LiveRow } from "./LiveTableEditPanel";
 import { StructuralFloorplanObjectSvg } from "./StructuralFloorplanObjectSvg";
 import { computeLiveFloorplanViewBoxWithDiagnostics } from "./floorplanContentBounds";
+import {
+  computeReservationOverlayRectsForTable,
+  filterReservationsForPlacedVenueTables,
+  groupReservationsByVenueTableId,
+  tableReservationOverflowHeightBelow,
+  type LiveMapReservation,
+  type LiveReservationOverlayRect,
+} from "./liveReservationOverlays";
 
 function clientToSvgUser(svg: SVGSVGElement, clientX: number, clientY: number): { x: number; y: number } {
   const pt = svg.createSVGPoint();
@@ -51,6 +62,11 @@ type Props = {
   onExtraMapChanged?: () => void;
   /** True mentre il modale modifica tavolo è aperto (es. per sospendere polling live nel parent). */
   onLiveEditPanelOpenChange?: (open: boolean) => void;
+  /**
+   * Prenotazioni serata: layer runtime solo rendering, non persistito in piantina.
+   * Solo righe su `venue_table_id` collegati a un `TABLE` su questa piantina sono disegnate.
+   */
+  venueReservations?: LiveMapReservation[];
 };
 
 const STATUS_COLORS: Record<"FREE" | "RESERVED" | "ACTIVE", string> = {
@@ -110,6 +126,9 @@ type MapDragState = {
   h: number;
 };
 
+const EMPTY_VENUE_RESERVATION_MAP = new Map<string, LiveMapReservation[]>();
+const NO_TABLE_RESERVATION_OVERFLOW = (): number => 0;
+
 export function LiveFloorplanView({
   clubSlug,
   eventId,
@@ -125,6 +144,7 @@ export function LiveFloorplanView({
   onLiveUpdated,
   onExtraMapChanged,
   onLiveEditPanelOpenChange,
+  venueReservations = [],
 }: Props) {
   const interactiveLive = canEditLive && !structureOnly;
   const svgRef = useRef<SVGSVGElement | null>(null);
@@ -190,6 +210,56 @@ export function LiveFloorplanView({
   const tableObjects = objects.filter((o) => o.type === "TABLE" && tableByObjectId.has(o.id));
   const otherObjects = objects.filter((o) => o.type !== "TABLE" || !tableByObjectId.has(o.id));
 
+  const placedVenueTableIds = useMemo(() => {
+    const m = new Map(
+      tables.filter((t) => t.floorplanObjectId).map((t) => [t.floorplanObjectId!, t] as const)
+    );
+    return new Set(
+      objects.filter((o) => o.type === "TABLE" && m.has(o.id)).map((o) => m.get(o.id)!.id)
+    );
+  }, [objects, tables]);
+
+  const mapReservationModel = useMemo(() => {
+    if (structureOnly || !eventId) {
+      return {
+        byVenueTableId: EMPTY_VENUE_RESERVATION_MAP,
+        tableLocalOverflowBelow: NO_TABLE_RESERVATION_OVERFLOW,
+      };
+    }
+    const filtered = filterReservationsForPlacedVenueTables(venueReservations, placedVenueTableIds);
+    const byVenueTableId = groupReservationsByVenueTableId(filtered);
+    const tableLocalOverflowBelow = (o: FloorplanObject) => {
+      const vt = tables.find((t) => t.floorplanObjectId === o.id);
+      if (!vt) return 0;
+      return tableReservationOverflowHeightBelow(byVenueTableId.get(vt.id)?.length ?? 0);
+    };
+    return { byVenueTableId, tableLocalOverflowBelow };
+  }, [structureOnly, eventId, venueReservations, placedVenueTableIds, tables]);
+
+  const reservationOverlaysByVenueTableId = useMemo(() => {
+    const m = new Map<string, LiveReservationOverlayRect[]>();
+    if (structureOnly || !eventId) return m;
+    const tableObjectById = new Map(objects.filter((o) => o.type === "TABLE").map((o) => [o.id, o]));
+    for (const t of tables) {
+      if (!t.floorplanObjectId) continue;
+      const o = tableObjectById.get(t.floorplanObjectId);
+      if (!o) continue;
+      const rows = mapReservationModel.byVenueTableId.get(t.id) ?? [];
+      if (rows.length === 0) continue;
+      m.set(t.id, computeReservationOverlayRectsForTable(o, rows));
+    }
+    return m;
+  }, [structureOnly, eventId, objects, tables, mapReservationModel.byVenueTableId]);
+
+  /** In live serata: solo tavoli con prenotazioni rilevanti su piantina; struttura / senza evento: tutti i tavoli mappati. */
+  const tableObjectsForMap = useMemo(() => {
+    if (structureOnly || !eventId) return tableObjects;
+    return tableObjects.filter((o) => {
+      const vt = tables.find((t) => t.floorplanObjectId === o.id);
+      return vt != null && mapReservationModel.byVenueTableId.has(vt.id);
+    });
+  }, [structureOnly, eventId, tableObjects, tables, mapReservationModel.byVenueTableId]);
+
   const getLiveForVenueTable = useCallback(
     (venueTableId: string, tableUiLabel: string): LiveRow => {
       const row = liveByVenueTableId.get(venueTableId);
@@ -240,12 +310,20 @@ export function LiveFloorplanView({
         docWidth: floorplan.width,
         docHeight: floorplan.height,
         otherObjects,
-        tableObjects,
+        tableObjects: tableObjectsForMap,
         extrasOnMap,
+        tableLocalOverflowBelow: mapReservationModel.tableLocalOverflowBelow,
       });
       return { viewBox: vb, viewBoxDiagnostics: diagnostics };
     },
-    [floorplan.width, floorplan.height, otherObjects, tableObjects, extrasOnMap]
+    [
+      floorplan.width,
+      floorplan.height,
+      otherObjects,
+      tableObjectsForMap,
+      extrasOnMap,
+      mapReservationModel.tableLocalOverflowBelow,
+    ]
   );
 
   useEffect(() => {
@@ -434,7 +512,7 @@ export function LiveFloorplanView({
           {otherObjects.map((o) => (
             <StructuralFloorplanObjectSvg key={o.id} o={o} />
           ))}
-          {tableObjects.map((o) => {
+          {tableObjectsForMap.map((o) => {
             const vt = tableByObjectId.get(o.id)!;
             const live = getLiveForVenueTable(vt.id, vt.code);
             const isSelected =
@@ -480,6 +558,32 @@ export function LiveFloorplanView({
                 <text x={4} y={o.height / 2 + 4} fill="var(--text)" fontSize={12}>
                   {vt.code}
                 </text>
+                {!structureOnly &&
+                  eventId &&
+                  (reservationOverlaysByVenueTableId.get(vt.id) ?? []).map((ov) => (
+                    <g key={ov.reservationId} style={{ pointerEvents: "none" }}>
+                      <rect
+                        x={ov.x}
+                        y={ov.y}
+                        width={ov.width}
+                        height={ov.height}
+                        rx={2}
+                        ry={2}
+                        fill="rgba(30, 58, 138, 0.82)"
+                        stroke="rgba(147, 197, 253, 0.95)"
+                        strokeWidth={1}
+                      />
+                      <text
+                        x={ov.x + 4}
+                        y={ov.y + ov.height - 4}
+                        fill="#e0e7ff"
+                        fontSize={10}
+                        style={{ userSelect: "none" }}
+                      >
+                        {ov.label.length > 48 ? `${ov.label.slice(0, 46)}…` : ov.label}
+                      </text>
+                    </g>
+                  ))}
               </g>
             );
           })}

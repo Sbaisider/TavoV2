@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import styles from "../../../club.module.css";
 import { LiveFloorplanView } from "@/components/floor-plan/LiveFloorplanView";
+import type { LiveMapReservation } from "@/components/floor-plan/liveReservationOverlays";
 import type { LiveRow } from "@/lib/live-row";
 import { SERATA_LIVE_SYNC, SERATA_RESERVATIONS_SYNC, type SerataSyncDetail } from "@/lib/serata-sync-events";
 import type { FloorplanObject } from "@/db/schema";
@@ -21,6 +22,8 @@ type Props = {
   unplacedVenueTables: VenueTable[];
   canEditLive: boolean;
   canManageReservations?: boolean;
+  /** Snapshot SSR prenotazioni (layer runtime mappa; aggiornato da refetch / sync). */
+  initialVenueReservations: LiveMapReservation[];
 };
 
 export function SerataLiveMap({
@@ -35,14 +38,20 @@ export function SerataLiveMap({
   unplacedVenueTables,
   canEditLive,
   canManageReservations = false,
+  initialVenueReservations,
 }: Props) {
   const router = useRouter();
   const [liveRows, setLiveRows] = useState<LiveRow[]>(initialLiveRows);
+  const [venueReservations, setVenueReservations] = useState<LiveMapReservation[]>(initialVenueReservations);
   const [pauseLivePolling, setPauseLivePolling] = useState(false);
 
   useEffect(() => {
     setLiveRows(initialLiveRows);
   }, [initialLiveRows]);
+
+  useEffect(() => {
+    setVenueReservations(initialVenueReservations);
+  }, [initialVenueReservations]);
 
   const sortedExtraTables = [...eventExtraTables].sort(
     (a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name)
@@ -68,6 +77,37 @@ export function SerataLiveMap({
     );
   };
 
+  const refetchVenueReservations = useCallback(async () => {
+    try {
+      const res = await fetch(
+        `/api/club/${encodeURIComponent(clubSlug)}/reservations?eventId=${encodeURIComponent(eventId)}`,
+        { credentials: "same-origin" }
+      );
+      const data = await res.json();
+      if (!data?.ok || !Array.isArray(data?.data?.reservations)) return;
+      const list = data.data.reservations as Array<Record<string, unknown>>;
+      setVenueReservations(
+        list.map((r) => {
+          const matter = r.operationalMatter;
+          const op =
+            matter === "ACTIVE" || matter === "CANCELLED" || matter === "HISTORICAL"
+              ? matter
+              : "HISTORICAL";
+          return {
+            id: String(r.id),
+            venueTableId: String(r.venueTableId),
+            guestName: r.guestName != null ? String(r.guestName) : null,
+            pax: typeof r.pax === "number" && Number.isFinite(r.pax) ? r.pax : 0,
+            status: String(r.status ?? ""),
+            operationalMatter: op,
+          };
+        })
+      );
+    } catch {
+      /* ignore */
+    }
+  }, [clubSlug, eventId]);
+
   useEffect(() => {
     async function refetchLive() {
       try {
@@ -87,10 +127,21 @@ export function SerataLiveMap({
       const ce = e as CustomEvent<SerataSyncDetail>;
       if (ce.detail?.eventId !== eventId) return;
       void refetchLive();
+      void refetchVenueReservations();
     };
     window.addEventListener(SERATA_LIVE_SYNC, onLiveSync);
     return () => window.removeEventListener(SERATA_LIVE_SYNC, onLiveSync);
-  }, [clubSlug, eventId]);
+  }, [clubSlug, eventId, refetchVenueReservations]);
+
+  useEffect(() => {
+    const onReservationsSync = (e: Event) => {
+      const ce = e as CustomEvent<SerataSyncDetail>;
+      if (ce.detail?.eventId !== eventId) return;
+      void refetchVenueReservations();
+    };
+    window.addEventListener(SERATA_RESERVATIONS_SYNC, onReservationsSync);
+    return () => window.removeEventListener(SERATA_RESERVATIONS_SYNC, onReservationsSync);
+  }, [eventId, refetchVenueReservations]);
 
   useEffect(() => {
     const t = setInterval(async () => {
@@ -106,9 +157,10 @@ export function SerataLiveMap({
       } catch {
         /* ignore */
       }
+      await refetchVenueReservations();
     }, 12_000);
     return () => clearInterval(t);
-  }, [eventId, clubSlug]);
+  }, [eventId, clubSlug, refetchVenueReservations]);
 
   if (floorplan && eventLocationId) {
     return (
@@ -131,6 +183,7 @@ export function SerataLiveMap({
           onLiveUpdated={handleLiveUpdated}
           onExtraMapChanged={() => router.refresh()}
           onLiveEditPanelOpenChange={setPauseLivePolling}
+          venueReservations={venueReservations}
         />
       </section>
     );

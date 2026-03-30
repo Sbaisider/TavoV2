@@ -100,7 +100,6 @@ export default async function SerateDetailPage({ params }: Props) {
           ← Torna alle Serate
         </Link>
       </p>
-      <h1 className={`h1 ${styles.pageTitle}`}>{event.name}</h1>
       <EventDetailClient
         event={event}
         format={format ? { id: format.id, name: format.name, description: format.description } : null}

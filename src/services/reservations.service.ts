@@ -11,7 +11,9 @@
  */
 
 import type { TableReservation } from "@/db/schema";
+import { buildPaymentSummaryForLiveFromReservation } from "@/lib/reservation-live-display";
 import { getWorkingEventForTenant } from "@/lib/active-event";
+import * as eventTableLiveRepo from "@/repos/event-table-live.repo";
 import * as liveContext from "@/services/events/live-context.service";
 import * as eventsRepo from "@/repos/events.repo";
 import * as venueTablesRepo from "@/repos/venue-tables.repo";
@@ -411,10 +413,14 @@ export async function createReservation(
     updatedAt: now,
   });
 
+  const paymentSummary = buildPaymentSummaryForLiveFromReservation(pax, paxPay.value, paxPrices.value);
+
   const liveSynced = await liveTableService.setReservedFromReservation(tenantId, id, {
     peopleCount: pax,
     notes: payload.notes?.trim() || null,
     guestName: payload.guestName?.trim() || null,
+    prName,
+    paymentSummary,
   });
   if (!liveSynced) {
     await tableReservationsRepo.deleteById(id);
@@ -652,6 +658,73 @@ export async function deleteReservation(
 
   await reconcileLiveForVenueTableInEvent(tenantId, eventId, venueTableId);
   return { ok: true };
+}
+
+/**
+ * Dopo una PATCH su `event_table_live` dalla piantina, allinea `table_reservations` operativa
+ * e riconcilia il live dalla prenotazione (stesso percorso di `reconcileLiveRowForReservation`).
+ */
+export async function syncOperationalReservationFromVenueLive(
+  tenantId: string,
+  eventId: string,
+  venueTableId: string
+): Promise<void> {
+  const live = await eventTableLiveRepo.getByEventAndVenueTable(eventId, venueTableId);
+  if (!live || live.tenantId !== tenantId) return;
+
+  const raw = await tableReservationsRepo.listByTenantEventAndVenueTable(tenantId, eventId, venueTableId);
+  let operational: TableReservationWithIntegrity | null = null;
+  for (const r of raw) {
+    const enriched = await enrichSingleReservationForTenant(tenantId, r);
+    if (venueTableIdHeldByOperationalReservation(enriched.operationalMatter, enriched.status)) {
+      operational = enriched;
+      break;
+    }
+  }
+
+  if (!operational) return;
+
+  const now = new Date().toISOString();
+
+  if (live.liveStatus === "FREE") {
+    if (operational.status === "CANCELLED") return;
+    if (!isReservationStatusTransitionAllowed(operational.status, "CANCELLED")) return;
+    await tableReservationsRepo.updateStatusForTenant(operational.id, tenantId, "CANCELLED", now);
+    const updated = await tableReservationsRepo.getByIdAndTenantId(operational.id, tenantId);
+    if (updated) await liveTableService.reconcileLiveRowForReservation(tenantId, updated);
+    return;
+  }
+
+  let current = operational;
+
+  if (live.liveStatus === "ACTIVE" && operational.status === "RESERVED") {
+    if (isReservationStatusTransitionAllowed("RESERVED", "SEATED")) {
+      await tableReservationsRepo.updateStatusForTenant(operational.id, tenantId, "SEATED", now);
+      const after = await tableReservationsRepo.getByIdAndTenantId(operational.id, tenantId);
+      if (after) current = await enrichSingleReservationForTenant(tenantId, after);
+    }
+  }
+
+  const guestName = live.guestName ?? null;
+  const pax = Math.max(0, live.peopleCount ?? 0);
+  const notes = live.notes ?? null;
+  const prName = live.prName ?? null;
+
+  await tableReservationsRepo.updateDetailsForTenant(current.id, tenantId, {
+    venueTableId,
+    guestName,
+    pax,
+    notes,
+    prName,
+    zone: current.zone ?? null,
+    paxPaymentJson: current.paxPaymentJson,
+    paxPricesJson: current.paxPricesJson,
+    updatedAt: new Date().toISOString(),
+  });
+
+  const merged = await tableReservationsRepo.getByIdAndTenantId(current.id, tenantId);
+  if (!merged) return;
+  await liveTableService.reconcileLiveRowForReservation(tenantId, merged);
 }
 
 export const RESERVATION_NOT_FOUND_CODE = "RESERVATION_NOT_FOUND" as const;

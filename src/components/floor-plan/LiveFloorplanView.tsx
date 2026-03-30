@@ -9,6 +9,7 @@
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import type { FloorplanObject } from "@/db/schema";
 import type { VenueTable, EventExtraTable } from "@/db/schema";
 import { LiveTableEditPanel, type LiveRow } from "./LiveTableEditPanel";
@@ -110,9 +111,37 @@ export function LiveFloorplanView({
     [unplacedVenueTables]
   );
 
+  const [selection, setSelection] = useState<Selection>(null);
+  const [mapPortalReady, setMapPortalReady] = useState(false);
+  const [mapDrag, setMapDrag] = useState<MapDragState | null>(null);
+  const [dragPreview, setDragPreview] = useState<{ id: string; x: number; y: number } | null>(null);
+  const dragCommitRef = useRef<{ id: string; x: number; y: number } | null>(null);
+
   useEffect(() => {
     if (structureOnly) setSelection(null);
   }, [structureOnly]);
+
+  useEffect(() => {
+    setMapPortalReady(true);
+  }, []);
+
+  useEffect(() => {
+    if (!selection) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [selection]);
+
+  useEffect(() => {
+    if (!selection) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setSelection(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [selection]);
 
   const tableByObjectId = new Map<string, VenueTable>(
     tables.filter((t) => t.floorplanObjectId).map((t) => [t.floorplanObjectId!, t])
@@ -126,11 +155,6 @@ export function LiveFloorplanView({
 
   const tableObjects = objects.filter((o) => o.type === "TABLE" && tableByObjectId.has(o.id));
   const otherObjects = objects.filter((o) => o.type !== "TABLE" || !tableByObjectId.has(o.id));
-
-  const [selection, setSelection] = useState<Selection>(null);
-  const [mapDrag, setMapDrag] = useState<MapDragState | null>(null);
-  const [dragPreview, setDragPreview] = useState<{ id: string; x: number; y: number } | null>(null);
-  const dragCommitRef = useRef<{ id: string; x: number; y: number } | null>(null);
 
   const getLiveForVenueTable = useCallback(
     (venueTableId: string, tableUiLabel: string): LiveRow => {
@@ -267,6 +291,8 @@ export function LiveFloorplanView({
     selection?.kind === "extra"
       ? eventExtras.find((e) => e.id === selection.eventExtraTableId) ?? null
       : null;
+
+  const showLiveEditPanel = interactiveLive && Boolean(eventId) && selectedLive != null;
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-4)" }}>
@@ -549,20 +575,55 @@ export function LiveFloorplanView({
         </div>
       )}
 
-      {interactiveLive && eventId && selectedLive && (
-        <LiveTableEditPanel
-          clubSlug={clubSlug}
-          eventId={eventId}
-          live={selectedLive}
-          extraTableForMap={selectedExtraRecord}
-          onExtraMapChanged={onExtraMapChanged}
-          onClose={() => setSelection(null)}
-          onSaved={(row) => {
-            setSelection(null);
-            onLiveUpdated?.(row);
-          }}
-        />
-      )}
+      {mapPortalReady &&
+        showLiveEditPanel &&
+        eventId &&
+        selectedLive &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="live-table-edit-heading"
+            style={{
+              position: "fixed",
+              inset: 0,
+              zIndex: 1000,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              padding: "var(--space-4)",
+              background: "rgba(0, 0, 0, 0.55)",
+              boxSizing: "border-box",
+            }}
+            onMouseDown={(e) => {
+              if (e.target === e.currentTarget) setSelection(null);
+            }}
+          >
+            <div
+              onMouseDown={(e) => e.stopPropagation()}
+              style={{
+                width: "100%",
+                maxWidth: 440,
+                maxHeight: "min(90vh, 720px)",
+                overflowY: "auto",
+              }}
+            >
+              <LiveTableEditPanel
+                clubSlug={clubSlug}
+                eventId={eventId}
+                live={selectedLive}
+                extraTableForMap={selectedExtraRecord}
+                onExtraMapChanged={onExtraMapChanged}
+                onClose={() => setSelection(null)}
+                onSaved={(row) => {
+                  setSelection(null);
+                  onLiveUpdated?.(row);
+                }}
+              />
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   );
 }

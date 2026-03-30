@@ -575,17 +575,22 @@ export function EventTavoliSection({
       )}
 
       {canManage && tables.length > 0 && (
-        <div style={{ marginTop: "var(--space-6)" }}>
-          <h3 className={styles.cardTitle} style={{ marginBottom: "var(--space-3)", fontSize: "1rem" }}>
+        <div
+          className={`${styles.card} ${styles.serataEventDetailCard} ${styles.serataReservationShell}`}
+        >
+          <h3 className={styles.serataReservationHead}>
             {editingId ? "Modifica prenotazione" : "Nuova prenotazione"}
           </h3>
           <form
             onSubmit={handleSubmitReservation}
             className={styles.formStack}
-            style={{ maxWidth: paxNumForForm > 8 ? "min(36rem, 100%)" : "24rem" }}
+            style={{
+              maxWidth: paxNumForForm > 8 ? "min(36rem, 100%)" : "100%",
+              marginTop: 0,
+            }}
           >
             <div className={styles.field}>
-              <label className={styles.fieldLabel} htmlFor="event-tavoli-table">
+              <label className={styles.serataFieldLabel} htmlFor="event-tavoli-table">
                 Tavolo
               </label>
               <select
@@ -605,21 +610,20 @@ export function EventTavoliSection({
               </select>
             </div>
             <div className={styles.field}>
-              <label className={styles.fieldLabel} htmlFor="event-tavoli-pr">
-                Nome PR
+              <label className={styles.serataFieldLabel} htmlFor="event-tavoli-guest">
+                Cliente
               </label>
               <input
-                id="event-tavoli-pr"
+                id="event-tavoli-guest"
                 type="text"
                 className={styles.fieldInput}
-                value={prName}
-                onChange={(e) => setPrName(e.target.value)}
-                placeholder="Nome PR"
-                autoComplete="off"
+                value={guestName}
+                onChange={(e) => setGuestName(e.target.value)}
+                placeholder="Nome cliente"
               />
             </div>
             <div className={styles.field}>
-              <label className={styles.fieldLabel} htmlFor="event-tavoli-zone">
+              <label className={styles.serataFieldLabel} htmlFor="event-tavoli-zone">
                 Zona
               </label>
               <input
@@ -633,20 +637,21 @@ export function EventTavoliSection({
               />
             </div>
             <div className={styles.field}>
-              <label className={styles.fieldLabel} htmlFor="event-tavoli-guest">
-                Ospite
+              <label className={styles.serataFieldLabel} htmlFor="event-tavoli-pr">
+                Nome PR
               </label>
               <input
-                id="event-tavoli-guest"
+                id="event-tavoli-pr"
                 type="text"
                 className={styles.fieldInput}
-                value={guestName}
-                onChange={(e) => setGuestName(e.target.value)}
-                placeholder="Nome ospite"
+                value={prName}
+                onChange={(e) => setPrName(e.target.value)}
+                placeholder="Nome PR"
+                autoComplete="off"
               />
             </div>
             <div className={styles.field}>
-              <label className={styles.fieldLabel} htmlFor="event-tavoli-pax">
+              <label className={styles.serataFieldLabel} htmlFor="event-tavoli-pax">
                 Pax
               </label>
               <input
@@ -672,7 +677,7 @@ export function EventTavoliSection({
                   margin: 0,
                 }}
               >
-                <legend className={styles.fieldLabel} style={{ padding: "0 var(--space-1)" }}>
+                <legend className={styles.serataFieldLabel} style={{ padding: "0 var(--space-1)" }}>
                   Pagamento per pax
                 </legend>
                 <div style={{ marginBottom: "var(--space-3)" }}>
@@ -875,7 +880,7 @@ export function EventTavoliSection({
               </fieldset>
             )}
             <div className={styles.field}>
-              <label className={styles.fieldLabel} htmlFor="event-tavoli-notes">
+              <label className={styles.serataFieldLabel} htmlFor="event-tavoli-notes">
                 Note
               </label>
               <input
@@ -891,7 +896,7 @@ export function EventTavoliSection({
               <p style={{ color: "var(--error, #ef4444)", fontSize: 14 }}>{error}</p>
             )}
             <div style={{ display: "flex", gap: "var(--space-2)", flexWrap: "wrap" }}>
-              <button type="submit" className="btn primary" disabled={submitting}>
+              <button type="submit" className="btn btn-primary" disabled={submitting}>
                 {submitting ? "Salvataggio…" : editingId ? "Salva modifiche" : "Crea prenotazione"}
               </button>
               {editingId ? (

@@ -59,82 +59,93 @@ export function EventDetailClient({ event, format, locationName, clubSlug, canMa
 
   return (
     <>
-      <section className={styles.serataEventOverview} aria-label="Dettaglio serata">
-        <div className={`${styles.card} ${styles.serataEventDetailCard}`} style={{ maxWidth: "100%" }}>
-          <dl className={styles.serataEventMeta}>
-            <div className={styles.serataEventField}>
-              <dt className={styles.serataEventMetaLabel}>Nome</dt>
-              <dd className={styles.serataEventMetaValue}>{event.name}</dd>
-            </div>
-            {format && (
-              <div className={styles.serataEventField}>
-                <dt className={styles.serataEventMetaLabel}>Format</dt>
-                <dd className={styles.serataEventMetaValueMuted}>
-                  {format.name}
-                  {format.description ? ` — ${format.description}` : ""}
-                </dd>
-              </div>
-            )}
-            {locationName && (
-              <div className={styles.serataEventField}>
-                <dt className={styles.serataEventMetaLabel}>Sede</dt>
-                <dd className={styles.serataEventMetaValueMuted}>{locationName}</dd>
-              </div>
-            )}
-            <div className={styles.serataEventField}>
-              <dt className={styles.serataEventMetaLabel}>Data e ora inizio</dt>
-              <dd className={styles.serataEventMetaValueMuted}>
-                {new Date(event.dateStart).toLocaleString("it-IT", { dateStyle: "medium", timeStyle: "short" })}
-              </dd>
-            </div>
-            <div className={styles.serataEventField}>
-              <dt className={styles.serataEventMetaLabel}>Data e ora fine</dt>
-              <dd className={styles.serataEventMetaValueMuted}>
-                {new Date(event.dateEnd).toLocaleString("it-IT", { dateStyle: "medium", timeStyle: "short" })}
-              </dd>
-            </div>
-            <div className={styles.serataEventField}>
-              <dt className={styles.serataEventMetaLabel}>Stato</dt>
-              <dd className={styles.serataEventMetaValue}>{event.status}</dd>
-            </div>
-            <div className={styles.serataEventField}>
-              <dt className={styles.serataEventMetaLabel}>Visibilità</dt>
-              <dd className={styles.serataEventMetaValue}>{event.visibility}</dd>
-            </div>
-            <div className={styles.serataEventField}>
-              <dt className={styles.serataEventMetaLabel}>Valuta</dt>
-              <dd className={styles.serataEventMetaValue}>{event.currency}</dd>
-            </div>
-          </dl>
+      <section
+        className={`${styles.serataEventOverview} ${styles.serataEventOverviewHero}`}
+        aria-label="Dettaglio serata"
+      >
+        <div className={styles.serataHeroRow}>
+          <h1 className={styles.serataHeroTitle}>{event.name}</h1>
 
-          {error && (
-            <p style={{ color: "var(--error, #ef4444)", fontSize: 14, marginTop: "var(--space-4)" }}>{error}</p>
-          )}
+          <div className={styles.serataHeroMetaColumn}>
+            <div className={styles.serataEventInfoBlock}>
+              <dl className={styles.serataEventMeta}>
+                <div className={styles.serataEventInfoItem}>
+                  <dt className={styles.serataEventMetaLabel}>Nome</dt>
+                  <dd className={styles.serataEventMetaValue}>{event.name}</dd>
+                </div>
+                {format && (
+                  <div className={styles.serataEventInfoItem}>
+                    <dt className={styles.serataEventMetaLabel}>Format</dt>
+                    <dd className={styles.serataEventMetaValueMuted}>
+                      {format.name}
+                      {format.description ? ` — ${format.description}` : ""}
+                    </dd>
+                  </div>
+                )}
+                {locationName && (
+                  <div className={styles.serataEventInfoItem}>
+                    <dt className={styles.serataEventMetaLabel}>Sede</dt>
+                    <dd className={styles.serataEventMetaValueMuted}>{locationName}</dd>
+                  </div>
+                )}
+                <div className={styles.serataEventInfoItem}>
+                  <dt className={styles.serataEventMetaLabel}>Data e ora inizio</dt>
+                  <dd className={styles.serataEventMetaValueMuted}>
+                    {new Date(event.dateStart).toLocaleString("it-IT", { dateStyle: "medium", timeStyle: "short" })}
+                  </dd>
+                </div>
+                <div className={styles.serataEventInfoItem}>
+                  <dt className={styles.serataEventMetaLabel}>Data e ora fine</dt>
+                  <dd className={styles.serataEventMetaValueMuted}>
+                    {new Date(event.dateEnd).toLocaleString("it-IT", { dateStyle: "medium", timeStyle: "short" })}
+                  </dd>
+                </div>
+                <div className={styles.serataEventInfoItem}>
+                  <dt className={styles.serataEventMetaLabel}>Stato</dt>
+                  <dd className={`${styles.serataEventMetaValue} ${styles.serataEventMetaValueCap}`}>{event.status}</dd>
+                </div>
+                <div className={styles.serataEventInfoItem}>
+                  <dt className={styles.serataEventMetaLabel}>Visibilità</dt>
+                  <dd className={styles.serataEventMetaValue}>{event.visibility}</dd>
+                </div>
+                <div className={styles.serataEventInfoItem}>
+                  <dt className={styles.serataEventMetaLabel}>Valuta</dt>
+                  <dd className={styles.serataEventMetaValue}>{event.currency}</dd>
+                </div>
+              </dl>
 
-          {canManage && (
-            <div className={styles.serataEventActions}>
-              {event.status === "scheduled" && (
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  disabled={transitioning}
-                  onClick={() => handleTransition("open")}
-                >
-                  {transitioning ? "..." : "Apri serata"}
-                </button>
-              )}
-              {event.status === "open" && (
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  disabled={transitioning}
-                  onClick={() => handleTransition("closed")}
-                >
-                  {transitioning ? "..." : "Chiudi serata"}
-                </button>
+              {error && (
+                <p style={{ color: "var(--error, #ef4444)", fontSize: 14, marginTop: "var(--space-4)" }}>{error}</p>
               )}
             </div>
-          )}
+          </div>
+
+          <div className={styles.serataHeroCtaColumn}>
+            {canManage && (
+              <div className={styles.serataEventActions}>
+                {event.status === "scheduled" && (
+                  <button
+                    type="button"
+                    className={`btn btn-primary ${styles.serataEventPrimaryAction}`}
+                    disabled={transitioning}
+                    onClick={() => handleTransition("open")}
+                  >
+                    {transitioning ? "..." : "Apri serata"}
+                  </button>
+                )}
+                {event.status === "open" && (
+                  <button
+                    type="button"
+                    className={`btn btn-primary ${styles.serataEventPrimaryAction}`}
+                    disabled={transitioning}
+                    onClick={() => handleTransition("closed")}
+                  >
+                    {transitioning ? "..." : "Chiudi serata"}
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
         </div>
       </section>
     </>

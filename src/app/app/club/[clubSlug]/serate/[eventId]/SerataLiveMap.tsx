@@ -58,6 +58,7 @@ export function SerataLiveMap({
       }
       return [...prev, row];
     });
+    router.refresh();
   };
 
   useEffect(() => {

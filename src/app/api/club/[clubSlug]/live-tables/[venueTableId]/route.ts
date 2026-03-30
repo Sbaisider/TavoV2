@@ -7,6 +7,7 @@ import { requireTenantRole } from "@/lib/rbac";
 import { LIVE_TABLE_EDIT_ROLES } from "@/lib/session";
 import * as tenantsRepo from "@/repos/tenants.repo";
 import * as liveTableService from "@/services/live-table.service";
+import * as reservationsService from "@/services/reservations.service";
 import { LIVE_CONTEXT_CODES } from "@/services/events/live-context.service";
 import { VENUE_TABLE_LOCATION_MISMATCH_CODE } from "@/services/club-tables-audit.service";
 
@@ -102,6 +103,10 @@ export async function PATCH(
   );
 
   if (result.ok) {
+    const evId = data.eventId ?? result.eventId;
+    if (evId) {
+      await reservationsService.syncOperationalReservationFromVenueLive(tenant.id, evId, venueTableId);
+    }
     return NextResponse.json(jsonSuccess(result.row, requestId));
   }
 

@@ -179,7 +179,9 @@ export function LiveTableEditPanel({
         maxWidth: 400,
       }}
     >
-      <h3 style={{ marginBottom: "var(--space-3)", fontSize: "1rem" }}>{title}</h3>
+      <h3 id="live-table-edit-heading" style={{ marginBottom: "var(--space-3)", fontSize: "1rem" }}>
+        {title}
+      </h3>
       <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: "var(--space-3)" }}>
         <div>
           <label className="small" style={{ display: "block", marginBottom: 4, color: "var(--muted)" }}>

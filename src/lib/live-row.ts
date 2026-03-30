@@ -23,4 +23,8 @@ export type LiveRow = {
   notes: string | null;
   /** Fonte operativa unica per nome prenotazione/ospite in serata (tabella, mappa, pannello). */
   guestName: string | null;
+  /** Presente quando esiste una prenotazione operativa sullo stesso tavolo (lettura unificata con lista). */
+  reservationId?: string | null;
+  /** Da `table_reservations.zone` quando la prenotazione operativa esiste. */
+  zone?: string | null;
 };

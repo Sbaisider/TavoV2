@@ -11,6 +11,7 @@
  */
 
 import type { LiveRow } from "@/lib/live-row";
+import { buildPaymentSummaryForLiveFromReservation } from "@/lib/reservation-live-display";
 import { getWorkingEventForTenant } from "@/lib/active-event";
 import * as liveContext from "@/services/events/live-context.service";
 import * as eventsRepo from "@/repos/events.repo";
@@ -22,8 +23,11 @@ import {
   reservationParticipatesInOperationalLogic,
   venueTableIdHeldByOperationalReservation,
 } from "@/services/reservation-operational-policy";
+import {
+  deriveOperationalMatterForReservationRow,
+  enrichReservationsForEvent,
+} from "@/services/reservation-integrity-enrichment.service";
 import * as tableReservationsRepo from "@/repos/table-reservations.repo";
-import { deriveOperationalMatterForReservationRow } from "@/services/reservation-integrity-enrichment.service";
 import type { EventTableLive, TableReservation } from "@/db/schema";
 
 export const NO_ACTIVE_EVENT_CODE = liveContext.LIVE_CONTEXT_CODES.NO_ACTIVE_EVENT;
@@ -58,6 +62,29 @@ function mapDbRowToLiveRow(row: EventTableLive, tableUiLabel: string): LiveRow {
     notes: row.notes ?? null,
     guestName: row.guestName ?? null,
   };
+}
+
+async function attachReservationMetaToVenueLiveRows(
+  tenantId: string,
+  event: NonNullable<Awaited<ReturnType<typeof eventsRepo.getById>>>,
+  liveRows: LiveRow[]
+): Promise<LiveRow[]> {
+  const raw = await tableReservationsRepo.listByEventId(event.id);
+  const { reservations } = await enrichReservationsForEvent(tenantId, event, raw);
+  const byVenue = new Map<string, { id: string; zone: string | null }>();
+  for (const r of reservations) {
+    if (venueTableIdHeldByOperationalReservation(r.operationalMatter, r.status)) {
+      if (!byVenue.has(r.venueTableId)) {
+        byVenue.set(r.venueTableId, { id: r.id, zone: r.zone ?? null });
+      }
+    }
+  }
+  return liveRows.map((lr) => {
+    if (lr.kind !== "venue" || !lr.venueTableId) return lr;
+    const meta = byVenue.get(lr.venueTableId);
+    if (!meta) return { ...lr, reservationId: null, zone: null };
+    return { ...lr, reservationId: meta.id, zone: meta.zone };
+  });
 }
 
 /**
@@ -158,13 +185,19 @@ export async function getLiveStateForEvent(
     }
   }
 
+  const eventForEnrich = await eventsRepo.getById(resolvedEventId);
+  let outRows = liveRows;
+  if (eventForEnrich && eventForEnrich.tenantId === tenantId) {
+    outRows = await attachReservationMetaToVenueLiveRows(tenantId, eventForEnrich, liveRows);
+  }
+
   return {
     ok: true,
     eventId: resolvedEventId,
-    liveRows,
+    liveRows: outRows,
     locationAudit: {
       eventLocationId,
-      includedRowCount: liveRows.length,
+      includedRowCount: outRows.length,
       excludedCrossLocationRowCount: excludedVenue,
     },
   };
@@ -180,7 +213,9 @@ export type UpdateLiveStatePayload = {
   guestName?: string | null;
 };
 
-export type UpdateLiveStateResult = { ok: true; row: LiveRow } | { ok: false; code: string; message: string };
+export type UpdateLiveStateResult =
+  | { ok: true; row: LiveRow; eventId: string }
+  | { ok: false; code: string; message: string };
 
 async function toLiveRowVenue(
   tenantId: string,
@@ -292,7 +327,11 @@ export async function updateLiveState(
   if (existing) {
     await eventTableLiveRepo.update(existing.id, applyPayload());
     const updated = await eventTableLiveRepo.getByEventAndVenueTable(resolvedEventId, venueTableId);
-    return { ok: true, row: await toLiveRowVenue(tenantId, venueTableId, updated!) };
+    return {
+      ok: true,
+      row: await toLiveRowVenue(tenantId, venueTableId, updated!),
+      eventId: resolvedEventId,
+    };
   }
 
   const peopleCount =
@@ -321,7 +360,11 @@ export async function updateLiveState(
   });
 
   const row = await eventTableLiveRepo.getByEventAndVenueTable(resolvedEventId, venueTableId);
-  return { ok: true, row: await toLiveRowVenue(tenantId, venueTableId, row!) };
+  return {
+    ok: true,
+    row: await toLiveRowVenue(tenantId, venueTableId, row!),
+    eventId: resolvedEventId,
+  };
 }
 
 /**
@@ -397,6 +440,7 @@ export async function updateLiveStateForExtraTable(
     return {
       ok: true,
       row: await toLiveRowExtra(tenantId, eventExtraTableId, updated!),
+      eventId: resolvedEventId,
     };
   }
 
@@ -426,7 +470,11 @@ export async function updateLiveStateForExtraTable(
   });
 
   const row = await eventTableLiveRepo.getByEventAndExtraTable(resolvedEventId, eventExtraTableId);
-  return { ok: true, row: await toLiveRowExtra(tenantId, eventExtraTableId, row!) };
+  return {
+    ok: true,
+    row: await toLiveRowExtra(tenantId, eventExtraTableId, row!),
+    eventId: resolvedEventId,
+  };
 }
 
 export async function setReservedFromReservation(
@@ -438,6 +486,7 @@ export async function setReservedFromReservation(
     notes?: string | null;
     /** Imposta `event_table_live.guest_name` (unica fonte operativa). Non leggere da `table_reservations`. */
     guestName?: string | null;
+    paymentSummary?: string | null;
   }
 ): Promise<boolean> {
   const row = await tableReservationsRepo.getByIdAndTenantId(reservationId, tenantId);
@@ -472,8 +521,13 @@ export async function setReservedFromReservation(
     await eventTableLiveRepo.update(existing.id, {
       liveStatus: "RESERVED",
       peopleCount,
-      prName: opts.prName?.trim() || existing.prName,
-      notes: opts.notes?.trim() ?? existing.notes,
+      prName:
+        opts.prName !== undefined ? opts.prName?.trim() || null : existing.prName ?? null,
+      notes: opts.notes !== undefined ? opts.notes?.trim() || null : existing.notes ?? null,
+      paymentSummary:
+        opts.paymentSummary !== undefined
+          ? opts.paymentSummary?.trim() || null
+          : existing.paymentSummary ?? null,
       ...(opts.guestName !== undefined
         ? { guestName: opts.guestName?.trim() || null }
         : {}),
@@ -490,7 +544,7 @@ export async function setReservedFromReservation(
     liveStatus: "RESERVED",
     peopleCount,
     payersCount: 0,
-    paymentSummary: null,
+    paymentSummary: opts.paymentSummary?.trim() || null,
     prName: opts.prName?.trim() || null,
     notes: opts.notes?.trim() || null,
     guestName: opts.guestName !== undefined ? opts.guestName?.trim() || null : null,
@@ -507,6 +561,8 @@ export async function setActiveFromReservation(
     prName?: string | null;
     peopleCount?: number;
     notes?: string | null;
+    guestName?: string | null;
+    paymentSummary?: string | null;
   }
 ): Promise<boolean> {
   const row = await tableReservationsRepo.getByIdAndTenantId(reservationId, tenantId);
@@ -541,8 +597,16 @@ export async function setActiveFromReservation(
     await eventTableLiveRepo.update(existing.id, {
       liveStatus: "ACTIVE",
       peopleCount,
-      prName: opts.prName?.trim() || existing.prName,
-      notes: opts.notes?.trim() ?? existing.notes,
+      prName:
+        opts.prName !== undefined ? opts.prName?.trim() || null : existing.prName ?? null,
+      notes: opts.notes !== undefined ? opts.notes?.trim() || null : existing.notes ?? null,
+      paymentSummary:
+        opts.paymentSummary !== undefined
+          ? opts.paymentSummary?.trim() || null
+          : existing.paymentSummary ?? null,
+      ...(opts.guestName !== undefined
+        ? { guestName: opts.guestName?.trim() || null }
+        : {}),
       updatedAt: now,
     });
     return true;
@@ -556,10 +620,10 @@ export async function setActiveFromReservation(
     liveStatus: "ACTIVE",
     peopleCount,
     payersCount: 0,
-    paymentSummary: null,
+    paymentSummary: opts.paymentSummary?.trim() || null,
     prName: opts.prName?.trim() || null,
     notes: opts.notes?.trim() || null,
-    guestName: null,
+    guestName: opts.guestName !== undefined ? opts.guestName?.trim() || null : null,
     createdAt: now,
     updatedAt: now,
   });
@@ -598,11 +662,19 @@ export async function reconcileLiveRowForReservation(
   if (!holds) {
     return clearLiveHoldForVenueTable(tenantId, reservation.eventId, reservation.venueTableId);
   }
+  const paymentSummary = buildPaymentSummaryForLiveFromReservation(
+    reservation.pax,
+    reservation.paxPaymentJson,
+    reservation.paxPricesJson
+  );
+
   if (reservation.status === "SEATED") {
     return setActiveFromReservation(tenantId, reservation.id, {
       peopleCount: reservation.pax,
       notes: reservation.notes,
       prName: reservation.prName,
+      guestName: reservation.guestName,
+      paymentSummary,
     });
   }
   if (reservation.status === "RESERVED") {
@@ -611,6 +683,7 @@ export async function reconcileLiveRowForReservation(
       notes: reservation.notes,
       guestName: reservation.guestName,
       prName: reservation.prName,
+      paymentSummary,
     });
   }
   return clearLiveHoldForVenueTable(tenantId, reservation.eventId, reservation.venueTableId);

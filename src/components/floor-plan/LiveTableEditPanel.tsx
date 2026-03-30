@@ -1,17 +1,83 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
-import type { LiveRow } from "@/lib/live-row";
+import React, { useEffect, useMemo, useState } from "react";
+import type { CSSProperties } from "react";
+import { liveRowPropsSyncKey, type LiveRow } from "@/lib/live-row";
 import type { EventExtraTable } from "@/db/schema";
+import { buildPaymentSummaryForLiveFromReservation } from "@/lib/reservation-live-display";
+import { parsePaxPaymentMethodsFromJson, type PaxPaymentMethod } from "@/lib/pax-payment";
+import styles from "../../app/app/club/club.module.css";
 
 export type { LiveRow };
+
+function paxPayToggleStyle(
+  role: "contanti" | "carta",
+  selected: boolean,
+  compact?: boolean
+): CSSProperties {
+  const base: CSSProperties = compact
+    ? {
+        flex: 1,
+        minHeight: 34,
+        minWidth: 38,
+        fontSize: "1.15rem",
+        padding: "4px 6px",
+        borderRadius: 8,
+        border: "2px solid",
+        cursor: "pointer",
+        lineHeight: 1,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+      }
+    : {
+        flex: 1,
+        minHeight: 36,
+        fontSize: 11,
+        padding: "6px 4px",
+        borderRadius: 8,
+        border: "2px solid",
+        cursor: "pointer",
+        fontWeight: 700,
+        lineHeight: 1.25,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        gap: 4,
+      };
+  if (selected) {
+    if (role === "contanti") {
+      return {
+        ...base,
+        background: "linear-gradient(180deg, #16a34a 0%, #15803d 100%)",
+        borderColor: "#4ade80",
+        color: "#f0fdf4",
+        boxShadow: "0 0 12px rgba(34, 197, 94, 0.25)",
+      };
+    }
+    return {
+      ...base,
+      background: "linear-gradient(180deg, #3b82f6 0%, #2563eb 100%)",
+      borderColor: "#93c5fd",
+      color: "#eff6ff",
+      boxShadow: "0 0 12px rgba(59, 130, 246, 0.3)",
+    };
+  }
+  return {
+    ...base,
+    background: "color-mix(in srgb, var(--surface) 88%, transparent)",
+    borderColor: "color-mix(in srgb, var(--muted) 45%, transparent)",
+    color: "var(--muted)",
+  };
+}
 
 type Props = {
   clubSlug: string;
   eventId: string;
   live: LiveRow;
-  /** Per tavoli extra: riga DB per salvare overlay mappa serata (non la piantina sede). */
   extraTableForMap?: EventExtraTable | null;
+  /** Ruoli che possono creare prenotazioni (form tabellare); usato per «nuova prenotazione» su tavolo libero. */
+  canManageReservations?: boolean;
   onExtraMapChanged?: () => void;
   onClose: () => void;
   onSaved: (row: LiveRow) => void;
@@ -22,22 +88,72 @@ function strOrEmpty(v: number | null | undefined): string {
   return String(v);
 }
 
+function parsePaxPricesFromJson(json: string | null | undefined, pax: number): number[] {
+  if (pax <= 0) return [];
+  if (!json) return Array.from({ length: pax }, () => 0);
+  try {
+    const arr = JSON.parse(json) as unknown;
+    if (!Array.isArray(arr)) return Array.from({ length: pax }, () => 0);
+    const out: number[] = [];
+    for (let i = 0; i < pax; i++) {
+      const v = arr[i];
+      const n = typeof v === "number" ? v : Number(v);
+      out.push(Number.isFinite(n) && n >= 0 ? Math.round(n * 100) / 100 : 0);
+    }
+    return out;
+  } catch {
+    return Array.from({ length: pax }, () => 0);
+  }
+}
+
+function liveStatusToReservationStatus(
+  ls: "FREE" | "RESERVED" | "ACTIVE"
+): "RESERVED" | "SEATED" | "CANCELLED" {
+  if (ls === "FREE") return "CANCELLED";
+  if (ls === "ACTIVE") return "SEATED";
+  return "RESERVED";
+}
+
+async function fetchLiveRowAfterSave(
+  clubSlug: string,
+  eventId: string,
+  live: LiveRow
+): Promise<LiveRow | null> {
+  const liveRes = await fetch(
+    `/api/club/${encodeURIComponent(clubSlug)}/live-tables?eventId=${encodeURIComponent(eventId)}`,
+    { credentials: "same-origin" }
+  );
+  const liveData = await liveRes.json();
+  const rows = liveData?.data?.liveRows as LiveRow[] | undefined;
+  if (!rows) return null;
+  if (live.kind === "venue" && live.venueTableId) {
+    return rows.find((r) => r.kind === "venue" && r.venueTableId === live.venueTableId) ?? null;
+  }
+  if (live.kind === "extra" && live.eventExtraTableId) {
+    return rows.find((r) => r.kind === "extra" && r.eventExtraTableId === live.eventExtraTableId) ?? null;
+  }
+  return null;
+}
+
 export function LiveTableEditPanel({
   clubSlug,
   eventId,
   live,
   extraTableForMap,
+  canManageReservations = false,
   onExtraMapChanged,
   onClose,
   onSaved,
 }: Props) {
   const [liveStatus, setLiveStatus] = useState<"FREE" | "RESERVED" | "ACTIVE">(live.liveStatus);
   const [peopleCount, setPeopleCount] = useState(String(live.peopleCount));
-  const [payersCount, setPayersCount] = useState(String(live.payersCount));
-  const [paymentSummary, setPaymentSummary] = useState(live.paymentSummary ?? "");
   const [prName, setPrName] = useState(live.prName ?? "");
   const [notes, setNotes] = useState(live.notes ?? "");
   const [guestName, setGuestName] = useState(live.guestName ?? "");
+  const [zone, setZone] = useState(live.zone ?? "");
+  const [paxPaymentMethods, setPaxPaymentMethods] = useState<PaxPaymentMethod[]>([]);
+  const [paxPrices, setPaxPrices] = useState<number[]>([]);
+  const [bulkAllPrice, setBulkAllPrice] = useState("");
   const [mapX, setMapX] = useState("");
   const [mapY, setMapY] = useState("");
   const [mapW, setMapW] = useState("");
@@ -46,15 +162,88 @@ export function LiveTableEditPanel({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const paxNum = useMemo(() => {
+    const n = parseInt(peopleCount, 10);
+    return Number.isFinite(n) && n >= 0 ? n : 0;
+  }, [peopleCount]);
+
+  const createVenueReservationMode =
+    live.kind === "venue" &&
+    Boolean(live.venueTableId) &&
+    !live.reservationId &&
+    live.liveStatus === "FREE" &&
+    canManageReservations;
+
+  /** Dipendenza su valori server, non sull’identità dell’oggetto `live` (evita reset a ogni render/polling). */
+  const liveSyncKey = liveRowPropsSyncKey(live);
+
   useEffect(() => {
     setLiveStatus(live.liveStatus);
-    setPeopleCount(String(live.peopleCount));
-    setPayersCount(String(live.payersCount));
-    setPaymentSummary(live.paymentSummary ?? "");
+    const suggestDefaultPax =
+      live.kind === "venue" &&
+      !live.reservationId &&
+      live.liveStatus === "FREE" &&
+      live.peopleCount === 0 &&
+      canManageReservations;
+    const effectivePax = suggestDefaultPax ? 1 : Math.max(0, live.peopleCount);
+    setPeopleCount(String(effectivePax));
     setPrName(live.prName ?? "");
     setNotes(live.notes ?? "");
     setGuestName(live.guestName ?? "");
-  }, [live]);
+    setZone(live.zone ?? "");
+    const p = effectivePax;
+    if (live.kind === "venue" && live.reservationId) {
+      setPaxPaymentMethods(parsePaxPaymentMethodsFromJson(live.paxPaymentJson ?? null, p));
+      setPaxPrices(parsePaxPricesFromJson(live.paxPricesJson ?? null, p));
+    } else if (live.kind === "venue") {
+      setPaxPaymentMethods(parsePaxPaymentMethodsFromJson(null, p));
+      setPaxPrices(parsePaxPricesFromJson(null, p));
+    } else {
+      setPaxPaymentMethods(parsePaxPaymentMethodsFromJson(null, p));
+      setPaxPrices(parsePaxPricesFromJson(null, p));
+    }
+  }, [liveSyncKey, canManageReservations]);
+
+  useEffect(() => {
+    setPaxPaymentMethods((prev) => {
+      const next = prev.slice(0, paxNum);
+      while (next.length < paxNum) next.push("contanti");
+      return next;
+    });
+    setPaxPrices((prev) => {
+      const next = prev.slice(0, paxNum);
+      while (next.length < paxNum) next.push(0);
+      return next;
+    });
+  }, [paxNum]);
+
+  const paxPaymentCartaCount =
+    paxNum > 0 ? paxPaymentMethods.slice(0, paxNum).filter((m) => m === "carta").length : 0;
+  const paxPaymentContantiCount = paxNum - paxPaymentCartaCount;
+
+  const paxPricesSubtotal =
+    paxNum > 0
+      ? paxPrices.slice(0, paxNum).reduce((a, b) => a + (Number.isFinite(b) ? b : 0), 0)
+      : 0;
+
+  const derivedPaymentSummary = useMemo(() => {
+    if (paxNum <= 0) return null;
+    const json = JSON.stringify(paxPaymentMethods.slice(0, paxNum));
+    return buildPaymentSummaryForLiveFromReservation(
+      paxNum,
+      json,
+      JSON.stringify(paxPrices.slice(0, paxNum))
+    );
+  }, [paxNum, paxPaymentMethods, paxPrices]);
+
+  function applyBulkPriceToAllPax() {
+    if (paxNum <= 0) return;
+    const raw = bulkAllPrice.trim().replace(",", ".");
+    const v = parseFloat(raw);
+    if (!Number.isFinite(v) || v < 0) return;
+    const rounded = Math.round(v * 100) / 100;
+    setPaxPrices(Array.from({ length: paxNum }, () => rounded));
+  }
 
   useEffect(() => {
     if (!extraTableForMap) {
@@ -86,24 +275,228 @@ export function LiveTableEditPanel({
     return Number.isFinite(n) ? n : null;
   };
 
+  function setAllPaxPayment(method: PaxPaymentMethod) {
+    if (paxNum <= 0) return;
+    setPaxPaymentMethods(Array.from({ length: paxNum }, () => method));
+  }
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setError(null);
+
+    const methods = paxPaymentMethods.slice(0, paxNum);
+    const payJson = paxNum > 0 ? JSON.stringify(methods) : null;
+    const pricesJson = paxNum > 0 ? JSON.stringify(paxPrices.slice(0, paxNum)) : null;
+    const paymentSummary = buildPaymentSummaryForLiveFromReservation(paxNum, payJson, pricesJson);
+    const payers = paxNum;
+
+    if (createVenueReservationMode && live.venueTableId) {
+      if (!guestName.trim()) {
+        setError("Indica il nome cliente per creare la prenotazione.");
+        return;
+      }
+      if (paxNum <= 0) {
+        setError("Indica almeno 1 pax per la prenotazione.");
+        return;
+      }
+      setSaving(true);
+      try {
+        const res = await fetch(`/api/club/${encodeURIComponent(clubSlug)}/reservations`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            eventId,
+            venueTableId: live.venueTableId,
+            guestName: guestName.trim(),
+            pax: paxNum,
+            notes: notes.trim() || null,
+            prName: prName.trim() || null,
+            zone: zone.trim() || null,
+            paxPaymentMethods: paxNum > 0 ? methods : undefined,
+            paxPrices: paxNum > 0 ? paxPrices.slice(0, paxNum) : undefined,
+          }),
+          credentials: "same-origin",
+        });
+        const data = await res.json();
+        if (!data?.ok) {
+          const err = data?.error;
+          setError(
+            typeof err === "object" && err?.message
+              ? err.message
+              : typeof err === "string"
+                ? err
+                : "Creazione prenotazione non riuscita"
+          );
+          return;
+        }
+        const row = await fetchLiveRowAfterSave(clubSlug, eventId, live);
+        if (row) onSaved(row);
+        else onClose();
+        return;
+      } finally {
+        setSaving(false);
+      }
+    }
+
     if (!patchUrl) {
       setError("Dati tavolo non validi");
       return;
     }
-    setError(null);
+
     setSaving(true);
     try {
+      if (live.kind === "venue" && live.venueTableId && live.reservationId) {
+        const resPatch = await fetch(
+          `/api/club/${encodeURIComponent(clubSlug)}/reservations/${encodeURIComponent(live.reservationId)}`,
+          {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              venueTableId: live.venueTableId,
+              guestName: guestName.trim() || null,
+              pax: paxNum,
+              notes: notes.trim() || null,
+              prName: prName.trim() || null,
+              zone: zone.trim() || null,
+              paxPaymentMethods: paxNum > 0 ? methods : [],
+              paxPrices: paxNum > 0 ? paxPrices.slice(0, paxNum) : [],
+            }),
+            credentials: "same-origin",
+          }
+        );
+        const dataPatch = await resPatch.json();
+        if (!dataPatch?.ok) {
+          const err = dataPatch?.error;
+          setError(
+            typeof err === "object" && err?.message
+              ? err.message
+              : typeof err === "string"
+                ? err
+                : "Aggiornamento prenotazione non riuscito"
+          );
+          return;
+        }
+
+        const targetStatus = liveStatusToReservationStatus(liveStatus);
+        const curSt = live.reservationStatus ?? "";
+        if (targetStatus !== curSt) {
+          const resSt = await fetch(
+            `/api/club/${encodeURIComponent(clubSlug)}/reservations/${encodeURIComponent(live.reservationId)}`,
+            {
+              method: "PATCH",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ status: targetStatus }),
+              credentials: "same-origin",
+            }
+          );
+          const dataSt = await resSt.json();
+          if (!dataSt?.ok) {
+            const err = dataSt?.error;
+            setError(
+              typeof err === "object" && err?.message
+                ? err.message
+                : typeof err === "string"
+                  ? err
+                  : "Aggiornamento stato non riuscito"
+            );
+            return;
+          }
+        }
+
+        await fetch(patchUrl, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ eventId, payersCount: payers }),
+          credentials: "same-origin",
+        });
+
+        const row = await fetchLiveRowAfterSave(clubSlug, eventId, live);
+        if (row) onSaved(row);
+        else onClose();
+        return;
+      }
+
+      if (live.kind === "extra") {
+        const res = await fetch(patchUrl, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            eventId,
+            liveStatus,
+            peopleCount: paxNum,
+            payersCount: payers,
+            paymentSummary,
+            prName: prName.trim() || null,
+            notes: notes.trim() || null,
+            guestName: guestName.trim() || null,
+          }),
+          credentials: "same-origin",
+        });
+        const data = await res.json();
+        if (!data?.ok || !data?.data) {
+          const err = data?.error;
+          setError(
+            typeof err === "object" && err?.message
+              ? err.message
+              : typeof err === "string"
+                ? err
+                : "Errore salvataggio"
+          );
+          return;
+        }
+
+        if (live.eventExtraTableId && extraTableForMap) {
+          const mx = parseOptInt(mapX);
+          const my = parseOptInt(mapY);
+          const mw = parseOptInt(mapW);
+          const mh = parseOptInt(mapH);
+          const mrot = parseOptInt(mapRot);
+          const mapBody: Record<string, number | null> =
+            mx != null && my != null
+              ? {
+                  mapCanvasX: mx,
+                  mapCanvasY: my,
+                  mapCanvasW: mw ?? 48,
+                  mapCanvasH: mh ?? 36,
+                  mapCanvasRotation: mrot ?? 0,
+                }
+              : {
+                  mapCanvasX: null,
+                  mapCanvasY: null,
+                  mapCanvasW: null,
+                  mapCanvasH: null,
+                  mapCanvasRotation: null,
+                };
+          const res2 = await fetch(
+            `/api/club/${encodeURIComponent(clubSlug)}/event-extra-tables/${encodeURIComponent(live.eventExtraTableId)}`,
+            {
+              method: "PATCH",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(mapBody),
+              credentials: "same-origin",
+            }
+          );
+          if (!res2.ok) {
+            setError("Stato live salvato; aggiornamento posizione mappa non riuscito.");
+            onSaved(data.data as LiveRow);
+            return;
+          }
+          onExtraMapChanged?.();
+        }
+
+        onSaved(data.data as LiveRow);
+        return;
+      }
+
       const res = await fetch(patchUrl, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           eventId,
           liveStatus,
-          peopleCount: peopleCount.trim() === "" ? 0 : Math.max(0, parseInt(peopleCount, 10) || 0),
-          payersCount: payersCount.trim() === "" ? 0 : Math.max(0, parseInt(payersCount, 10) || 0),
-          paymentSummary: paymentSummary.trim() || null,
+          peopleCount: paxNum,
+          payersCount: payers,
+          paymentSummary,
           prName: prName.trim() || null,
           notes: notes.trim() || null,
           guestName: guestName.trim() || null,
@@ -122,98 +515,41 @@ export function LiveTableEditPanel({
         );
         return;
       }
-
-      if (live.kind === "extra" && live.eventExtraTableId && extraTableForMap) {
-        const mx = parseOptInt(mapX);
-        const my = parseOptInt(mapY);
-        let mw = parseOptInt(mapW);
-        let mh = parseOptInt(mapH);
-        const mrot = parseOptInt(mapRot);
-        const mapBody: Record<string, number | null> =
-          mx != null && my != null
-            ? {
-                mapCanvasX: mx,
-                mapCanvasY: my,
-                mapCanvasW: mw ?? 48,
-                mapCanvasH: mh ?? 36,
-                mapCanvasRotation: mrot ?? 0,
-              }
-            : {
-                mapCanvasX: null,
-                mapCanvasY: null,
-                mapCanvasW: null,
-                mapCanvasH: null,
-                mapCanvasRotation: null,
-              };
-        const res2 = await fetch(
-          `/api/club/${encodeURIComponent(clubSlug)}/event-extra-tables/${encodeURIComponent(live.eventExtraTableId)}`,
-          {
-            method: "PATCH",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(mapBody),
-            credentials: "same-origin",
-          }
-        );
-        if (!res2.ok) {
-          setError("Stato live salvato; aggiornamento posizione mappa non riuscito.");
-          onSaved(data.data);
-          return;
-        }
-        onExtraMapChanged?.();
-      }
-
-      onSaved(data.data);
+      onSaved(data.data as LiveRow);
     } finally {
       setSaving(false);
     }
   };
 
   const title =
-    live.kind === "extra" ? `Tavolo extra · ${live.displayCode}` : `Tavolo ${live.displayCode}`;
+    live.kind === "extra"
+      ? `Tavolo extra · ${live.displayCode}`
+      : createVenueReservationMode
+        ? `Nuova prenotazione · ${live.displayCode}`
+        : `Tavolo ${live.displayCode}`;
+
+  const showStructuredPayments = live.kind === "venue" || live.kind === "extra";
 
   return (
     <div
       className="card"
       style={{
         padding: "var(--space-4)",
-        maxWidth: 400,
+        maxWidth: "min(36rem, 100%)",
       }}
     >
       <h3 id="live-table-edit-heading" style={{ marginBottom: "var(--space-3)", fontSize: "1rem" }}>
         {title}
       </h3>
       <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: "var(--space-3)" }}>
-        <div>
-          <label className="small" style={{ display: "block", marginBottom: 4, color: "var(--muted)" }}>
-            Stato
-          </label>
-          <select
-            value={liveStatus}
-            onChange={(e) => setLiveStatus(e.target.value as "FREE" | "RESERVED" | "ACTIVE")}
-            style={{
-              width: "100%",
-              padding: "var(--space-2) var(--space-3)",
-              borderRadius: 999,
-              border: "1px solid var(--line)",
-              background: "var(--bg-elev)",
-              color: "var(--text)",
-            }}
-          >
-            <option value="FREE">Libero</option>
-            <option value="RESERVED">Prenotato</option>
-            <option value="ACTIVE">Occupato</option>
-          </select>
-        </div>
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "var(--space-3)" }}>
+        {!createVenueReservationMode && (
           <div>
             <label className="small" style={{ display: "block", marginBottom: 4, color: "var(--muted)" }}>
-              Persone
+              Stato
             </label>
-            <input
-              type="number"
-              min={0}
-              value={peopleCount}
-              onChange={(e) => setPeopleCount(e.target.value)}
+            <select
+              value={liveStatus}
+              onChange={(e) => setLiveStatus(e.target.value as "FREE" | "RESERVED" | "ACTIVE")}
               style={{
                 width: "100%",
                 padding: "var(--space-2) var(--space-3)",
@@ -222,28 +558,19 @@ export function LiveTableEditPanel({
                 background: "var(--bg-elev)",
                 color: "var(--text)",
               }}
-            />
+            >
+              <option value="FREE">Libero</option>
+              <option value="RESERVED">Prenotato</option>
+              <option value="ACTIVE">Occupato</option>
+            </select>
           </div>
-          <div>
-            <label className="small" style={{ display: "block", marginBottom: 4, color: "var(--muted)" }}>
-              Paganti
-            </label>
-            <input
-              type="number"
-              min={0}
-              value={payersCount}
-              onChange={(e) => setPayersCount(e.target.value)}
-              style={{
-                width: "100%",
-                padding: "var(--space-2) var(--space-3)",
-                borderRadius: 999,
-                border: "1px solid var(--line)",
-                background: "var(--bg-elev)",
-                color: "var(--text)",
-              }}
-            />
-          </div>
-        </div>
+        )}
+        {createVenueReservationMode && (
+          <p className="small" style={{ color: "var(--muted)", margin: 0 }}>
+            Verrà creato un record prenotazione come in &quot;Tavoli e prenotazioni&quot; e aggiornato lo stato live.
+          </p>
+        )}
+
         <div>
           <label className="small" style={{ display: "block", marginBottom: 4, color: "var(--muted)" }}>
             Nome prenotazione / ospite
@@ -252,7 +579,8 @@ export function LiveTableEditPanel({
             type="text"
             value={guestName}
             onChange={(e) => setGuestName(e.target.value)}
-            placeholder="Salvato su stato live (event_table_live.guest_name)"
+            placeholder="Cliente"
+            className={styles.fieldInput}
             style={{
               width: "100%",
               padding: "var(--space-2) var(--space-3)",
@@ -265,13 +593,15 @@ export function LiveTableEditPanel({
         </div>
         <div>
           <label className="small" style={{ display: "block", marginBottom: 4, color: "var(--muted)" }}>
-            Riepilogo pagamento
+            Zona
           </label>
           <input
             type="text"
-            value={paymentSummary}
-            onChange={(e) => setPaymentSummary(e.target.value)}
-            placeholder="es. contanti, carta, misto"
+            value={zone}
+            onChange={(e) => setZone(e.target.value)}
+            placeholder="Zona"
+            autoComplete="off"
+            className={styles.fieldInput}
             style={{
               width: "100%",
               padding: "var(--space-2) var(--space-3)",
@@ -291,6 +621,7 @@ export function LiveTableEditPanel({
             value={prName}
             onChange={(e) => setPrName(e.target.value)}
             placeholder="Nome PR"
+            className={styles.fieldInput}
             style={{
               width: "100%",
               padding: "var(--space-2) var(--space-3)",
@@ -301,6 +632,247 @@ export function LiveTableEditPanel({
             }}
           />
         </div>
+        <div>
+          <label className="small" style={{ display: "block", marginBottom: 4, color: "var(--muted)" }}>
+            Pax
+          </label>
+          <input
+            type="number"
+            min={0}
+            value={peopleCount}
+            onChange={(e) => setPeopleCount(e.target.value)}
+            className={styles.fieldInput}
+            style={{
+              width: "100%",
+              padding: "var(--space-2) var(--space-3)",
+              borderRadius: 999,
+              border: "1px solid var(--line)",
+              background: "var(--bg-elev)",
+              color: "var(--text)",
+            }}
+          />
+        </div>
+
+        {showStructuredPayments && paxNum > 0 && (
+          <fieldset
+            style={{
+              border: "1px solid color-mix(in srgb, var(--muted) 35%, transparent)",
+              borderRadius: "var(--r-m)",
+              padding: "var(--space-3)",
+              margin: 0,
+            }}
+          >
+            <legend className="small" style={{ padding: "0 var(--space-1)", fontWeight: 600, color: "var(--muted)" }}>
+              Pagamento per pax
+            </legend>
+            <div style={{ marginBottom: "var(--space-3)" }}>
+              <p className="small" style={{ margin: "0 0 6px", fontSize: 12, color: "var(--muted)" }}>
+                {paxPaymentCartaCount} carta · {paxPaymentContantiCount} contanti
+              </p>
+              <p
+                style={{
+                  margin: 0,
+                  fontSize: "1.05rem",
+                  fontWeight: 700,
+                  letterSpacing: "0.02em",
+                }}
+              >
+                Prezzo totale:{" "}
+                {paxPricesSubtotal.toLocaleString("it-IT", {
+                  minimumFractionDigits: 2,
+                  maximumFractionDigits: 2,
+                })}{" "}
+                €
+              </p>
+            </div>
+            <div
+              style={{
+                display: "flex",
+                flexWrap: "wrap",
+                alignItems: "center",
+                gap: "var(--space-2)",
+                marginBottom: "var(--space-2)",
+              }}
+            >
+              <span style={{ fontSize: 12, color: "var(--muted)", fontWeight: 600 }}>Metodo per tutti:</span>
+              <div style={{ display: "flex", gap: 6, minWidth: 0, flex: "1 1 200px", maxWidth: 280 }}>
+                <button
+                  type="button"
+                  aria-pressed={paxPaymentContantiCount === paxNum && paxNum > 0}
+                  style={paxPayToggleStyle("contanti", paxPaymentContantiCount === paxNum && paxNum > 0)}
+                  onClick={() => setAllPaxPayment("contanti")}
+                  disabled={saving}
+                >
+                  💵 Contanti
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={paxPaymentCartaCount === paxNum && paxNum > 0}
+                  style={paxPayToggleStyle("carta", paxPaymentCartaCount === paxNum && paxNum > 0)}
+                  onClick={() => setAllPaxPayment("carta")}
+                  disabled={saving}
+                >
+                  💳 Carta
+                </button>
+              </div>
+            </div>
+            <div
+              style={{
+                display: "flex",
+                flexWrap: "wrap",
+                alignItems: "center",
+                gap: "var(--space-2)",
+                marginBottom: "var(--space-3)",
+              }}
+            >
+              <label
+                htmlFor="live-table-edit-bulk-unit"
+                style={{ fontSize: 12, color: "var(--muted)", fontWeight: 600 }}
+              >
+                Prezzo unitario per tutti (€)
+              </label>
+              <input
+                id="live-table-edit-bulk-unit"
+                type="text"
+                inputMode="decimal"
+                className={styles.fieldInput}
+                value={bulkAllPrice}
+                onChange={(e) => setBulkAllPrice(e.target.value)}
+                placeholder="es. 25,00"
+                autoComplete="off"
+                disabled={saving}
+                style={{ maxWidth: "7.5rem", fontSize: 13, padding: "6px 10px", minHeight: 36 }}
+              />
+              <button
+                type="button"
+                className="btn"
+                style={{ height: 36, minHeight: 36, fontSize: 12, padding: "0 14px" }}
+                onClick={applyBulkPriceToAllPax}
+                disabled={saving || paxNum <= 0}
+              >
+                Applica a tutti
+              </button>
+            </div>
+            <div
+              style={{
+                maxHeight: "min(260px, 42vh)",
+                overflowY: "auto",
+                overflowX: "hidden",
+                padding: "var(--space-2)",
+                borderRadius: "var(--r-m)",
+                background: "color-mix(in srgb, var(--surface) 65%, transparent)",
+              }}
+            >
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "repeat(auto-fill, minmax(8.25rem, 1fr))",
+                  gap: "var(--space-2)",
+                  alignItems: "stretch",
+                }}
+              >
+                {Array.from({ length: paxNum }, (_, i) => {
+                  const method = paxPaymentMethods[i] ?? "contanti";
+                  return (
+                    <div key={i} style={{ display: "flex", flexDirection: "column", gap: 6, minWidth: 0 }}>
+                      <span
+                        style={{
+                          fontSize: 11,
+                          color: "var(--muted)",
+                          fontWeight: 600,
+                          letterSpacing: "0.02em",
+                        }}
+                      >
+                        #{i + 1}
+                      </span>
+                      <div
+                        role="group"
+                        aria-label={`Pagamento pax ${i + 1}`}
+                        style={{ display: "flex", gap: 6, width: "100%" }}
+                      >
+                        <button
+                          type="button"
+                          aria-label={`Pax ${i + 1}: contanti`}
+                          title="Contanti"
+                          aria-pressed={method === "contanti"}
+                          style={paxPayToggleStyle("contanti", method === "contanti", true)}
+                          onClick={() => {
+                            setPaxPaymentMethods((prev) => {
+                              const next = [...prev];
+                              while (next.length <= i) next.push("contanti");
+                              next[i] = "contanti";
+                              return next;
+                            });
+                          }}
+                          disabled={saving}
+                        >
+                          💵
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Pax ${i + 1}: carta`}
+                          title="Carta"
+                          aria-pressed={method === "carta"}
+                          style={paxPayToggleStyle("carta", method === "carta", true)}
+                          onClick={() => {
+                            setPaxPaymentMethods((prev) => {
+                              const next = [...prev];
+                              while (next.length <= i) next.push("contanti");
+                              next[i] = "carta";
+                              return next;
+                            });
+                          }}
+                          disabled={saving}
+                        >
+                          💳
+                        </button>
+                      </div>
+                      <input
+                        type="number"
+                        min={0}
+                        step={0.01}
+                        className={styles.fieldInput}
+                        aria-label={`Importo € pax ${i + 1}`}
+                        placeholder="€"
+                        value={paxPrices[i] ?? 0}
+                        onChange={(e) => {
+                          const raw = e.target.value;
+                          const v = raw === "" ? 0 : parseFloat(raw);
+                          setPaxPrices((prev) => {
+                            const next = [...prev];
+                            while (next.length <= i) next.push(0);
+                            next[i] =
+                              Number.isFinite(v) && v >= 0 ? Math.round(v * 100) / 100 : 0;
+                            return next;
+                          });
+                        }}
+                        disabled={saving}
+                        style={{
+                          fontSize: 12,
+                          padding: "6px 8px",
+                          minHeight: 34,
+                          width: "100%",
+                        }}
+                      />
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+            {derivedPaymentSummary ? (
+              <p className="small" style={{ marginTop: 12, marginBottom: 0, color: "var(--muted)" }}>
+                <span style={{ fontWeight: 600, color: "var(--text)" }}>Sintesi su stato live: </span>
+                {derivedPaymentSummary}
+              </p>
+            ) : null}
+          </fieldset>
+        )}
+        {showStructuredPayments && paxNum <= 0 && (
+          <p className="small" style={{ margin: 0, color: "var(--muted)" }}>
+            Imposta il numero di pax per vedere contanti/carta e importo per ospite.
+          </p>
+        )}
+
         <div>
           <label className="small" style={{ display: "block", marginBottom: 4, color: "var(--muted)" }}>
             Note
@@ -424,15 +996,21 @@ export function LiveTableEditPanel({
           </div>
         )}
 
-        {error && (
-          <p style={{ color: "var(--danger, #e74c3c)", fontSize: 14 }}>{error}</p>
-        )}
+        {error && <p style={{ color: "var(--danger, #e74c3c)", fontSize: 14 }}>{error}</p>}
         <div style={{ display: "flex", gap: "var(--space-2)", marginTop: "var(--space-2)" }}>
           <button type="button" className="btn small" onClick={onClose}>
             Chiudi
           </button>
-          <button type="submit" className="btn primary" disabled={saving}>
-            {saving ? "Salvataggio…" : "Salva"}
+          <button
+            type="submit"
+            className="btn primary"
+            disabled={
+              saving ||
+              (createVenueReservationMode && !canManageReservations) ||
+              (createVenueReservationMode && (!guestName.trim() || paxNum <= 0))
+            }
+          >
+            {saving ? "Salvataggio…" : createVenueReservationMode ? "Crea prenotazione" : "Salva"}
           </button>
         </div>
       </form>

@@ -43,10 +43,14 @@ type Props = {
    */
   unplacedVenueTables?: VenueTable[];
   canEditLive: boolean;
+  /** Creazione prenotazione da tavolo sede libero (stessi ruoli del form tavoli). */
+  canManageReservations?: boolean;
   structureOnly?: boolean;
   onLiveUpdated?: (row: LiveRow) => void;
   /** Dopo PATCH posizione extra sulla mappa (drag o pannello). */
   onExtraMapChanged?: () => void;
+  /** True mentre il modale modifica tavolo è aperto (es. per sospendere polling live nel parent). */
+  onLiveEditPanelOpenChange?: (open: boolean) => void;
 };
 
 const STATUS_COLORS: Record<"FREE" | "RESERVED" | "ACTIVE", string> = {
@@ -116,9 +120,11 @@ export function LiveFloorplanView({
   eventExtras,
   unplacedVenueTables = [],
   canEditLive,
+  canManageReservations = false,
   structureOnly = false,
   onLiveUpdated,
   onExtraMapChanged,
+  onLiveEditPanelOpenChange,
 }: Props) {
   const interactiveLive = canEditLive && !structureOnly;
   const svgRef = useRef<SVGSVGElement | null>(null);
@@ -321,6 +327,10 @@ export function LiveFloorplanView({
       : null;
 
   const showLiveEditPanel = interactiveLive && Boolean(eventId) && selectedLive != null;
+
+  useEffect(() => {
+    onLiveEditPanelOpenChange?.(showLiveEditPanel);
+  }, [showLiveEditPanel, onLiveEditPanelOpenChange]);
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-4)" }}>
@@ -636,7 +646,7 @@ export function LiveFloorplanView({
               onMouseDown={(e) => e.stopPropagation()}
               style={{
                 width: "100%",
-                maxWidth: 440,
+                maxWidth: "min(36rem, 100%)",
                 maxHeight: "min(90vh, 720px)",
                 overflowY: "auto",
               }}
@@ -646,6 +656,7 @@ export function LiveFloorplanView({
                 eventId={eventId}
                 live={selectedLive}
                 extraTableForMap={selectedExtraRecord}
+                canManageReservations={canManageReservations}
                 onExtraMapChanged={onExtraMapChanged}
                 onClose={() => setSelection(null)}
                 onSaved={(row) => {

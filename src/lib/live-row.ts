@@ -27,4 +27,35 @@ export type LiveRow = {
   reservationId?: string | null;
   /** Da `table_reservations.zone` quando la prenotazione operativa esiste. */
   zone?: string | null;
+  /** Da `table_reservations.status` quando `reservationId` è valorizzato (sincronizza stato con UI live). */
+  reservationStatus?: "RESERVED" | "SEATED" | "CANCELLED" | null;
+  /** Da `table_reservations` quando la prenotazione operativa esiste (pannello piantina / pagamenti per pax). */
+  paxPaymentJson?: string | null;
+  paxPricesJson?: string | null;
 };
+
+/**
+ * Chiave stabile per i dati server della riga live (non cambia se `live` è un nuovo oggetto con gli stessi valori).
+ * Usata nel modale piantina per evitare reset del form a ogni re-render / polling.
+ */
+export function liveRowPropsSyncKey(live: LiveRow): string {
+  return [
+    live.kind,
+    live.id,
+    live.venueTableId ?? "",
+    live.eventExtraTableId ?? "",
+    live.displayCode,
+    live.liveStatus,
+    live.peopleCount,
+    live.payersCount,
+    live.paymentSummary ?? "",
+    live.prName ?? "",
+    live.notes ?? "",
+    live.guestName ?? "",
+    live.zone ?? "",
+    live.reservationId ?? "",
+    live.reservationStatus ?? "",
+    live.paxPaymentJson ?? "",
+    live.paxPricesJson ?? "",
+  ].join("\u0001");
+}

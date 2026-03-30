@@ -71,19 +71,50 @@ async function attachReservationMetaToVenueLiveRows(
 ): Promise<LiveRow[]> {
   const raw = await tableReservationsRepo.listByEventId(event.id);
   const { reservations } = await enrichReservationsForEvent(tenantId, event, raw);
-  const byVenue = new Map<string, { id: string; zone: string | null }>();
+  const byVenue = new Map<
+    string,
+    {
+      id: string;
+      zone: string | null;
+      reservationStatus: TableReservation["status"];
+      paxPaymentJson: string | null;
+      paxPricesJson: string | null;
+    }
+  >();
   for (const r of reservations) {
     if (venueTableIdHeldByOperationalReservation(r.operationalMatter, r.status)) {
       if (!byVenue.has(r.venueTableId)) {
-        byVenue.set(r.venueTableId, { id: r.id, zone: r.zone ?? null });
+        byVenue.set(r.venueTableId, {
+          id: r.id,
+          zone: r.zone ?? null,
+          reservationStatus: r.status,
+          paxPaymentJson: r.paxPaymentJson ?? null,
+          paxPricesJson: r.paxPricesJson ?? null,
+        });
       }
     }
   }
   return liveRows.map((lr) => {
     if (lr.kind !== "venue" || !lr.venueTableId) return lr;
     const meta = byVenue.get(lr.venueTableId);
-    if (!meta) return { ...lr, reservationId: null, zone: null };
-    return { ...lr, reservationId: meta.id, zone: meta.zone };
+    if (!meta) {
+      return {
+        ...lr,
+        reservationId: null,
+        zone: null,
+        reservationStatus: null,
+        paxPaymentJson: null,
+        paxPricesJson: null,
+      };
+    }
+    return {
+      ...lr,
+      reservationId: meta.id,
+      zone: meta.zone,
+      reservationStatus: meta.reservationStatus,
+      paxPaymentJson: meta.paxPaymentJson,
+      paxPricesJson: meta.paxPricesJson,
+    };
   });
 }
 

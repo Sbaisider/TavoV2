@@ -129,6 +129,7 @@ export default async function SerateDetailPage({ params }: Props) {
             eventExtraTables={eventExtraTables}
             unplacedVenueTables={unplacedVenueTables}
             canEditLive={canEditLive}
+            canManageReservations={canManageTavoli}
           />
         </div>
         <div className={styles.serataMapTavoliColTavoli}>

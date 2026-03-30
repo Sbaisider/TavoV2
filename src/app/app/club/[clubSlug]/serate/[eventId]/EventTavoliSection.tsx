@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { CSSProperties } from "react";
+import { SERATA_LIVE_SYNC, SERATA_RESERVATIONS_SYNC, type SerataSyncDetail } from "@/lib/serata-sync-events";
 import styles from "../../../club.module.css";
 
 function paxPayToggleStyle(
@@ -210,6 +211,34 @@ export function EventTavoliSection({
   useEffect(() => {
     setReservations(initialReservations);
   }, [initialReservations]);
+
+  useEffect(() => {
+    async function refetchReservationsFromApi() {
+      try {
+        const res = await fetch(
+          `/api/club/${encodeURIComponent(clubSlug)}/reservations?eventId=${encodeURIComponent(eventId)}`,
+          { credentials: "same-origin" }
+        );
+        const json = await res.json();
+        if (json?.ok && json?.data?.reservations && Array.isArray(json.data.reservations)) {
+          setReservations(json.data.reservations);
+        }
+      } catch {
+        /* ignore */
+      }
+    }
+    const onReservationsSync = (e: Event) => {
+      const ce = e as CustomEvent<SerataSyncDetail>;
+      if (ce.detail?.eventId !== eventId) return;
+      void refetchReservationsFromApi();
+    };
+    window.addEventListener(SERATA_RESERVATIONS_SYNC, onReservationsSync);
+    return () => window.removeEventListener(SERATA_RESERVATIONS_SYNC, onReservationsSync);
+  }, [clubSlug, eventId]);
+
+  function notifyLiveSync() {
+    window.dispatchEvent(new CustomEvent<SerataSyncDetail>(SERATA_LIVE_SYNC, { detail: { eventId } }));
+  }
   const [guestName, setGuestName] = useState("");
   const [pax, setPax] = useState("");
   const [paxPaymentMethods, setPaxPaymentMethods] = useState<PaxPaymentMethod[]>([]);
@@ -323,6 +352,7 @@ export function EventTavoliSection({
       if (data?.ok) {
         setReservations((prev) => prev.filter((x) => x.id !== id));
         if (editingId === id) resetCreateForm();
+        notifyLiveSync();
         router.refresh();
         return;
       }
@@ -417,6 +447,7 @@ export function EventTavoliSection({
           },
         ]);
         resetCreateForm();
+        notifyLiveSync();
         router.refresh();
         return;
       }

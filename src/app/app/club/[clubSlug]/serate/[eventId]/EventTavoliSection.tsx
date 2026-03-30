@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { CSSProperties } from "react";
 import styles from "../../../club.module.css";
@@ -90,6 +90,8 @@ type Table = {
   code: string;
   name: string | null;
   capacity: number | null;
+  /** Allineato a `venue_tables.sort_order` quando presente. */
+  sortOrder?: number;
 };
 
 type Props = {
@@ -221,6 +223,16 @@ export function EventTavoliSection({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+
+  const tablesSortedForSelect = useMemo(
+    () =>
+      [...tables].sort(
+        (a, b) =>
+          (a.sortOrder ?? 0) - (b.sortOrder ?? 0) ||
+          a.code.localeCompare(b.code, "it", { numeric: true })
+      ),
+    [tables]
+  );
 
   function syncPaxArraysLength(nextPax: number) {
     setPaxPaymentMethods((prev) => {
@@ -601,7 +613,7 @@ export function EventTavoliSection({
                 required
               >
                 <option value="">Seleziona tavolo</option>
-                {tables.map((t) => (
+                {tablesSortedForSelect.map((t) => (
                   <option key={t.id} value={t.id}>
                     {t.code}
                     {t.name ? ` — ${t.name}` : ""}

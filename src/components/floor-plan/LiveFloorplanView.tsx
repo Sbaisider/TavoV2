@@ -55,6 +55,31 @@ const STATUS_COLORS: Record<"FREE" | "RESERVED" | "ACTIVE", string> = {
   ACTIVE: "rgba(212, 175, 55, 0.5)",
 };
 
+/** Chip «tavoli senza posizione»: stesso significato della mappa (FREE / RESERVED / ACTIVE). */
+const UNPLACED_CHIP_STYLE: Record<
+  "FREE" | "RESERVED" | "ACTIVE",
+  { background: string; border: string; label: string; sub: string }
+> = {
+  FREE: {
+    background: "linear-gradient(165deg, rgba(6, 78, 59, 0.85) 0%, rgba(4, 47, 46, 0.92) 100%)",
+    border: "rgba(52, 211, 153, 0.42)",
+    label: "#ecfdf5",
+    sub: "rgba(209, 250, 229, 0.82)",
+  },
+  RESERVED: {
+    background: "linear-gradient(165deg, rgba(154, 52, 18, 0.88) 0%, rgba(91, 33, 14, 0.94) 100%)",
+    border: "rgba(251, 146, 60, 0.48)",
+    label: "#fff7ed",
+    sub: "rgba(255, 237, 213, 0.82)",
+  },
+  ACTIVE: {
+    background: "linear-gradient(165deg, rgba(113, 63, 18, 0.9) 0%, rgba(69, 26, 3, 0.95) 100%)",
+    border: "rgba(250, 204, 21, 0.5)",
+    label: "#fefce8",
+    sub: "rgba(254, 249, 195, 0.88)",
+  },
+};
+
 const STRUCTURE_FILL = "rgba(148, 163, 184, 0.22)";
 
 function extraHasMapPlacement(et: EventExtraTable): boolean {
@@ -107,7 +132,10 @@ export function LiveFloorplanView({
 
   const sortedUnplacedVenueTables = useMemo(
     () =>
-      [...unplacedVenueTables].sort((a, b) => a.sortOrder - b.sortOrder || a.code.localeCompare(b.code)),
+      [...unplacedVenueTables].sort(
+        (a, b) =>
+          a.sortOrder - b.sortOrder || a.code.localeCompare(b.code, "it", { numeric: true })
+      ),
     [unplacedVenueTables]
   );
 
@@ -518,6 +546,7 @@ export function LiveFloorplanView({
             {sortedUnplacedVenueTables.map((t) => {
               const live = liveByVenueTableId.get(t.id);
               const status = live?.liveStatus ?? "FREE";
+              const chip = UNPLACED_CHIP_STYLE[status];
               const isSel = selection?.kind === "venue" && selection.venueTableId === t.id;
               return (
                 <button
@@ -529,14 +558,18 @@ export function LiveFloorplanView({
                   }}
                   disabled={!interactiveLive || !eventId}
                   style={{
-                    borderColor: isSel ? "var(--accent)" : "var(--line)",
-                    background: isSel ? "var(--surface)" : undefined,
                     borderStyle: "dashed",
+                    borderColor: isSel ? "var(--accent)" : chip.border,
+                    background: chip.background,
+                    color: chip.label,
+                    boxShadow: isSel ? "0 0 0 1px color-mix(in srgb, var(--accent) 65%, transparent)" : undefined,
                   }}
                 >
                   <span style={{ fontWeight: 600 }}>{t.code}</span>
-                  {t.name ? <span style={{ marginLeft: 6, color: "var(--muted)" }}>— {t.name}</span> : null}
-                  <span style={{ marginLeft: 8, color: "var(--muted)", fontSize: 12 }}>{status}</span>
+                  {t.name ? (
+                    <span style={{ marginLeft: 6, color: chip.sub }}>— {t.name}</span>
+                  ) : null}
+                  <span style={{ marginLeft: 8, color: chip.sub, fontSize: 12 }}>{status}</span>
                 </button>
               );
             })}

@@ -27,7 +27,9 @@ export function TavoliClient({
   const [deleteTableError, setDeleteTableError] = useState<string | null>(null);
 
   const sortedTables = [...tables].sort(
-    (a, b) => a.sortOrder - b.sortOrder || a.code.localeCompare(b.code)
+    (a, b) =>
+      a.sortOrder - b.sortOrder ||
+      a.code.localeCompare(b.code, "it", { numeric: true })
   );
 
   async function handleAddManualTable(e: React.FormEvent) {

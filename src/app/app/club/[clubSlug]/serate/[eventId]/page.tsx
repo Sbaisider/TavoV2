@@ -65,7 +65,6 @@ export default async function SerateDetailPage({ params }: Props) {
   let floorplan: Awaited<ReturnType<typeof floorplansRepo.listByLocationId>>[number] | null = null;
   let floorplanObjects: Awaited<ReturnType<typeof floorplanObjectsRepo.listByFloorplanId>> = [];
   let floorplanTables: Awaited<ReturnType<typeof venueTablesRepo.listByFloorplanId>> = [];
-  let unplacedVenueTables: Awaited<ReturnType<typeof venueTablesRepo.listByTenantIdAndLocationId>> = [];
   let hasFloorplanForLocation = false;
 
   if (eventLocationId) {
@@ -77,9 +76,14 @@ export default async function SerateDetailPage({ params }: Props) {
       floorplanObjects = await floorplanObjectsRepo.listByFloorplanId(fp.id);
       floorplanTables = await venueTablesRepo.listByFloorplanId(fp.id);
     }
-    const tablesAtLocation = await venueTablesRepo.listByTenantIdAndLocationId(tenant.id, eventLocationId);
-    unplacedVenueTables = tablesAtLocation.filter((t) => t.floorplanObjectId == null);
   }
+
+  /** Stessa logica delle prenotazioni: tavoli della sede dell'evento + tavoli «senza sede» (location null), senza oggetto piantina. */
+  const unplacedVenueTables = tables.filter((t) => {
+    if (t.floorplanObjectId != null) return false;
+    if (!eventLocationId) return t.locationId == null;
+    return t.locationId == null || t.locationId === eventLocationId;
+  });
 
   const liveResult = await liveTableService.getLiveStateForEvent(tenant.id, event.id);
   const initialLiveRows = liveResult?.ok ? liveResult.liveRows : [];

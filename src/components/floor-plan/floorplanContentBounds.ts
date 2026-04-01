@@ -232,7 +232,7 @@ export function computeLiveFloorplanViewBoxWithDiagnostics(params: {
   }
   for (const r of runtimeVenueRects) {
     const rot = r.rotation ?? 0;
-    acc = union(acc, boundsRectRotateAroundOrigin(r.x, r.y, r.width, r.height, rot));
+    acc = union(acc, boundsRectRotateAroundCenter(r.x, r.y, r.width, r.height, rot));
   }
 
   const usedFallback = !isValidBounds(acc);

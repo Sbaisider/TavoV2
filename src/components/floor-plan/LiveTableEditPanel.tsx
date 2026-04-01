@@ -561,7 +561,7 @@ export function LiveTableEditPanel({
             >
               <option value="FREE">Libero</option>
               <option value="RESERVED">Prenotato</option>
-              <option value="ACTIVE">Occupato</option>
+              <option value="ACTIVE">Arrivato</option>
             </select>
           </div>
         )}

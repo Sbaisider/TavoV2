@@ -15,6 +15,11 @@ export type InsertEventTableLiveVenue = {
   prName: string | null;
   notes: string | null;
   guestName: string | null;
+  mapCanvasX?: number | null;
+  mapCanvasY?: number | null;
+  mapCanvasW?: number | null;
+  mapCanvasH?: number | null;
+  mapCanvasRotation?: number | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -45,6 +50,11 @@ export type UpdateEventTableLive = Partial<
     | "prName"
     | "notes"
     | "guestName"
+    | "mapCanvasX"
+    | "mapCanvasY"
+    | "mapCanvasW"
+    | "mapCanvasH"
+    | "mapCanvasRotation"
     | "updatedAt"
   >
 >;
@@ -108,6 +118,11 @@ export async function createVenueRow(data: InsertEventTableLiveVenue): Promise<v
     prName: data.prName,
     notes: data.notes,
     guestName: data.guestName,
+    mapCanvasX: data.mapCanvasX ?? null,
+    mapCanvasY: data.mapCanvasY ?? null,
+    mapCanvasW: data.mapCanvasW ?? null,
+    mapCanvasH: data.mapCanvasH ?? null,
+    mapCanvasRotation: data.mapCanvasRotation ?? 0,
     createdAt: data.createdAt,
     updatedAt: data.updatedAt,
   });
@@ -127,6 +142,11 @@ export async function createExtraRow(data: InsertEventTableLiveExtra): Promise<v
     prName: data.prName,
     notes: data.notes,
     guestName: data.guestName,
+    mapCanvasX: null,
+    mapCanvasY: null,
+    mapCanvasW: null,
+    mapCanvasH: null,
+    mapCanvasRotation: 0,
     createdAt: data.createdAt,
     updatedAt: data.updatedAt,
   });
@@ -164,6 +184,11 @@ export async function upsertVenueLive(data: InsertEventTableLiveVenue): Promise<
       prName: data.prName,
       notes: data.notes,
       guestName: data.guestName,
+      ...(data.mapCanvasX !== undefined ? { mapCanvasX: data.mapCanvasX } : {}),
+      ...(data.mapCanvasY !== undefined ? { mapCanvasY: data.mapCanvasY } : {}),
+      ...(data.mapCanvasW !== undefined ? { mapCanvasW: data.mapCanvasW } : {}),
+      ...(data.mapCanvasH !== undefined ? { mapCanvasH: data.mapCanvasH } : {}),
+      ...(data.mapCanvasRotation !== undefined ? { mapCanvasRotation: data.mapCanvasRotation } : {}),
       updatedAt: data.updatedAt,
     });
     return;

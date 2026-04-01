@@ -117,6 +117,21 @@ export function EventDetailClient({ event, format, locationName, clubSlug, canMa
               {error && (
                 <p style={{ color: "var(--error, #ef4444)", fontSize: 14, marginTop: "var(--space-4)" }}>{error}</p>
               )}
+              {event.status === "closed" && (
+                <p
+                  className={styles.pageDesc}
+                  style={{
+                    marginTop: "var(--space-4)",
+                    padding: "var(--space-3)",
+                    borderRadius: "var(--r-m)",
+                    background: "color-mix(in srgb, var(--muted) 14%, transparent)",
+                    border: "1px solid color-mix(in srgb, var(--line) 80%, transparent)",
+                  }}
+                >
+                  <strong>Serata chiusa.</strong> Puoi consultare dati e prenotazioni; non è possibile aggiungere o
+                  modificare prenotazioni né lo stato live sui tavoli.
+                </p>
+              )}
             </div>
           </div>
 

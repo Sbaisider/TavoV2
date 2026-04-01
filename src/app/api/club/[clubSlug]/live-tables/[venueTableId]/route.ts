@@ -20,6 +20,11 @@ const bodySchema = z.object({
   prName: z.string().trim().optional().nullable(),
   notes: z.string().trim().optional().nullable(),
   guestName: z.string().trim().optional().nullable(),
+  mapCanvasX: z.number().int().optional().nullable(),
+  mapCanvasY: z.number().int().optional().nullable(),
+  mapCanvasW: z.number().int().optional().nullable(),
+  mapCanvasH: z.number().int().optional().nullable(),
+  mapCanvasRotation: z.number().int().optional().nullable(),
 });
 
 /**
@@ -99,6 +104,11 @@ export async function PATCH(
       prName: data.prName,
       notes: data.notes,
       guestName: data.guestName,
+      mapCanvasX: data.mapCanvasX,
+      mapCanvasY: data.mapCanvasY,
+      mapCanvasW: data.mapCanvasW,
+      mapCanvasH: data.mapCanvasH,
+      mapCanvasRotation: data.mapCanvasRotation,
     }
   );
 
@@ -129,6 +139,13 @@ export async function PATCH(
   }
 
   if (result.code === VENUE_TABLE_LOCATION_MISMATCH_CODE) {
+    return NextResponse.json(
+      jsonErrorStructured(result.code, result.message, requestId),
+      { status: 409 }
+    );
+  }
+
+  if (result.code === "LIVE_ROW_MISSING") {
     return NextResponse.json(
       jsonErrorStructured(result.code, result.message, requestId),
       { status: 409 }

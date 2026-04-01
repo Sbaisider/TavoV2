@@ -67,6 +67,17 @@ function paxPayToggleStyle(
   };
 }
 
+/** Stessi gradienti e bordo tratteggiato delle chip mappa live (foto riferimento RESERVED / ACTIVE). */
+const SERATA_RESERVATION_LIST_ROW_RESERVED: Pick<CSSProperties, "background" | "border"> = {
+  background: "linear-gradient(165deg, rgba(154, 52, 18, 0.88) 0%, rgba(91, 33, 14, 0.94) 100%)",
+  border: "1px dashed rgba(251, 146, 60, 0.48)",
+};
+
+const SERATA_RESERVATION_LIST_ROW_SEATED: Pick<CSSProperties, "background" | "border"> = {
+  background: "linear-gradient(165deg, rgba(113, 63, 18, 0.9) 0%, rgba(69, 26, 3, 0.95) 100%)",
+  border: "1px dashed rgba(250, 204, 21, 0.5)",
+};
+
 type PaxPaymentMethod = "carta" | "contanti";
 
 type Reservation = {
@@ -496,18 +507,24 @@ export function EventTavoliSection({
             const paySummary = formatPaxPaymentsSummary(r.paxPaymentJson, r.pax);
             const priceTotalSummary = formatPaxPricesTotalSummary(r.paxPricesJson, r.pax);
             const isEditingRow = editingId === r.id;
+            const statusListColors =
+              r.status === "SEATED"
+                ? SERATA_RESERVATION_LIST_ROW_SEATED
+                : r.status === "RESERVED"
+                  ? SERATA_RESERVATION_LIST_ROW_RESERVED
+                  : { background: "var(--surface)", border: undefined };
             return (
             <li
               key={r.id}
               style={{
                 padding: "var(--space-2) var(--space-3)",
-                background: "var(--surface)",
+                background: statusListColors.background,
                 borderRadius: "var(--r-m)",
                 marginBottom: "var(--space-2)",
                 fontSize: 14,
                 border: isEditingRow
                   ? "1px solid color-mix(in srgb, var(--accent, #60a5fa) 45%, transparent)"
-                  : undefined,
+                  : statusListColors.border,
               }}
             >
               <div
@@ -538,7 +555,7 @@ export function EventTavoliSection({
                     </span>
                   ) : null}
                   <span style={{ color: "var(--muted)", marginLeft: "var(--space-2)" }}>
-                    {r.status}
+                    {r.status === "SEATED" ? "ACTIVE" : r.status}
                   </span>
                   {r.operationalMatter === "HISTORICAL" && (
                     <span

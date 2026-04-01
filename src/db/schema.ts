@@ -369,6 +369,15 @@ export const eventTableLive = sqliteTable(
     notes: text("notes"),
     /** Nome prenotazione / ospite (unica fonte operativa in serata; tabella, mappa, pannello). */
     guestName: text("guest_name"),
+    /**
+     * Posizione runtime tavolo sede prenotato sulla mappa serata (coordinate canvas piantina).
+     * Non modifica `floorplan_objects`; null finché non posizionato / dopo clear hold.
+     */
+    mapCanvasX: integer("map_canvas_x"),
+    mapCanvasY: integer("map_canvas_y"),
+    mapCanvasW: integer("map_canvas_w"),
+    mapCanvasH: integer("map_canvas_h"),
+    mapCanvasRotation: integer("map_canvas_rotation").default(0),
     createdAt: text("created_at").notNull(),
     updatedAt: text("updated_at").notNull(),
   },

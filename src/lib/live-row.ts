@@ -32,6 +32,12 @@ export type LiveRow = {
   /** Da `table_reservations` quando la prenotazione operativa esiste (pannello piantina / pagamenti per pax). */
   paxPaymentJson?: string | null;
   paxPricesJson?: string | null;
+  /** Solo kind `venue`: posizione runtime mappa serata (`event_table_live.map_canvas_*`). */
+  mapCanvasX?: number | null;
+  mapCanvasY?: number | null;
+  mapCanvasW?: number | null;
+  mapCanvasH?: number | null;
+  mapCanvasRotation?: number | null;
 };
 
 /**
@@ -57,5 +63,10 @@ export function liveRowPropsSyncKey(live: LiveRow): string {
     live.reservationStatus ?? "",
     live.paxPaymentJson ?? "",
     live.paxPricesJson ?? "",
+    live.mapCanvasX ?? "",
+    live.mapCanvasY ?? "",
+    live.mapCanvasW ?? "",
+    live.mapCanvasH ?? "",
+    live.mapCanvasRotation ?? "",
   ].join("\u0001");
 }

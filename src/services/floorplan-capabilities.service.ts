@@ -1,6 +1,22 @@
 import * as floorplansRepo from "@/repos/floorplans.repo";
 import * as floorplanRequestsRepo from "@/repos/floorplan-requests.repo";
-import type { FloorplanRequest } from "@/db/schema";
+import type { Floorplan, FloorplanObject, FloorplanRequest, VenueTable } from "@/db/schema";
+
+/**
+ * Dettaglio serata: la colonna «Piantina serata» (mappa + tavoli senza posizione) si mostra solo se la piantina
+ * attiva ha contenuto sulla mappa — non basta un record `isActive` vuoto.
+ */
+export function isActiveFloorplanCanvasReadyForSerata(input: {
+  floorplan: Floorplan | null;
+  floorplanObjects: FloorplanObject[];
+  floorplanTables: Pick<VenueTable, "floorplanObjectId">[];
+}): boolean {
+  if (!input.floorplan) return false;
+  if (String(input.floorplan.backgroundImage ?? "").trim() !== "") return true;
+  if (input.floorplanObjects.length > 0) return true;
+  if (input.floorplanTables.some((t) => t.floorplanObjectId != null)) return true;
+  return false;
+}
 
 export type FloorplanCapabilityState =
   | "NO_FLOORPLAN_NO_REQUEST"

@@ -191,9 +191,18 @@ export function computeLiveFloorplanViewBoxWithDiagnostics(params: {
    * es. overlay runtime prenotazioni. Solo valori ≥ 0.
    */
   tableLocalOverflowBelow?: (o: FloorplanObject) => number;
+  /** Tavoli sede runtime serata (`event_table_live` map_canvas_*), non oggetti floorplan. */
+  runtimeVenueRects?: { x: number; y: number; width: number; height: number; rotation?: number }[];
 }): { viewBox: LiveFloorplanViewBox; diagnostics: LiveFloorplanViewBoxDiagnostics } {
-  const { docWidth, docHeight, otherObjects, tableObjects, extrasOnMap, tableLocalOverflowBelow } =
-    params;
+  const {
+    docWidth,
+    docHeight,
+    otherObjects,
+    tableObjects,
+    extrasOnMap,
+    tableLocalOverflowBelow,
+    runtimeVenueRects = [],
+  } = params;
 
   let acc: AxisBounds = EMPTY;
   const skippedFullBleedObjectIds: string[] = [];
@@ -220,6 +229,10 @@ export function computeLiveFloorplanViewBoxWithDiagnostics(params: {
     const h = et.mapCanvasH ?? 0;
     const rot = et.mapCanvasRotation ?? 0;
     acc = union(acc, boundsRectRotateAroundOrigin(px, py, w, h, rot));
+  }
+  for (const r of runtimeVenueRects) {
+    const rot = r.rotation ?? 0;
+    acc = union(acc, boundsRectRotateAroundOrigin(r.x, r.y, r.width, r.height, rot));
   }
 
   const usedFallback = !isValidBounds(acc);

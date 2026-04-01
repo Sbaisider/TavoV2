@@ -61,6 +61,11 @@ function mapDbRowToLiveRow(row: EventTableLive, tableUiLabel: string): LiveRow {
     prName: row.prName ?? null,
     notes: row.notes ?? null,
     guestName: row.guestName ?? null,
+    mapCanvasX: row.mapCanvasX ?? null,
+    mapCanvasY: row.mapCanvasY ?? null,
+    mapCanvasW: row.mapCanvasW ?? null,
+    mapCanvasH: row.mapCanvasH ?? null,
+    mapCanvasRotation: row.mapCanvasRotation ?? 0,
   };
 }
 
@@ -242,6 +247,12 @@ export type UpdateLiveStatePayload = {
   prName?: string | null;
   notes?: string | null;
   guestName?: string | null;
+  /** Solo tavoli sede: overlay mappa serata (`event_table_live`), non floorplan strutturale. */
+  mapCanvasX?: number | null;
+  mapCanvasY?: number | null;
+  mapCanvasW?: number | null;
+  mapCanvasH?: number | null;
+  mapCanvasRotation?: number | null;
 };
 
 export type UpdateLiveStateResult =
@@ -334,6 +345,31 @@ export async function updateLiveState(
   const existing = await eventTableLiveRepo.getByEventAndVenueTable(resolvedEventId, venueTableId);
   const now = new Date().toISOString();
 
+  if (!existing) {
+    const touchesMapGeometry =
+      payload.mapCanvasX !== undefined ||
+      payload.mapCanvasY !== undefined ||
+      payload.mapCanvasW !== undefined ||
+      payload.mapCanvasH !== undefined ||
+      payload.mapCanvasRotation !== undefined;
+    const touchesCoreState =
+      payload.liveStatus !== undefined ||
+      payload.peopleCount !== undefined ||
+      payload.payersCount !== undefined ||
+      payload.paymentSummary !== undefined ||
+      payload.prName !== undefined ||
+      payload.notes !== undefined ||
+      payload.guestName !== undefined;
+    if (touchesMapGeometry && !touchesCoreState) {
+      return {
+        ok: false,
+        code: "LIVE_ROW_MISSING",
+        message:
+          "Stato live per questo tavolo non ancora disponibile. Attendi la sincronizzazione con la prenotazione o ricarica la pagina.",
+      };
+    }
+  }
+
   const applyPayload = (): eventTableLiveRepo.UpdateEventTableLive => {
     const updates: eventTableLiveRepo.UpdateEventTableLive = { updatedAt: now };
     if (payload.liveStatus !== undefined) updates.liveStatus = payload.liveStatus;
@@ -352,6 +388,11 @@ export async function updateLiveState(
     if (payload.prName !== undefined) updates.prName = payload.prName?.trim() || null;
     if (payload.notes !== undefined) updates.notes = payload.notes?.trim() || null;
     if (payload.guestName !== undefined) updates.guestName = payload.guestName?.trim() || null;
+    if (payload.mapCanvasX !== undefined) updates.mapCanvasX = payload.mapCanvasX;
+    if (payload.mapCanvasY !== undefined) updates.mapCanvasY = payload.mapCanvasY;
+    if (payload.mapCanvasW !== undefined) updates.mapCanvasW = payload.mapCanvasW;
+    if (payload.mapCanvasH !== undefined) updates.mapCanvasH = payload.mapCanvasH;
+    if (payload.mapCanvasRotation !== undefined) updates.mapCanvasRotation = payload.mapCanvasRotation;
     return updates;
   };
 
@@ -386,6 +427,11 @@ export async function updateLiveState(
     prName: payload.prName?.trim() || null,
     notes: payload.notes?.trim() || null,
     guestName: payload.guestName?.trim() || null,
+    mapCanvasX: payload.mapCanvasX ?? null,
+    mapCanvasY: payload.mapCanvasY ?? null,
+    mapCanvasW: payload.mapCanvasW ?? null,
+    mapCanvasH: payload.mapCanvasH ?? null,
+    mapCanvasRotation: payload.mapCanvasRotation ?? 0,
     createdAt: now,
     updatedAt: now,
   });
@@ -679,6 +725,11 @@ export async function clearLiveHoldForVenueTable(
     prName: null,
     notes: null,
     guestName: null,
+    mapCanvasX: null,
+    mapCanvasY: null,
+    mapCanvasW: null,
+    mapCanvasH: null,
+    mapCanvasRotation: 0,
     updatedAt: now,
   });
   return true;

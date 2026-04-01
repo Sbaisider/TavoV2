@@ -19,6 +19,7 @@ import * as eventExtraTablesService from "@/services/event-extra-tables.service"
 import {
   canUseFloorplanFeaturesForLocation,
   getFloorplanCapabilityForTenant,
+  isActiveFloorplanCanvasReadyForSerata,
 } from "@/services/floorplan-capabilities.service";
 import { db } from "@/db";
 import { locations } from "@/db/schema";
@@ -106,6 +107,19 @@ export default async function SerateDetailPage({ params }: Props) {
     ctx.membership.role as (typeof LIVE_TABLE_EDIT_ROLES)[number]
   );
 
+  const eventIsClosed = event.status === "closed";
+  const canMutateSerata = !eventIsClosed;
+  const canManageReservationsUi = canManageTavoli && canMutateSerata;
+  const canEditLiveUi = canEditLive && canMutateSerata;
+
+  /** Piantina/mappa: solo con sede + piantina attiva che abbia davvero layout su canvas (non solo record vuoto). */
+  const serataFloorplanCanvasReady = isActiveFloorplanCanvasReadyForSerata({
+    floorplan,
+    floorplanObjects,
+    floorplanTables,
+  });
+  const showSerataPiantinaColumn = !eventLocationId || serataFloorplanCanvasReady;
+
   return (
     <>
       <p style={{ marginBottom: "var(--space-4)" }}>
@@ -123,25 +137,47 @@ export default async function SerateDetailPage({ params }: Props) {
       {eventLocationId && !hasFloorplanForLocation && (
         <FloorplanCapabilityBanner state={capability.state} clubSlug={clubSlug} />
       )}
-      <div className={styles.serataMapTavoliLayout}>
-        <div className={styles.serataMapTavoliCol}>
-          <SerataLiveMap
-            clubSlug={clubSlug}
-            eventId={event.id}
-            eventLocationId={eventLocationId}
-            floorplan={
-              floorplan ? { id: floorplan.id, width: floorplan.width, height: floorplan.height } : null
-            }
-            floorplanObjects={floorplanObjects}
-            floorplanTables={floorplanTables}
-            initialLiveRows={initialLiveRows}
-            eventExtraTables={eventExtraTables}
-            unplacedVenueTables={unplacedVenueTables}
-            canEditLive={canEditLive}
-            canManageReservations={canManageTavoli}
-            initialVenueReservations={initialVenueReservations}
-          />
-        </div>
+      {eventLocationId && !floorplan && (
+        <p className={styles.pageDesc} style={{ marginTop: "var(--space-2)", marginBottom: 0 }}>
+          Nessuna piantina attiva per la sede di questa serata: qui sotto trovi solo l&apos;elenco tavoli e
+          prenotazioni. Quando attivi una piantina per la sede, la mappa comparirà accanto e resterà allineata a
+          questo elenco.
+        </p>
+      )}
+      {eventLocationId && floorplan && !serataFloorplanCanvasReady && (
+        <p className={styles.pageDesc} style={{ marginTop: "var(--space-2)", marginBottom: 0 }}>
+          C&apos;è una piantina attiva per questa sede ma non è ancora configurata sulla mappa (nessuno sfondo, oggetti
+          o tavoli posizionati). Completa il layout dalla sezione <strong>Piantine</strong>: qui comparirà la vista
+          piantina allineata all&apos;elenco tavoli.
+        </p>
+      )}
+      <div
+        className={`${styles.serataMapTavoliLayout}${
+          !showSerataPiantinaColumn ? ` ${styles.serataMapTavoliLayoutTavoliOnly}` : ""
+        }`}
+      >
+        {showSerataPiantinaColumn && (
+          <div className={styles.serataMapTavoliCol}>
+            <SerataLiveMap
+              clubSlug={clubSlug}
+              eventId={event.id}
+              eventLocationId={eventLocationId}
+              floorplan={
+                serataFloorplanCanvasReady && floorplan
+                  ? { id: floorplan.id, width: floorplan.width, height: floorplan.height }
+                  : null
+              }
+              floorplanObjects={floorplanObjects}
+              floorplanTables={floorplanTables}
+              initialLiveRows={initialLiveRows}
+              eventExtraTables={eventExtraTables}
+              unplacedVenueTables={unplacedVenueTables}
+              canEditLive={canEditLiveUi}
+              canManageReservations={canManageReservationsUi}
+              initialVenueReservations={initialVenueReservations}
+            />
+          </div>
+        )}
         <div className={styles.serataMapTavoliColTavoli}>
           <EventTavoliSection
             clubSlug={clubSlug}
@@ -149,7 +185,7 @@ export default async function SerateDetailPage({ params }: Props) {
             reservationsIntegritySummary={reservationsIntegritySummary}
             initialReservations={reservations}
             tables={tables}
-            canManage={canManageTavoli}
+            canManage={canManageReservationsUi}
           />
         </div>
       </div>

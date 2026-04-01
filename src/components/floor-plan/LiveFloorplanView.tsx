@@ -2,13 +2,9 @@
 
 /**
  * Floorplan: live serata o struttura (`structureOnly`).
- * Tavoli standard: dalla piantina sede. Extra serata: overlay temporaneo (coordinate su `event_extra_tables`),
- * non modifica la piantina standard.
- *
- * Modello v1: un solo stato live per tavolo per serata; niente split/merge/doppie prenotazioni sullo stesso tavolo.
- *
- * Live serata: in piantina si renderizzano solo i tavoli con almeno una prenotazione operativa mappabile
- * (`operationalMatter` + anchor floorplan); gli altri tavoli sede restano fuori fino al pass successivo.
+ * Live serata: piantina strutturale invariata; i tavoli sede sulla mappa sono solo quelli con prenotazione operativa,
+ * disegnati come blocchi runtime (coordinate `event_table_live.map_canvas_*`), draggabili, senza overlay testo prenotazione.
+ * Extra serata: coordinate su `event_extra_tables`. Non si modificano `floorplan_objects`.
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -18,13 +14,16 @@ import type { VenueTable, EventExtraTable } from "@/db/schema";
 import { LiveTableEditPanel, type LiveRow } from "./LiveTableEditPanel";
 import { StructuralFloorplanObjectSvg } from "./StructuralFloorplanObjectSvg";
 import { computeLiveFloorplanViewBoxWithDiagnostics } from "./floorplanContentBounds";
+import { buildVenueTableByFloorplanObjectId } from "@/lib/venue-floorplan-link";
 import {
-  computeReservationOverlayRectsForTable,
-  filterReservationsForPlacedVenueTables,
+  clampRectToSerataZones,
+  listSerataPlacementZones,
+  pickInitialPositionInZones,
+} from "@/lib/serata-floorplan-zones";
+import {
   groupReservationsByVenueTableId,
-  tableReservationOverflowHeightBelow,
+  reservationEligibleForMapOverlay,
   type LiveMapReservation,
-  type LiveReservationOverlayRect,
 } from "./liveReservationOverlays";
 
 function clientToSvgUser(svg: SVGSVGElement, clientX: number, clientY: number): { x: number; y: number } {
@@ -62,10 +61,7 @@ type Props = {
   onExtraMapChanged?: () => void;
   /** True mentre il modale modifica tavolo è aperto (es. per sospendere polling live nel parent). */
   onLiveEditPanelOpenChange?: (open: boolean) => void;
-  /**
-   * Prenotazioni serata: layer runtime solo rendering, non persistito in piantina.
-   * Solo righe su `venue_table_id` collegati a un `TABLE` su questa piantina sono disegnate.
-   */
+  /** Prenotazioni serata: quali `venue_table_id` hanno overlay runtime (operationalMatter ACTIVE). */
   venueReservations?: LiveMapReservation[];
 };
 
@@ -116,18 +112,32 @@ type Selection =
   | { kind: "extra"; eventExtraTableId: string }
   | null;
 
-type MapDragState = {
-  id: string;
-  startUserX: number;
-  startUserY: number;
-  originX: number;
-  originY: number;
-  w: number;
-  h: number;
-};
+type MapDragState =
+  | {
+      target: "extra";
+      id: string;
+      startUserX: number;
+      startUserY: number;
+      originX: number;
+      originY: number;
+      w: number;
+      h: number;
+    }
+  | {
+      target: "venue";
+      venueTableId: string;
+      startUserX: number;
+      startUserY: number;
+      originX: number;
+      originY: number;
+      w: number;
+      h: number;
+      rot: number;
+    };
 
-const EMPTY_VENUE_RESERVATION_MAP = new Map<string, LiveMapReservation[]>();
-const NO_TABLE_RESERVATION_OVERFLOW = (): number => 0;
+type DragPreviewState =
+  | { target: "extra"; id: string; x: number; y: number }
+  | { target: "venue"; venueTableId: string; x: number; y: number };
 
 export function LiveFloorplanView({
   clubSlug,
@@ -168,8 +178,9 @@ export function LiveFloorplanView({
   const [selection, setSelection] = useState<Selection>(null);
   const [mapPortalReady, setMapPortalReady] = useState(false);
   const [mapDrag, setMapDrag] = useState<MapDragState | null>(null);
-  const [dragPreview, setDragPreview] = useState<{ id: string; x: number; y: number } | null>(null);
-  const dragCommitRef = useRef<{ id: string; x: number; y: number } | null>(null);
+  const [dragPreview, setDragPreview] = useState<DragPreviewState | null>(null);
+  const dragCommitRef = useRef<DragPreviewState | null>(null);
+  const venueMapSeedAttemptedRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     if (structureOnly) setSelection(null);
@@ -197,68 +208,146 @@ export function LiveFloorplanView({
     return () => window.removeEventListener("keydown", onKey);
   }, [selection]);
 
-  const tableByObjectId = new Map<string, VenueTable>(
-    tables.filter((t) => t.floorplanObjectId).map((t) => [t.floorplanObjectId!, t])
+  /** FK diretta + fallback etichetta TABLE↔codice/nome (`buildVenueTableByFloorplanObjectId`). */
+  const tableByObjectId = useMemo(
+    () => buildVenueTableByFloorplanObjectId(tables, floorplan.id, objects),
+    [tables, floorplan.id, objects]
   );
-  const liveByVenueTableId = new Map(
-    liveRows.filter((r) => r.kind === "venue" && r.venueTableId).map((r) => [r.venueTableId!, r])
+  const liveByVenueTableId = useMemo(
+    () =>
+      new Map(
+        liveRows.filter((r) => r.kind === "venue" && r.venueTableId).map((r) => [r.venueTableId!, r])
+      ),
+    [liveRows]
   );
   const liveByExtraId = new Map(
     liveRows.filter((r) => r.kind === "extra" && r.eventExtraTableId).map((r) => [r.eventExtraTableId!, r])
   );
 
-  const tableObjects = objects.filter((o) => o.type === "TABLE" && tableByObjectId.has(o.id));
-  const otherObjects = objects.filter((o) => o.type !== "TABLE" || !tableByObjectId.has(o.id));
+  const floorplanTableObjects = useMemo(
+    () => objects.filter((o) => tableByObjectId.has(o.id)),
+    [objects, tableByObjectId]
+  );
 
-  const placedVenueTableIds = useMemo(() => {
-    const m = new Map(
-      tables.filter((t) => t.floorplanObjectId).map((t) => [t.floorplanObjectId!, t] as const)
-    );
-    return new Set(
-      objects.filter((o) => o.type === "TABLE" && m.has(o.id)).map((o) => m.get(o.id)!.id)
-    );
-  }, [objects, tables]);
+  const structuralLayerObjects = useMemo(() => {
+    if (structureOnly) return objects.filter((o) => !tableByObjectId.has(o.id));
+    if (eventId) return objects.filter((o) => !(o.type === "TABLE" && tableByObjectId.has(o.id)));
+    return objects.filter((o) => !tableByObjectId.has(o.id));
+  }, [structureOnly, eventId, objects, tableByObjectId]);
 
-  const mapReservationModel = useMemo(() => {
-    if (structureOnly || !eventId) {
-      return {
-        byVenueTableId: EMPTY_VENUE_RESERVATION_MAP,
-        tableLocalOverflowBelow: NO_TABLE_RESERVATION_OVERFLOW,
-      };
-    }
-    const filtered = filterReservationsForPlacedVenueTables(venueReservations, placedVenueTableIds);
-    const byVenueTableId = groupReservationsByVenueTableId(filtered);
-    const tableLocalOverflowBelow = (o: FloorplanObject) => {
-      const vt = tables.find((t) => t.floorplanObjectId === o.id);
-      if (!vt) return 0;
-      return tableReservationOverflowHeightBelow(byVenueTableId.get(vt.id)?.length ?? 0);
-    };
-    return { byVenueTableId, tableLocalOverflowBelow };
-  }, [structureOnly, eventId, venueReservations, placedVenueTableIds, tables]);
+  const operationalByVenueTableId = useMemo(() => {
+    if (structureOnly || !eventId) return new Map<string, LiveMapReservation[]>();
+    const filtered = venueReservations.filter(reservationEligibleForMapOverlay);
+    return groupReservationsByVenueTableId(filtered);
+  }, [structureOnly, eventId, venueReservations]);
 
-  const reservationOverlaysByVenueTableId = useMemo(() => {
-    const m = new Map<string, LiveReservationOverlayRect[]>();
-    if (structureOnly || !eventId) return m;
-    const tableObjectById = new Map(objects.filter((o) => o.type === "TABLE").map((o) => [o.id, o]));
-    for (const t of tables) {
-      if (!t.floorplanObjectId) continue;
-      const o = tableObjectById.get(t.floorplanObjectId);
-      if (!o) continue;
-      const rows = mapReservationModel.byVenueTableId.get(t.id) ?? [];
-      if (rows.length === 0) continue;
-      m.set(t.id, computeReservationOverlayRectsForTable(o, rows));
-    }
-    return m;
-  }, [structureOnly, eventId, objects, tables, mapReservationModel.byVenueTableId]);
+  const reservedVenueTableIdsSorted = useMemo(
+    () => [...operationalByVenueTableId.keys()].sort((a, b) => a.localeCompare(b)),
+    [operationalByVenueTableId]
+  );
 
-  /** In live serata: solo tavoli con prenotazioni rilevanti su piantina; struttura / senza evento: tutti i tavoli mappati. */
-  const tableObjectsForMap = useMemo(() => {
-    if (structureOnly || !eventId) return tableObjects;
-    return tableObjects.filter((o) => {
-      const vt = tables.find((t) => t.floorplanObjectId === o.id);
-      return vt != null && mapReservationModel.byVenueTableId.has(vt.id);
+  const objectById = useMemo(() => new Map(objects.map((o) => [o.id, o])), [objects]);
+
+  const placementZones = useMemo(
+    () => listSerataPlacementZones(structuralLayerObjects, floorplan.width, floorplan.height),
+    [structuralLayerObjects, floorplan.width, floorplan.height]
+  );
+
+  const resolvedRuntimeVenueRects = useMemo(() => {
+    if (structureOnly || !eventId) return [];
+    return reservedVenueTableIdsSorted.map((vid, idx) => {
+      const live = liveByVenueTableId.get(vid);
+      const vt = venueTableById.get(vid);
+      const fo = vt?.floorplanObjectId ? objectById.get(vt.floorplanObjectId) : undefined;
+      const w = live?.mapCanvasW ?? fo?.width ?? 72;
+      const h = live?.mapCanvasH ?? fo?.height ?? 40;
+      const rot = live?.mapCanvasRotation ?? fo?.rotation ?? 0;
+      let x: number;
+      let y: number;
+      if (live?.mapCanvasX != null && live?.mapCanvasY != null) {
+        x = live.mapCanvasX;
+        y = live.mapCanvasY;
+      } else {
+        const p = pickInitialPositionInZones(placementZones, idx, w, h);
+        x = p.x;
+        y = p.y;
+      }
+      if (dragPreview?.target === "venue" && dragPreview.venueTableId === vid) {
+        x = dragPreview.x;
+        y = dragPreview.y;
+      }
+      return { vid, x, y, w, h, rot };
     });
-  }, [structureOnly, eventId, tableObjects, tables, mapReservationModel.byVenueTableId]);
+  }, [
+    structureOnly,
+    eventId,
+    reservedVenueTableIdsSorted,
+    liveByVenueTableId,
+    venueTableById,
+    objectById,
+    placementZones,
+    dragPreview,
+  ]);
+
+  useEffect(() => {
+    const s = venueMapSeedAttemptedRef.current;
+    for (const k of [...s]) {
+      if (!reservedVenueTableIdsSorted.includes(k)) s.delete(k);
+    }
+  }, [reservedVenueTableIdsSorted]);
+
+  useEffect(() => {
+    if (!interactiveLive || !eventId || structureOnly) return;
+    for (let i = 0; i < reservedVenueTableIdsSorted.length; i++) {
+      const vid = reservedVenueTableIdsSorted[i]!;
+      const live = liveByVenueTableId.get(vid);
+      if (!live?.id) continue;
+      if (live.mapCanvasX != null && live.mapCanvasY != null) continue;
+      if (venueMapSeedAttemptedRef.current.has(vid)) continue;
+      venueMapSeedAttemptedRef.current.add(vid);
+      const vt = venueTableById.get(vid);
+      const fo = vt?.floorplanObjectId ? objectById.get(vt.floorplanObjectId) : undefined;
+      const w = live.mapCanvasW ?? fo?.width ?? 72;
+      const h = live.mapCanvasH ?? fo?.height ?? 40;
+      const rot = live.mapCanvasRotation ?? fo?.rotation ?? 0;
+      const { x, y } = pickInitialPositionInZones(placementZones, i, w, h);
+      void (async () => {
+        try {
+          const res = await fetch(
+            `/api/club/${encodeURIComponent(clubSlug)}/live-tables/${encodeURIComponent(vid)}`,
+            {
+              method: "PATCH",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                eventId,
+                mapCanvasX: Math.round(x),
+                mapCanvasY: Math.round(y),
+                mapCanvasW: w,
+                mapCanvasH: h,
+                mapCanvasRotation: rot,
+              }),
+              credentials: "same-origin",
+            }
+          );
+          const data = (await res.json()) as { ok?: boolean; data?: LiveRow };
+          if (data?.ok && data?.data) onLiveUpdated?.(data.data);
+        } catch {
+          venueMapSeedAttemptedRef.current.delete(vid);
+        }
+      })();
+    }
+  }, [
+    interactiveLive,
+    eventId,
+    structureOnly,
+    reservedVenueTableIdsSorted,
+    liveByVenueTableId,
+    venueTableById,
+    objectById,
+    placementZones,
+    clubSlug,
+    onLiveUpdated,
+  ]);
 
   const getLiveForVenueTable = useCallback(
     (venueTableId: string, tableUiLabel: string): LiveRow => {
@@ -304,27 +393,44 @@ export function LiveFloorplanView({
   const extrasWithoutMap = eventExtras.filter((et) => !extraHasMapPlacement(et));
   const extrasOnMap = eventExtras.filter((et) => extraHasMapPlacement(et));
 
-  const { viewBox, viewBoxDiagnostics } = useMemo(
-    () => {
+  const { viewBox, viewBoxDiagnostics } = useMemo(() => {
+    if (structureOnly || !eventId) {
       const { viewBox: vb, diagnostics } = computeLiveFloorplanViewBoxWithDiagnostics({
         docWidth: floorplan.width,
         docHeight: floorplan.height,
-        otherObjects,
-        tableObjects: tableObjectsForMap,
+        otherObjects: structuralLayerObjects,
+        tableObjects: floorplanTableObjects,
         extrasOnMap,
-        tableLocalOverflowBelow: mapReservationModel.tableLocalOverflowBelow,
+        tableLocalOverflowBelow: () => 0,
       });
       return { viewBox: vb, viewBoxDiagnostics: diagnostics };
-    },
-    [
-      floorplan.width,
-      floorplan.height,
-      otherObjects,
-      tableObjectsForMap,
+    }
+    const { viewBox: vb, diagnostics } = computeLiveFloorplanViewBoxWithDiagnostics({
+      docWidth: floorplan.width,
+      docHeight: floorplan.height,
+      otherObjects: structuralLayerObjects,
+      tableObjects: [],
       extrasOnMap,
-      mapReservationModel.tableLocalOverflowBelow,
-    ]
-  );
+      tableLocalOverflowBelow: () => 0,
+      runtimeVenueRects: resolvedRuntimeVenueRects.map((r) => ({
+        x: r.x,
+        y: r.y,
+        width: r.w,
+        height: r.h,
+        rotation: r.rot,
+      })),
+    });
+    return { viewBox: vb, viewBoxDiagnostics: diagnostics };
+  }, [
+    structureOnly,
+    eventId,
+    floorplan.width,
+    floorplan.height,
+    structuralLayerObjects,
+    floorplanTableObjects,
+    extrasOnMap,
+    resolvedRuntimeVenueRects,
+  ]);
 
   useEffect(() => {
     if (process.env.NODE_ENV !== "development") return;
@@ -347,19 +453,29 @@ export function LiveFloorplanView({
       const cur = clientToSvgUser(svg, e.clientX, e.clientY);
       let nx = mapDrag.originX + (cur.x - mapDrag.startUserX);
       let ny = mapDrag.originY + (cur.y - mapDrag.startUserY);
+      if (mapDrag.target === "venue") {
+        const z = clampRectToSerataZones(nx, ny, mapDrag.w, mapDrag.h, placementZones);
+        nx = z.x;
+        ny = z.y;
+      }
       nx = Math.max(0, Math.min(floorplan.width - mapDrag.w, nx));
       ny = Math.max(0, Math.min(floorplan.height - mapDrag.h, ny));
-      const next = { id: mapDrag.id, x: nx, y: ny };
+      const next: DragPreviewState =
+        mapDrag.target === "extra"
+          ? { target: "extra", id: mapDrag.id, x: nx, y: ny }
+          : { target: "venue", venueTableId: mapDrag.venueTableId, x: nx, y: ny };
       dragCommitRef.current = next;
       setDragPreview(next);
     };
     const onUp = async () => {
       const preview = dragCommitRef.current;
+      const dragSnap = mapDrag;
       dragCommitRef.current = null;
       setMapDrag(null);
       setDragPreview(null);
-      if (preview && interactiveLive && eventId) {
-        try {
+      if (!preview || !interactiveLive || !eventId) return;
+      try {
+        if (preview.target === "extra") {
           const res = await fetch(
             `/api/club/${encodeURIComponent(clubSlug)}/event-extra-tables/${encodeURIComponent(preview.id)}`,
             {
@@ -373,9 +489,29 @@ export function LiveFloorplanView({
             }
           );
           if (res.ok) onExtraMapChanged?.();
-        } catch {
-          /* ignore */
+          return;
         }
+        if (dragSnap?.target !== "venue") return;
+        const res = await fetch(
+          `/api/club/${encodeURIComponent(clubSlug)}/live-tables/${encodeURIComponent(preview.venueTableId)}`,
+          {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              eventId,
+              mapCanvasX: Math.round(preview.x),
+              mapCanvasY: Math.round(preview.y),
+              mapCanvasW: dragSnap.w,
+              mapCanvasH: dragSnap.h,
+              mapCanvasRotation: dragSnap.rot,
+            }),
+            credentials: "same-origin",
+          }
+        );
+        const data = (await res.json()) as { ok?: boolean; data?: LiveRow };
+        if (data?.ok && data?.data) onLiveUpdated?.(data.data);
+      } catch {
+        /* ignore */
       }
     };
     window.addEventListener("pointermove", onMove);
@@ -386,7 +522,17 @@ export function LiveFloorplanView({
       window.removeEventListener("pointerup", onUp);
       window.removeEventListener("pointercancel", onUp);
     };
-  }, [mapDrag, floorplan.width, floorplan.height, clubSlug, interactiveLive, eventId, onExtraMapChanged]);
+  }, [
+    mapDrag,
+    floorplan.width,
+    floorplan.height,
+    clubSlug,
+    interactiveLive,
+    eventId,
+    onExtraMapChanged,
+    onLiveUpdated,
+    placementZones,
+  ]);
 
   const selectedLive: LiveRow | null =
     selection?.kind === "venue"
@@ -509,92 +655,127 @@ export function LiveFloorplanView({
             stroke="var(--line)"
             strokeWidth={1}
           />
-          {otherObjects.map((o) => (
+          {structuralLayerObjects.map((o) => (
             <StructuralFloorplanObjectSvg key={o.id} o={o} />
           ))}
-          {tableObjectsForMap.map((o) => {
-            const vt = tableByObjectId.get(o.id)!;
-            const live = getLiveForVenueTable(vt.id, vt.code);
-            const isSelected =
-              !structureOnly && selection?.kind === "venue" && selection.venueTableId === vt.id;
-            const fill = structureOnly ? STRUCTURE_FILL : STATUS_COLORS[live.liveStatus];
-            const stroke = isSelected ? "var(--accent)" : "var(--line)";
-            const structureTitleParts = [
-              `Tavolo ${vt.code}`,
-              vt.capacity != null ? `capacità ${vt.capacity}` : null,
-              vt.zone?.trim() ? `zona ${vt.zone.trim()}` : null,
-            ].filter(Boolean);
-            const structureTitle = structureTitleParts.join(" · ");
-            return (
-              <g
-                key={o.id}
-                transform={`translate(${o.x}, ${o.y}) rotate(${o.rotation})`}
-                style={{ cursor: interactiveLive ? "pointer" : "default" }}
-                onClick={() => interactiveLive && setSelection({ kind: "venue", venueTableId: vt.id })}
-                role={interactiveLive ? "button" : undefined}
-                aria-label={
-                  structureOnly
-                    ? structureTitle
-                    : `Tavolo ${vt.code}, ${live.liveStatus}`
-                }
-                {...(structureOnly ? { title: structureTitle } : {})}
-                tabIndex={interactiveLive ? 0 : undefined}
-                onKeyDown={(e) => {
-                  if (interactiveLive && (e.key === "Enter" || e.key === " ")) {
-                    e.preventDefault();
-                    setSelection({ kind: "venue", venueTableId: vt.id });
+          {(structureOnly || !eventId) &&
+            floorplanTableObjects.map((o) => {
+              const vt = tableByObjectId.get(o.id)!;
+              const live = getLiveForVenueTable(vt.id, vt.code);
+              const isSelected =
+                !structureOnly && selection?.kind === "venue" && selection.venueTableId === vt.id;
+              const fill = structureOnly ? STRUCTURE_FILL : STATUS_COLORS[live.liveStatus];
+              const stroke = isSelected ? "var(--accent)" : "var(--line)";
+              const structureTitleParts = [
+                `Tavolo ${vt.code}`,
+                vt.capacity != null ? `capacità ${vt.capacity}` : null,
+                vt.zone?.trim() ? `zona ${vt.zone.trim()}` : null,
+              ].filter(Boolean);
+              const structureTitle = structureTitleParts.join(" · ");
+              return (
+                <g
+                  key={o.id}
+                  transform={`translate(${o.x}, ${o.y}) rotate(${o.rotation})`}
+                  style={{ cursor: interactiveLive ? "pointer" : "default" }}
+                  onClick={() => interactiveLive && setSelection({ kind: "venue", venueTableId: vt.id })}
+                  role={interactiveLive ? "button" : undefined}
+                  aria-label={
+                    structureOnly
+                      ? structureTitle
+                      : `Tavolo ${vt.code}, ${live.liveStatus}`
                   }
-                }}
-              >
-                <rect
-                  x={0}
-                  y={0}
-                  width={o.width}
-                  height={o.height}
-                  fill={fill}
-                  stroke={stroke}
-                  strokeWidth={isSelected ? 2 : 1}
-                />
-                <text x={4} y={o.height / 2 + 4} fill="var(--text)" fontSize={12}>
-                  {vt.code}
-                </text>
-                {!structureOnly &&
-                  eventId &&
-                  (reservationOverlaysByVenueTableId.get(vt.id) ?? []).map((ov) => (
-                    <g key={ov.reservationId} style={{ pointerEvents: "none" }}>
-                      <rect
-                        x={ov.x}
-                        y={ov.y}
-                        width={ov.width}
-                        height={ov.height}
-                        rx={2}
-                        ry={2}
-                        fill="rgba(30, 58, 138, 0.82)"
-                        stroke="rgba(147, 197, 253, 0.95)"
-                        strokeWidth={1}
-                      />
-                      <text
-                        x={ov.x + 4}
-                        y={ov.y + ov.height - 4}
-                        fill="#e0e7ff"
-                        fontSize={10}
-                        style={{ userSelect: "none" }}
-                      >
-                        {ov.label.length > 48 ? `${ov.label.slice(0, 46)}…` : ov.label}
-                      </text>
-                    </g>
-                  ))}
-              </g>
-            );
-          })}
+                  {...(structureOnly ? { title: structureTitle } : {})}
+                  tabIndex={interactiveLive ? 0 : undefined}
+                  onKeyDown={(e) => {
+                    if (interactiveLive && (e.key === "Enter" || e.key === " ")) {
+                      e.preventDefault();
+                      setSelection({ kind: "venue", venueTableId: vt.id });
+                    }
+                  }}
+                >
+                  <rect
+                    x={0}
+                    y={0}
+                    width={o.width}
+                    height={o.height}
+                    fill={fill}
+                    stroke={stroke}
+                    strokeWidth={isSelected ? 2 : 1}
+                  />
+                  <text x={4} y={o.height / 2 + 4} fill="var(--text)" fontSize={12}>
+                    {vt.code}
+                  </text>
+                </g>
+              );
+            })}
+          {!structureOnly &&
+            eventId &&
+            resolvedRuntimeVenueRects.map((r) => {
+              const vt = venueTableById.get(r.vid);
+              if (!vt) return null;
+              const live = getLiveForVenueTable(vt.id, vt.code);
+              const isSelected = selection?.kind === "venue" && selection.venueTableId === vt.id;
+              const stroke = isSelected ? "var(--accent)" : "var(--line)";
+              return (
+                <g
+                  key={`venue-runtime-${r.vid}`}
+                  transform={`translate(${r.x}, ${r.y}) rotate(${r.rot})`}
+                  style={{ cursor: interactiveLive ? "grab" : "default" }}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (interactiveLive) setSelection({ kind: "venue", venueTableId: vt.id });
+                  }}
+                  onPointerDown={(e) => {
+                    if (!interactiveLive) return;
+                    e.stopPropagation();
+                    (e.currentTarget as SVGGElement).setPointerCapture?.(e.pointerId);
+                    const svg = svgRef.current;
+                    const su = svg ? clientToSvgUser(svg, e.clientX, e.clientY) : { x: r.x, y: r.y };
+                    const start = { target: "venue" as const, venueTableId: r.vid, x: r.x, y: r.y };
+                    dragCommitRef.current = start;
+                    setMapDrag({
+                      target: "venue",
+                      venueTableId: r.vid,
+                      startUserX: su.x,
+                      startUserY: su.y,
+                      originX: r.x,
+                      originY: r.y,
+                      w: r.w,
+                      h: r.h,
+                      rot: r.rot,
+                    });
+                    setDragPreview(start);
+                  }}
+                  role="button"
+                  aria-label={`Tavolo ${vt.code}, ${live.liveStatus}`}
+                >
+                  <rect
+                    x={0}
+                    y={0}
+                    width={r.w}
+                    height={r.h}
+                    fill={STATUS_COLORS[live.liveStatus]}
+                    stroke={stroke}
+                    strokeWidth={isSelected ? 2 : 1}
+                  />
+                  <text x={4} y={Math.min(r.h / 2 + 4, r.h - 2)} fill="var(--text)" fontSize={12}>
+                    {vt.code}
+                  </text>
+                </g>
+              );
+            })}
           {!structureOnly &&
             interactiveLive &&
             extrasOnMap.map((et) => {
               const live = liveByExtraId.get(et.id) ?? extraRowsForUi.find((r) => r.eventExtraTableId === et.id)!;
               const px =
-                dragPreview?.id === et.id ? dragPreview.x : (et.mapCanvasX as number);
+                dragPreview?.target === "extra" && dragPreview.id === et.id
+                  ? dragPreview.x
+                  : (et.mapCanvasX as number);
               const py =
-                dragPreview?.id === et.id ? dragPreview.y : (et.mapCanvasY as number);
+                dragPreview?.target === "extra" && dragPreview.id === et.id
+                  ? dragPreview.y
+                  : (et.mapCanvasY as number);
               const w = et.mapCanvasW as number;
               const h = et.mapCanvasH as number;
               const rot = et.mapCanvasRotation ?? 0;
@@ -616,9 +797,10 @@ export function LiveFloorplanView({
                     (e.currentTarget as SVGGElement).setPointerCapture?.(e.pointerId);
                     const svg = svgRef.current;
                     const su = svg ? clientToSvgUser(svg, e.clientX, e.clientY) : { x: px, y: py };
-                    const start = { id: et.id, x: px, y: py };
+                    const start: DragPreviewState = { target: "extra", id: et.id, x: px, y: py };
                     dragCommitRef.current = start;
                     setMapDrag({
+                      target: "extra",
                       id: et.id,
                       startUserX: su.x,
                       startUserY: su.y,

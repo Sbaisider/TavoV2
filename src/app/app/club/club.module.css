@@ -504,16 +504,21 @@
 }
 
 @media (min-width: 960px) {
-  .serataMapTavoliLayout {
+  .serataMapTavoliLayout:not(.serataMapTavoliLayoutTavoliOnly) {
     grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
     gap: var(--space-8);
   }
 
-  .serataMapTavoliColTavoli {
+  .serataMapTavoliLayout:not(.serataMapTavoliLayoutTavoliOnly) .serataMapTavoliColTavoli {
     padding-top: var(--space-12);
   }
 }
 
 .serataMapTavoliColTavoli {
   min-width: 0;
+}
+
+/* Dettaglio serata: solo colonna tavoli/prenotazioni (nessuna piantina attiva per la sede). */
+.serataMapTavoliLayoutTavoliOnly {
+  grid-template-columns: 1fr;
 }

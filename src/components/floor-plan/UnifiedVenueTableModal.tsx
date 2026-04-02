@@ -9,6 +9,7 @@ import type { SerataReservationFormTableOption } from "@/app/app/club/[clubSlug]
 import { liveRowPropsSyncKey, type LiveRow } from "@/lib/live-row";
 import { buildPaymentSummaryForLiveFromReservation } from "@/lib/reservation-live-display";
 import { parsePaxPaymentMethodsFromJson, type PaxPaymentMethod } from "@/lib/pax-payment";
+import { useBodyScrollLock } from "@/lib/body-scroll-lock";
 import {
   parsePaxFromInput,
   parsePaxPaymentsFromReservation,
@@ -39,19 +40,23 @@ type BaseProps = {
   tables: SerataReservationFormTableOption[];
 };
 
-export type UnifiedVenueTableModalProps =
-  | (BaseProps & {
-      mode: "reservation";
-      reservation: UnifiedVenueReservationPayload | null;
-      onSavedReservation: (row: UnifiedVenueReservationPayload) => void;
-      notifyLiveSync: () => void;
-    })
-  | (BaseProps & {
-      mode: "live";
-      live: LiveRow | null;
-      canManageReservations?: boolean;
-      onSavedLive: (row: LiveRow) => void;
-    });
+export type UnifiedVenueTableModalProps = BaseProps & {
+  mode: "reservation";
+  reservation: UnifiedVenueReservationPayload | null;
+  /** POST nuova prenotazione da tavolo libero (piantina / senza posizione): stesso form della lista. */
+  reservationCreateFromLiveRow: LiveRow | null;
+  /**
+   * Solo `event_table_live` senza `table_reservations`: stessa UI degli altri casi; salvataggio PATCH live-tables.
+   * Mutuamente esclusivo con `reservation` e `reservationCreateFromLiveRow` (impostato dal parent).
+   */
+  venueLiveWalkInRow: LiveRow | null;
+  /** Se false e `venueLiveWalkInRow` è valorizzato, il primario Salva è disabilitato. */
+  canEditLiveWalkIn?: boolean;
+  onSavedReservation: (row: UnifiedVenueReservationPayload) => void;
+  onCreatedFromLiveRow?: (row: LiveRow) => void;
+  onVenueLiveWalkInSaved?: (row: LiveRow) => void;
+  notifyLiveSync: () => void;
+};
 
 function liveStatusToReservationStatus(ls: "FREE" | "RESERVED" | "ACTIVE"): "RESERVED" | "SEATED" | "CANCELLED" {
   if (ls === "FREE") return "CANCELLED";
@@ -62,6 +67,24 @@ function liveStatusToReservationStatus(ls: "FREE" | "RESERVED" | "ACTIVE"): "RES
 function normalizeListReservationStatus(status: string | undefined): "RESERVED" | "SEATED" {
   if (status === "SEATED") return "SEATED";
   return "RESERVED";
+}
+
+/** Fallback quando la lista completa non è ancora in memoria: campi prenotazione dalla riga live. */
+export function reservationPayloadFromLiveRow(live: LiveRow): UnifiedVenueReservationPayload | null {
+  if (!live.reservationId || !live.venueTableId) return null;
+  const pax = Math.max(0, Math.floor(live.peopleCount));
+  return {
+    id: live.reservationId,
+    venueTableId: live.venueTableId,
+    guestName: live.guestName,
+    pax,
+    notes: live.notes,
+    prName: live.prName,
+    zone: live.zone ?? null,
+    paxPaymentJson: live.paxPaymentJson ?? null,
+    paxPricesJson: live.paxPricesJson ?? null,
+    status: live.reservationStatus === "SEATED" ? "SEATED" : "RESERVED",
+  };
 }
 
 async function fetchLiveRowAfterSave(
@@ -100,6 +123,8 @@ export function UnifiedVenueTableModal(props: UnifiedVenueTableModalProps) {
   const [reservationListStatus, setReservationListStatus] = useState<"RESERVED" | "SEATED">("RESERVED");
 
   useEffect(() => setMounted(true), []);
+
+  useBodyScrollLock(props.open);
 
   const tablesSortedForSelect = useMemo(
     () =>
@@ -155,28 +180,21 @@ export function UnifiedVenueTableModal(props: UnifiedVenueTableModalProps) {
       ? paxPrices.slice(0, paxNumForForm).reduce((a, b) => a + (Number.isFinite(b) ? b : 0), 0)
       : 0;
 
-  const payJsonForSummary =
-    paxNumForForm > 0 ? JSON.stringify(paxPaymentMethods.slice(0, paxNumForForm)) : null;
-  const pricesJsonForSummary =
-    paxNumForForm > 0 ? JSON.stringify(paxPrices.slice(0, paxNumForForm)) : null;
-  const derivedPaymentSummary =
-    props.mode === "live" && paxNumForForm > 0
-      ? buildPaymentSummaryForLiveFromReservation(paxNumForForm, payJsonForSummary, pricesJsonForSummary)
-      : null;
+  const reservationCreateFromLiveRow = props.reservationCreateFromLiveRow;
+  const venueLiveWalkInRow = props.venueLiveWalkInRow;
 
-  const createVenueReservationMode =
-    props.mode === "live" &&
-    props.live &&
-    props.live.kind === "venue" &&
-    Boolean(props.live.venueTableId) &&
-    !props.live.reservationId &&
-    props.live.liveStatus === "FREE" &&
-    Boolean(props.canManageReservations);
+  const reservationCreateMode =
+    !props.reservation &&
+    reservationCreateFromLiveRow != null &&
+    reservationCreateFromLiveRow.kind === "venue";
+
+  const venueWalkInMode = venueLiveWalkInRow != null && venueLiveWalkInRow.kind === "venue";
+  const canEditLiveWalkIn = props.canEditLiveWalkIn ?? true;
 
   useEffect(() => {
     if (!props.open) return;
     setError(null);
-    if (props.mode === "reservation" && props.reservation) {
+    if (props.reservation) {
       const r = props.reservation;
       setVenueTableId(r.venueTableId);
       setGuestName(r.guestName ?? "");
@@ -190,14 +208,28 @@ export function UnifiedVenueTableModal(props: UnifiedVenueTableModalProps) {
       setReservationListStatus(normalizeListReservationStatus(r.status));
       return;
     }
-    if (props.mode === "live" && props.live && props.live.kind === "venue") {
-      const live = props.live;
+    if (reservationCreateFromLiveRow?.kind === "venue") {
+      const live = reservationCreateFromLiveRow;
       setLiveStatus(live.liveStatus);
       const suggestDefaultPax =
-        !live.reservationId &&
-        live.liveStatus === "FREE" &&
-        live.peopleCount === 0 &&
-        props.canManageReservations;
+        !live.reservationId && live.liveStatus === "FREE" && live.peopleCount === 0;
+      const effectivePax = suggestDefaultPax ? 1 : Math.max(0, live.peopleCount);
+      setPax(String(effectivePax));
+      setGuestName(live.guestName ?? "");
+      setNotes(live.notes ?? "");
+      setPrName(live.prName ?? "");
+      setZone(live.zone ?? "");
+      setVenueTableId(live.venueTableId ?? "");
+      setBulkAllPrice("");
+      setPaxPaymentMethods(parsePaxPaymentMethodsFromJson(null, effectivePax));
+      setPaxPrices(parsePaxPricesFromReservation(null, effectivePax));
+      return;
+    }
+    if (venueLiveWalkInRow?.kind === "venue") {
+      const live = venueLiveWalkInRow;
+      setLiveStatus(live.liveStatus);
+      const suggestDefaultPax =
+        !live.reservationId && live.liveStatus === "FREE" && live.peopleCount === 0;
       const effectivePax = suggestDefaultPax ? 1 : Math.max(0, live.peopleCount);
       setPax(String(effectivePax));
       setGuestName(live.guestName ?? "");
@@ -216,14 +248,15 @@ export function UnifiedVenueTableModal(props: UnifiedVenueTableModalProps) {
     }
   }, [
     props.open,
-    props.mode,
-    props.mode === "reservation" ? props.reservation?.id : undefined,
-    props.mode === "live" && props.live ? liveRowPropsSyncKey(props.live) : "",
-    props.mode === "live" ? props.canManageReservations : undefined,
+    props.reservation?.id,
+    reservationCreateFromLiveRow ? liveRowPropsSyncKey(reservationCreateFromLiveRow) : "",
+    venueLiveWalkInRow ? liveRowPropsSyncKey(venueLiveWalkInRow) : "",
   ]);
 
   useEffect(() => {
-    if (props.mode !== "live" || !props.open) return;
+    if (!props.open) return;
+    const needsPaxPad = reservationCreateFromLiveRow != null || venueLiveWalkInRow != null;
+    if (!needsPaxPad) return;
     setPaxPaymentMethods((prev) => {
       const next = prev.slice(0, paxNumForForm);
       while (next.length < paxNumForForm) next.push("contanti");
@@ -234,7 +267,7 @@ export function UnifiedVenueTableModal(props: UnifiedVenueTableModalProps) {
       while (next.length < paxNumForForm) next.push(0);
       return next;
     });
-  }, [props.mode, props.open, paxNumForForm]);
+  }, [props.open, paxNumForForm, reservationCreateFromLiveRow, venueLiveWalkInRow]);
 
   useEffect(() => {
     if (!props.open) return;
@@ -247,15 +280,6 @@ export function UnifiedVenueTableModal(props: UnifiedVenueTableModalProps) {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [props.open, props.onClose, submitting]);
-
-  useEffect(() => {
-    if (!props.open) return;
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.body.style.overflow = prev;
-    };
-  }, [props.open]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -270,28 +294,221 @@ export function UnifiedVenueTableModal(props: UnifiedVenueTableModalProps) {
     const payers = paxNumForForm;
 
     try {
-      if (props.mode === "reservation") {
+      if (props.reservation) {
         const r = props.reservation;
-        if (!r) return;
-        const payload = {
-          venueTableId: venueTableId.trim(),
-          guestName: guestName.trim() || null,
-          pax: paxNumForForm,
-          notes: notes.trim() || null,
-          prName: prName.trim() || null,
-          zone: zone.trim() || null,
-          paxPaymentMethods: paxNumForForm > 0 ? methods : undefined,
-          paxPrices: paxNumForForm > 0 ? paxPrices.slice(0, paxNumForForm) : undefined,
-        };
-        const res = await fetch(
-          `/api/club/${encodeURIComponent(props.clubSlug)}/reservations/${encodeURIComponent(r.id)}`,
-          {
+          const payload = {
+            venueTableId: venueTableId.trim(),
+            guestName: guestName.trim() || null,
+            pax: paxNumForForm,
+            notes: notes.trim() || null,
+            prName: prName.trim() || null,
+            zone: zone.trim() || null,
+            paxPaymentMethods: paxNumForForm > 0 ? methods : undefined,
+            paxPrices: paxNumForForm > 0 ? paxPrices.slice(0, paxNumForForm) : undefined,
+          };
+          const res = await fetch(
+            `/api/club/${encodeURIComponent(props.clubSlug)}/reservations/${encodeURIComponent(r.id)}`,
+            {
+              method: "PATCH",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(payload),
+              credentials: "same-origin",
+            }
+          );
+          const data = await res.json();
+          if (!data?.ok || !data?.data) {
+            const err = data?.error;
+            setError(
+              typeof err === "object" && err?.message
+                ? err.message
+                : typeof err === "string"
+                  ? err
+                  : "Errore durante il salvataggio"
+            );
+            return;
+          }
+          const initialSt = normalizeListReservationStatus(r.status);
+          if (reservationListStatus !== initialSt) {
+            const resSt = await fetch(
+              `/api/club/${encodeURIComponent(props.clubSlug)}/reservations/${encodeURIComponent(r.id)}`,
+              {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ status: reservationListStatus }),
+                credentials: "same-origin",
+              }
+            );
+            const dataSt = await resSt.json();
+            if (!dataSt?.ok) {
+              const err = dataSt?.error;
+              setError(
+                typeof err === "object" && err?.message
+                  ? err.message
+                  : typeof err === "string"
+                    ? err
+                    : "Aggiornamento stato non riuscito"
+              );
+              return;
+            }
+          }
+          let updated = data.data as UnifiedVenueReservationPayload;
+          if (reservationListStatus !== initialSt) {
+            updated = { ...updated, status: reservationListStatus };
+          }
+          props.onSavedReservation({
+            ...updated,
+            integrityState: updated.integrityState ?? "VALID",
+            integrityIssues: updated.integrityIssues ?? [],
+          });
+          props.notifyLiveSync();
+          router.refresh();
+          props.onClose();
+          return;
+      }
+
+      if (reservationCreateFromLiveRow?.kind === "venue" && reservationCreateFromLiveRow.venueTableId) {
+          const live = reservationCreateFromLiveRow;
+          if (!guestName.trim()) {
+            setError("Indica il nome cliente per creare la prenotazione.");
+            return;
+          }
+          if (paxNumForForm <= 0) {
+            setError("Indica almeno 1 pax per la prenotazione.");
+            return;
+          }
+          const res = await fetch(`/api/club/${encodeURIComponent(props.clubSlug)}/reservations`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              eventId: props.eventId,
+              venueTableId: venueTableId.trim(),
+              guestName: guestName.trim(),
+              pax: paxNumForForm,
+              notes: notes.trim() || null,
+              prName: prName.trim() || null,
+              zone: zone.trim() || null,
+              paxPaymentMethods: paxNumForForm > 0 ? methods : undefined,
+              paxPrices: paxNumForForm > 0 ? paxPrices.slice(0, paxNumForForm) : undefined,
+            }),
+            credentials: "same-origin",
+          });
+          const data = await res.json();
+          if (!data?.ok || !data?.data) {
+            const err = data?.error;
+            setError(
+              typeof err === "object" && err?.message
+                ? err.message
+                : typeof err === "string"
+                  ? err
+                  : "Creazione prenotazione non riuscita"
+            );
+            return;
+          }
+          const created = data.data as UnifiedVenueReservationPayload;
+          props.onSavedReservation({
+            ...created,
+            integrityState: created.integrityState ?? "VALID",
+            integrityIssues: created.integrityIssues ?? [],
+          });
+          props.notifyLiveSync();
+          router.refresh();
+          const row = await fetchLiveRowAfterSave(props.clubSlug, props.eventId, live);
+          if (row) props.onCreatedFromLiveRow?.(row);
+          props.onClose();
+          return;
+      }
+
+      if (venueLiveWalkInRow?.kind === "venue") {
+        const live = venueLiveWalkInRow;
+        const venueId = live.venueTableId;
+        if (!venueId) return;
+        const patchUrl = `/api/club/${encodeURIComponent(props.clubSlug)}/live-tables/${encodeURIComponent(venueId)}`;
+
+        if (live.reservationId) {
+          const resPatch = await fetch(
+            `/api/club/${encodeURIComponent(props.clubSlug)}/reservations/${encodeURIComponent(live.reservationId)}`,
+            {
+              method: "PATCH",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                venueTableId: live.venueTableId,
+                guestName: guestName.trim() || null,
+                pax: paxNumForForm,
+                notes: notes.trim() || null,
+                prName: prName.trim() || null,
+                zone: zone.trim() || null,
+                paxPaymentMethods: paxNumForForm > 0 ? methods : [],
+                paxPrices: paxNumForForm > 0 ? paxPrices.slice(0, paxNumForForm) : [],
+              }),
+              credentials: "same-origin",
+            }
+          );
+          const dataPatch = await resPatch.json();
+          if (!dataPatch?.ok) {
+            const err = dataPatch?.error;
+            setError(
+              typeof err === "object" && err?.message
+                ? err.message
+                : typeof err === "string"
+                  ? err
+                  : "Aggiornamento prenotazione non riuscito"
+            );
+            return;
+          }
+          const targetStatus = liveStatusToReservationStatus(liveStatus);
+          const curSt = live.reservationStatus ?? "";
+          if (targetStatus !== curSt) {
+            const resSt = await fetch(
+              `/api/club/${encodeURIComponent(props.clubSlug)}/reservations/${encodeURIComponent(live.reservationId)}`,
+              {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ status: targetStatus }),
+                credentials: "same-origin",
+              }
+            );
+            const dataSt = await resSt.json();
+            if (!dataSt?.ok) {
+              const err = dataSt?.error;
+              setError(
+                typeof err === "object" && err?.message
+                  ? err.message
+                  : typeof err === "string"
+                    ? err
+                    : "Aggiornamento stato non riuscito"
+              );
+              return;
+            }
+          }
+          await fetch(patchUrl, {
             method: "PATCH",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(payload),
+            body: JSON.stringify({ eventId: props.eventId, payersCount: payers }),
             credentials: "same-origin",
-          }
-        );
+          });
+          const row = await fetchLiveRowAfterSave(props.clubSlug, props.eventId, live);
+          props.notifyLiveSync();
+          router.refresh();
+          if (row) props.onVenueLiveWalkInSaved?.(row);
+          props.onClose();
+          return;
+        }
+
+        const res = await fetch(patchUrl, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            eventId: props.eventId,
+            liveStatus,
+            peopleCount: paxNumForForm,
+            payersCount: payers,
+            paymentSummary,
+            prName: prName.trim() || null,
+            notes: notes.trim() || null,
+            guestName: guestName.trim() || null,
+          }),
+          credentials: "same-origin",
+        });
         const data = await res.json();
         if (!data?.ok || !data?.data) {
           const err = data?.error;
@@ -300,192 +517,16 @@ export function UnifiedVenueTableModal(props: UnifiedVenueTableModalProps) {
               ? err.message
               : typeof err === "string"
                 ? err
-                : "Errore durante il salvataggio"
+                : "Errore salvataggio"
           );
           return;
         }
-        const initialSt = normalizeListReservationStatus(r.status);
-        if (reservationListStatus !== initialSt) {
-          const resSt = await fetch(
-            `/api/club/${encodeURIComponent(props.clubSlug)}/reservations/${encodeURIComponent(r.id)}`,
-            {
-              method: "PATCH",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ status: reservationListStatus }),
-              credentials: "same-origin",
-            }
-          );
-          const dataSt = await resSt.json();
-          if (!dataSt?.ok) {
-            const err = dataSt?.error;
-            setError(
-              typeof err === "object" && err?.message
-                ? err.message
-                : typeof err === "string"
-                  ? err
-                  : "Aggiornamento stato non riuscito"
-            );
-            return;
-          }
-        }
-        let updated = data.data as UnifiedVenueReservationPayload;
-        if (reservationListStatus !== initialSt) {
-          updated = { ...updated, status: reservationListStatus };
-        }
-        props.onSavedReservation({
-          ...updated,
-          integrityState: updated.integrityState ?? "VALID",
-          integrityIssues: updated.integrityIssues ?? [],
-        });
+        props.onVenueLiveWalkInSaved?.(data.data as LiveRow);
         props.notifyLiveSync();
         router.refresh();
         props.onClose();
         return;
       }
-
-      const live = props.live;
-      if (!live || live.kind !== "venue" || !live.venueTableId) return;
-      const patchUrl = `/api/club/${encodeURIComponent(props.clubSlug)}/live-tables/${encodeURIComponent(live.venueTableId)}`;
-
-      if (createVenueReservationMode) {
-        if (!guestName.trim()) {
-          setError("Indica il nome cliente per creare la prenotazione.");
-          return;
-        }
-        if (paxNumForForm <= 0) {
-          setError("Indica almeno 1 pax per la prenotazione.");
-          return;
-        }
-        const res = await fetch(`/api/club/${encodeURIComponent(props.clubSlug)}/reservations`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            eventId: props.eventId,
-            venueTableId: live.venueTableId,
-            guestName: guestName.trim(),
-            pax: paxNumForForm,
-            notes: notes.trim() || null,
-            prName: prName.trim() || null,
-            zone: zone.trim() || null,
-            paxPaymentMethods: paxNumForForm > 0 ? methods : undefined,
-            paxPrices: paxNumForForm > 0 ? paxPrices.slice(0, paxNumForForm) : undefined,
-          }),
-          credentials: "same-origin",
-        });
-        const data = await res.json();
-        if (!data?.ok) {
-          const err = data?.error;
-          setError(
-            typeof err === "object" && err?.message
-              ? err.message
-              : typeof err === "string"
-                ? err
-                : "Creazione prenotazione non riuscita"
-          );
-          return;
-        }
-        const row = await fetchLiveRowAfterSave(props.clubSlug, props.eventId, live);
-        if (row) props.onSavedLive(row);
-        else props.onClose();
-        return;
-      }
-
-      if (live.reservationId) {
-        const resPatch = await fetch(
-          `/api/club/${encodeURIComponent(props.clubSlug)}/reservations/${encodeURIComponent(live.reservationId)}`,
-          {
-            method: "PATCH",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              venueTableId: live.venueTableId,
-              guestName: guestName.trim() || null,
-              pax: paxNumForForm,
-              notes: notes.trim() || null,
-              prName: prName.trim() || null,
-              zone: zone.trim() || null,
-              paxPaymentMethods: paxNumForForm > 0 ? methods : [],
-              paxPrices: paxNumForForm > 0 ? paxPrices.slice(0, paxNumForForm) : [],
-            }),
-            credentials: "same-origin",
-          }
-        );
-        const dataPatch = await resPatch.json();
-        if (!dataPatch?.ok) {
-          const err = dataPatch?.error;
-          setError(
-            typeof err === "object" && err?.message
-              ? err.message
-              : typeof err === "string"
-                ? err
-                : "Aggiornamento prenotazione non riuscito"
-          );
-          return;
-        }
-        const targetStatus = liveStatusToReservationStatus(liveStatus);
-        const curSt = live.reservationStatus ?? "";
-        if (targetStatus !== curSt) {
-          const resSt = await fetch(
-            `/api/club/${encodeURIComponent(props.clubSlug)}/reservations/${encodeURIComponent(live.reservationId)}`,
-            {
-              method: "PATCH",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ status: targetStatus }),
-              credentials: "same-origin",
-            }
-          );
-          const dataSt = await resSt.json();
-          if (!dataSt?.ok) {
-            const err = dataSt?.error;
-            setError(
-              typeof err === "object" && err?.message
-                ? err.message
-                : typeof err === "string"
-                  ? err
-                  : "Aggiornamento stato non riuscito"
-            );
-            return;
-          }
-        }
-        await fetch(patchUrl, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ eventId: props.eventId, payersCount: payers }),
-          credentials: "same-origin",
-        });
-        const row = await fetchLiveRowAfterSave(props.clubSlug, props.eventId, live);
-        if (row) props.onSavedLive(row);
-        else props.onClose();
-        return;
-      }
-
-      const res = await fetch(patchUrl, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          eventId: props.eventId,
-          liveStatus,
-          peopleCount: paxNumForForm,
-          payersCount: payers,
-          paymentSummary,
-          prName: prName.trim() || null,
-          notes: notes.trim() || null,
-          guestName: guestName.trim() || null,
-        }),
-        credentials: "same-origin",
-      });
-      const data = await res.json();
-      if (!data?.ok || !data?.data) {
-        const err = data?.error;
-        setError(
-          typeof err === "object" && err?.message
-            ? err.message
-            : typeof err === "string"
-              ? err
-              : "Errore salvataggio"
-        );
-        return;
-      }
-      props.onSavedLive(data.data as LiveRow);
     } catch {
       setError("Errore di rete o server non raggiungibile.");
     } finally {
@@ -500,35 +541,33 @@ export function UnifiedVenueTableModal(props: UnifiedVenueTableModalProps) {
 
   if (!mounted || !props.open) return null;
 
-  if (props.mode === "reservation" && !props.reservation) return null;
-  if (props.mode === "live" && (!props.live || props.live.kind !== "venue")) return null;
+  if (!props.reservation && !reservationCreateFromLiveRow && !venueLiveWalkInRow) return null;
 
-  const tableCode =
-    props.mode === "reservation" && props.reservation
-      ? props.tables.find((t) => t.id === props.reservation!.venueTableId)?.code ??
-        props.reservation!.venueTableId
-      : props.mode === "live" && props.live
-        ? props.live.displayCode
+  const tableCode = props.reservation
+    ? props.tables.find((t) => t.id === props.reservation!.venueTableId)?.code ??
+      props.reservation!.venueTableId
+    : reservationCreateFromLiveRow
+      ? reservationCreateFromLiveRow.displayCode
+      : venueLiveWalkInRow
+        ? venueLiveWalkInRow.displayCode
         : "";
 
-  const title =
-    props.mode === "live" && createVenueReservationMode
-      ? `Nuova prenotazione · ${tableCode}`
-      : props.mode === "reservation"
-        ? `Modifica prenotazione · Tavolo ${tableCode}`
-        : `Tavolo ${tableCode}`;
+  const title = reservationCreateMode
+    ? `Nuova prenotazione · Tavolo ${tableCode}`
+    : `Modifica prenotazione · Tavolo ${tableCode}`;
 
-  const submitLabel =
-    props.mode === "live" && createVenueReservationMode ? "Crea prenotazione" : "Salva";
+  const submitLabel = reservationCreateMode ? "Crea prenotazione" : "Salva";
+
+  const statusFieldId = props.reservation ? "unified-venue-res-status" : "unified-venue-live-status";
 
   const leftColumnTop =
-    props.mode === "reservation" && props.reservation ? (
+    props.reservation ? (
       <div className={clubStyles.field}>
-        <label className={clubStyles.serataFieldLabel} htmlFor="unified-venue-res-status">
-          Stato prenotazione
+        <label className={clubStyles.serataFieldLabel} htmlFor={statusFieldId}>
+          Stato
         </label>
         <select
-          id="unified-venue-res-status"
+          id={statusFieldId}
           className={clubStyles.fieldSelect}
           value={reservationListStatus}
           onChange={(e) => setReservationListStatus(e.target.value as "RESERVED" | "SEATED")}
@@ -537,39 +576,25 @@ export function UnifiedVenueTableModal(props: UnifiedVenueTableModalProps) {
           <option value="SEATED">Arrivato</option>
         </select>
       </div>
-    ) : props.mode === "live" && props.live ? (
-      createVenueReservationMode ? (
-        <p className={clubStyles.pageDesc} style={{ margin: 0, fontSize: 13 }}>
-          Verrà creato un record prenotazione come in &quot;Tavoli e prenotazioni&quot; e aggiornato lo stato live.
-        </p>
-      ) : (
-        <div className={clubStyles.field}>
-          <label className={clubStyles.serataFieldLabel} htmlFor="unified-venue-live-status">
-            Stato
-          </label>
-          <select
-            id="unified-venue-live-status"
-            className={clubStyles.fieldSelect}
-            value={liveStatus}
-            onChange={(e) => setLiveStatus(e.target.value as "FREE" | "RESERVED" | "ACTIVE")}
-          >
-            <option value="FREE">Libero</option>
-            <option value="RESERVED">Prenotato</option>
-            <option value="ACTIVE">Arrivato</option>
-          </select>
-        </div>
-      )
+    ) : venueWalkInMode ? (
+      <div className={clubStyles.field}>
+        <label className={clubStyles.serataFieldLabel} htmlFor={statusFieldId}>
+          Stato
+        </label>
+        <select
+          id={statusFieldId}
+          className={clubStyles.fieldSelect}
+          value={liveStatus}
+          onChange={(e) => setLiveStatus(e.target.value as "FREE" | "RESERVED" | "ACTIVE")}
+        >
+          <option value="FREE">Libero</option>
+          <option value="RESERVED">Prenotato</option>
+          <option value="ACTIVE">Arrivato</option>
+        </select>
+      </div>
     ) : null;
 
-  const paymentFieldsetFooter =
-    props.mode === "live" && derivedPaymentSummary ? (
-      <p className={clubStyles.pageDesc} style={{ margin: 0, fontSize: 12, color: "var(--muted)" }}>
-        <span style={{ fontWeight: 600, color: "var(--text)" }}>Sintesi su stato live: </span>
-        {derivedPaymentSummary}
-      </p>
-    ) : undefined;
-
-  const lockedCode = props.mode === "live" ? tableCode : undefined;
+  const lockedCode = venueWalkInMode ? tableCode : undefined;
 
   return createPortal(
     <div
@@ -669,13 +694,10 @@ export function UnifiedVenueTableModal(props: UnifiedVenueTableModalProps) {
           submitting={submitting}
           onSubmit={(ev) => void handleSubmit(ev)}
           submitLabel={submitLabel}
-          paymentFieldsetFooter={paymentFieldsetFooter}
-          primarySubmitDisabled={
-            Boolean(
-              createVenueReservationMode &&
-                (!props.canManageReservations || !guestName.trim() || paxNumForForm <= 0)
-            )
-          }
+          primarySubmitDisabled={Boolean(
+            (reservationCreateMode && (!guestName.trim() || paxNumForForm <= 0)) ||
+              (venueWalkInMode && !canEditLiveWalkIn)
+          )}
           extraActions={
             <button
               type="button"

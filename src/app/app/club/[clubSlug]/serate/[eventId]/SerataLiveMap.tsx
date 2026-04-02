@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import styles from "../../../club.module.css";
 import { LiveFloorplanView } from "@/components/floor-plan/LiveFloorplanView";
 import type { LiveMapReservation } from "@/components/floor-plan/liveReservationOverlays";
+import type { UnifiedVenueReservationPayload } from "@/components/floor-plan/UnifiedVenueTableModal";
 import type { LiveRow } from "@/lib/live-row";
 import { SERATA_LIVE_SYNC, SERATA_RESERVATIONS_SYNC, type SerataSyncDetail } from "@/lib/serata-sync-events";
 import type { FloorplanObject } from "@/db/schema";
@@ -24,7 +25,27 @@ type Props = {
   canManageReservations?: boolean;
   /** Snapshot SSR prenotazioni (layer runtime mappa; aggiornato da refetch / sync). */
   initialVenueReservations: LiveMapReservation[];
+  /** Stesso payload del modale lista: modifica prenotazione da piantina con campi allineati. */
+  initialVenueReservationsFull: UnifiedVenueReservationPayload[];
 };
+
+function mapApiRecordToModalPayload(r: Record<string, unknown>): UnifiedVenueReservationPayload {
+  const integ = r.integrityState;
+  return {
+    id: String(r.id),
+    venueTableId: String(r.venueTableId),
+    guestName: r.guestName != null ? String(r.guestName) : null,
+    pax: typeof r.pax === "number" && Number.isFinite(r.pax) ? r.pax : 0,
+    notes: r.notes != null ? String(r.notes) : null,
+    prName: r.prName != null ? String(r.prName) : null,
+    zone: r.zone != null ? String(r.zone) : null,
+    paxPaymentJson: r.paxPaymentJson != null ? String(r.paxPaymentJson) : null,
+    paxPricesJson: r.paxPricesJson != null ? String(r.paxPricesJson) : null,
+    status: String(r.status ?? ""),
+    integrityState: integ === "VALID" || integ === "INVALID" ? integ : undefined,
+    integrityIssues: Array.isArray(r.integrityIssues) ? r.integrityIssues.map(String) : [],
+  };
+}
 
 export function SerataLiveMap({
   clubSlug,
@@ -39,10 +60,13 @@ export function SerataLiveMap({
   canEditLive,
   canManageReservations = false,
   initialVenueReservations,
+  initialVenueReservationsFull,
 }: Props) {
   const router = useRouter();
   const [liveRows, setLiveRows] = useState<LiveRow[]>(initialLiveRows);
   const [venueReservations, setVenueReservations] = useState<LiveMapReservation[]>(initialVenueReservations);
+  const [venueReservationsFull, setVenueReservationsFull] =
+    useState<UnifiedVenueReservationPayload[]>(initialVenueReservationsFull);
   const [pauseLivePolling, setPauseLivePolling] = useState(false);
 
   useEffect(() => {
@@ -52,6 +76,10 @@ export function SerataLiveMap({
   useEffect(() => {
     setVenueReservations(initialVenueReservations);
   }, [initialVenueReservations]);
+
+  useEffect(() => {
+    setVenueReservationsFull(initialVenueReservationsFull);
+  }, [initialVenueReservationsFull]);
 
   const sortedExtraTables = [...eventExtraTables].sort(
     (a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name)
@@ -76,6 +104,16 @@ export function SerataLiveMap({
       new CustomEvent<SerataSyncDetail>(SERATA_RESERVATIONS_SYNC, { detail: { eventId } })
     );
   };
+
+  const handleVenueReservationSaved = useCallback((row: UnifiedVenueReservationPayload) => {
+    setVenueReservationsFull((prev) => {
+      const i = prev.findIndex((r) => r.id === row.id);
+      if (i < 0) return [...prev, row];
+      const next = [...prev];
+      next[i] = { ...next[i], ...row };
+      return next;
+    });
+  }, []);
 
   const refetchVenueReservations = useCallback(async () => {
     try {
@@ -103,6 +141,7 @@ export function SerataLiveMap({
           };
         })
       );
+      setVenueReservationsFull(list.map(mapApiRecordToModalPayload));
     } catch {
       /* ignore */
     }
@@ -184,6 +223,8 @@ export function SerataLiveMap({
           onExtraMapChanged={() => router.refresh()}
           onLiveEditPanelOpenChange={setPauseLivePolling}
           venueReservations={venueReservations}
+          venueReservationsFull={venueReservationsFull}
+          onVenueReservationSaved={handleVenueReservationSaved}
         />
       </section>
     );

@@ -29,9 +29,28 @@ import { EventTavoliSection } from "./EventTavoliSection";
 import { SerataLiveMap } from "./SerataLiveMap";
 import { FloorplanCapabilityBanner } from "../../tavoli/FloorplanCapabilityBanner";
 import type { LiveMapReservation } from "@/components/floor-plan/liveReservationOverlays";
+import type { UnifiedVenueReservationPayload } from "@/components/floor-plan/UnifiedVenueTableModal";
+import type { TableReservationWithIntegrity } from "@/services/reservations.service";
 import styles from "../../../club.module.css";
 
 type Props = { params: Promise<{ clubSlug: string; eventId: string }> };
+
+function reservationToModalPayload(r: TableReservationWithIntegrity): UnifiedVenueReservationPayload {
+  return {
+    id: r.id,
+    venueTableId: r.venueTableId,
+    guestName: r.guestName ?? null,
+    pax: r.pax,
+    notes: r.notes ?? null,
+    prName: r.prName ?? null,
+    zone: r.zone ?? null,
+    paxPaymentJson: r.paxPaymentJson ?? null,
+    paxPricesJson: r.paxPricesJson ?? null,
+    status: r.status,
+    integrityState: r.integrityState,
+    integrityIssues: r.integrityIssues,
+  };
+}
 
 export default async function SerateDetailPage({ params }: Props) {
   const { clubSlug, eventId } = await params;
@@ -175,6 +194,7 @@ export default async function SerateDetailPage({ params }: Props) {
               canEditLive={canEditLiveUi}
               canManageReservations={canManageReservationsUi}
               initialVenueReservations={initialVenueReservations}
+              initialVenueReservationsFull={reservations.map(reservationToModalPayload)}
             />
           </div>
         )}

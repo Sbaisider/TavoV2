@@ -12,7 +12,13 @@ import { createPortal } from "react-dom";
 import type { FloorplanObject } from "@/db/schema";
 import type { VenueTable, EventExtraTable } from "@/db/schema";
 import { LiveTableEditPanel, type LiveRow } from "./LiveTableEditPanel";
-import { UnifiedVenueTableModal } from "./UnifiedVenueTableModal";
+import {
+  UnifiedVenueTableModal,
+  reservationPayloadFromLiveRow,
+  type UnifiedVenueReservationPayload,
+} from "./UnifiedVenueTableModal";
+import { SERATA_LIVE_SYNC, SERATA_RESERVATIONS_SYNC, type SerataSyncDetail } from "@/lib/serata-sync-events";
+import { useBodyScrollLock } from "@/lib/body-scroll-lock";
 import { StructuralFloorplanObjectSvg } from "./StructuralFloorplanObjectSvg";
 import {
   boundsRectRotateAroundCenter,
@@ -84,6 +90,10 @@ type Props = {
   onLiveEditPanelOpenChange?: (open: boolean) => void;
   /** Prenotazioni serata: quali `venue_table_id` hanno overlay runtime (operationalMatter ACTIVE). */
   venueReservations?: LiveMapReservation[];
+  /** Snapshot prenotazioni complete (stesso contratto del modale lista) per aprire il modale unico da piantina. */
+  venueReservationsFull?: UnifiedVenueReservationPayload[];
+  /** Dopo PATCH/POST prenotazione da modale piantina: allinea stato locale alla lista. */
+  onVenueReservationSaved?: (row: UnifiedVenueReservationPayload) => void;
 };
 
 const STATUS_COLORS: Record<"FREE" | "RESERVED" | "ACTIVE", string> = {
@@ -277,6 +287,8 @@ export function LiveFloorplanView({
   onExtraMapChanged,
   onLiveEditPanelOpenChange,
   venueReservations = [],
+  venueReservationsFull = [],
+  onVenueReservationSaved,
 }: Props) {
   const interactiveLive = canEditLive && !structureOnly;
   const svgRef = useRef<SVGSVGElement | null>(null);
@@ -406,14 +418,7 @@ export function LiveFloorplanView({
     setMapPortalReady(true);
   }, []);
 
-  useEffect(() => {
-    if (!selection) return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.body.style.overflow = prevOverflow;
-    };
-  }, [selection]);
+  useBodyScrollLock(selection != null);
 
   useEffect(() => {
     if (!selection) return;
@@ -1387,16 +1392,49 @@ export function LiveFloorplanView({
     interactiveLive && Boolean(eventId) && selectedLive != null && selectedLive.kind === "extra";
   const showLiveEditPanel = showVenueUnifiedModal || showExtraEditPanel;
 
-  const tablesForVenueModal = useMemo(
-    () =>
-      tables.map((t) => ({
+  const tablesForVenueModal = useMemo(() => {
+    const seen = new Set<string>();
+    const out: { id: string; code: string; name: string | null; sortOrder: number }[] = [];
+    for (const t of [...tables, ...unplacedVenueTables]) {
+      if (seen.has(t.id)) continue;
+      seen.add(t.id);
+      out.push({
         id: t.id,
         code: t.code,
         name: t.name ?? null,
         sortOrder: t.sortOrder,
-      })),
-    [tables]
-  );
+      });
+    }
+    return out;
+  }, [tables, unplacedVenueTables]);
+
+  const reservationForModal =
+    selectedLive?.kind === "venue" && selectedLive.reservationId
+      ? venueReservationsFull.find((r) => r.id === selectedLive.reservationId) ??
+        reservationPayloadFromLiveRow(selectedLive)
+      : null;
+
+  const reservationCreateFromLiveRow =
+    selectedLive?.kind === "venue" &&
+    !selectedLive.reservationId &&
+    selectedLive.liveStatus === "FREE" &&
+    canManageReservations
+      ? selectedLive
+      : null;
+
+  const venueLiveWalkInRow =
+    selectedLive?.kind === "venue" &&
+    reservationForModal == null &&
+    reservationCreateFromLiveRow == null
+      ? selectedLive
+      : null;
+
+  const notifySerataReservationAndLiveSync = () => {
+    if (!eventId) return;
+    const detail: SerataSyncDetail = { eventId };
+    window.dispatchEvent(new CustomEvent<SerataSyncDetail>(SERATA_LIVE_SYNC, { detail }));
+    window.dispatchEvent(new CustomEvent<SerataSyncDetail>(SERATA_RESERVATIONS_SYNC, { detail }));
+  };
 
   useEffect(() => {
     onLiveEditPanelOpenChange?.(showLiveEditPanel);
@@ -1847,18 +1885,28 @@ export function LiveFloorplanView({
 
       {mapPortalReady && showVenueUnifiedModal && eventId && selectedLive?.kind === "venue" ? (
         <UnifiedVenueTableModal
-          mode="live"
+          mode="reservation"
           open
-          live={selectedLive}
+          reservation={reservationForModal}
+          reservationCreateFromLiveRow={reservationCreateFromLiveRow}
+          venueLiveWalkInRow={venueLiveWalkInRow}
+          canEditLiveWalkIn={canEditLive}
           clubSlug={clubSlug}
           eventId={eventId}
           tables={tablesForVenueModal}
-          canManageReservations={canManageReservations}
           onClose={() => setSelection(null)}
-          onSavedLive={(row) => {
+          onSavedReservation={(row) => {
+            onVenueReservationSaved?.(row);
+          }}
+          onCreatedFromLiveRow={(row) => {
             setSelection(null);
             onLiveUpdated?.(row);
           }}
+          onVenueLiveWalkInSaved={(row) => {
+            setSelection(null);
+            onLiveUpdated?.(row);
+          }}
+          notifyLiveSync={notifySerataReservationAndLiveSync}
         />
       ) : null}
       {mapPortalReady &&

@@ -483,6 +483,7 @@ export function EventTavoliSection({
             tablesSortedForSelect={tablesSortedForSelect}
             venueTableId={venueTableId}
             setVenueTableId={setVenueTableId}
+            clienteFieldLabel="Nome prenotazione / ospite"
             guestName={guestName}
             setGuestName={setGuestName}
             zone={zone}
@@ -520,6 +521,8 @@ export function EventTavoliSection({
         mode="reservation"
         open={editingReservation != null}
         reservation={editingReservation}
+        reservationCreateFromLiveRow={null}
+        venueLiveWalkInRow={null}
         clubSlug={clubSlug}
         eventId={eventId}
         tables={tables}

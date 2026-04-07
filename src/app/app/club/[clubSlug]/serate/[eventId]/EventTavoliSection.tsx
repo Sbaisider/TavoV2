@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useMemo, useState, type CSSProperties, type FormEvent } from "react";
+import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
+import { useBodyScrollLock } from "@/lib/body-scroll-lock";
 import { SERATA_LIVE_SYNC, SERATA_RESERVATIONS_SYNC, type SerataSyncDetail } from "@/lib/serata-sync-events";
 import { formatPaxPricesTotalSummary } from "@/lib/pax-prices-total";
 import styles from "../../../club.module.css";
@@ -145,9 +147,26 @@ export function EventTavoliSection({
   const [zone, setZone] = useState("");
   const [venueTableId, setVenueTableId] = useState("");
   const [editingReservation, setEditingReservation] = useState<Reservation | null>(null);
+  const [createModalOpen, setCreateModalOpen] = useState(false);
+  const [modalMounted, setModalMounted] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+
+  useEffect(() => setModalMounted(true), []);
+  useBodyScrollLock(createModalOpen);
+
+  useEffect(() => {
+    if (!createModalOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !submitting) {
+        e.preventDefault();
+        setCreateModalOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [createModalOpen, submitting]);
 
   const tablesSortedForSelect = useMemo(
     () =>
@@ -288,6 +307,7 @@ export function EventTavoliSection({
           },
         ]);
         resetCreateForm();
+        setCreateModalOpen(false);
         notifyLiveSync();
         router.refresh();
         return;
@@ -305,6 +325,11 @@ export function EventTavoliSection({
     }
   }
 
+  function closeCreateModal() {
+    if (submitting) return;
+    setCreateModalOpen(false);
+  }
+
   return (
     <>
       <section
@@ -316,9 +341,39 @@ export function EventTavoliSection({
             : {}),
         }}
       >
-      <h2 id="tavoli-heading" className={styles.cardTitle} style={{ marginBottom: "var(--space-4)", fontSize: "1.1rem" }}>
-        Tavoli e prenotazioni
-      </h2>
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: "var(--space-3)",
+          flexWrap: "wrap",
+          marginBottom: "var(--space-4)",
+        }}
+      >
+        <h2 id="tavoli-heading" className={styles.cardTitle} style={{ margin: 0, fontSize: "1.1rem" }}>
+          Tavoli e prenotazioni
+        </h2>
+        {canManage && tables.length > 0 ? (
+          <button
+            type="button"
+            className="btn btn-primary"
+            style={{
+              minHeight: 44,
+              padding: "0 var(--space-4)",
+              fontSize: "0.95rem",
+              fontWeight: 600,
+              boxShadow: "0 0 24px color-mix(in srgb, var(--accent) 28%, transparent)",
+            }}
+            onClick={() => {
+              setError(null);
+              setCreateModalOpen(true);
+            }}
+          >
+            Nuova prenotazione
+          </button>
+        ) : null}
+      </div>
       {reservationsIntegritySummary &&
         (reservationsIntegritySummary.historicalReservationCount ??
           reservationsIntegritySummary.invalidCount) > 0 && (
@@ -473,50 +528,123 @@ export function EventTavoliSection({
         </p>
       )}
 
-      {canManage && tables.length > 0 && (
-        <div
-          className={`${styles.card} ${styles.serataEventDetailCard} ${styles.serataReservationShell}`}
-        >
-          <h3 className={styles.serataReservationHead}>Nuova prenotazione</h3>
-          <SerataReservationFormBody
-            idPrefix="event-tavoli-new"
-            tablesSortedForSelect={tablesSortedForSelect}
-            venueTableId={venueTableId}
-            setVenueTableId={setVenueTableId}
-            clienteFieldLabel="Nome prenotazione / ospite"
-            guestName={guestName}
-            setGuestName={setGuestName}
-            zone={zone}
-            setZone={setZone}
-            prName={prName}
-            setPrName={setPrName}
-            pax={pax}
-            onPaxInputChange={(v) => {
-              setPax(v);
-              syncPaxArraysLength(parsePaxFromInput(v));
-            }}
-            paxNumForForm={paxNumForForm}
-            paxPaymentMethods={paxPaymentMethods}
-            setPaxPaymentMethods={setPaxPaymentMethods}
-            paxPrices={paxPrices}
-            setPaxPrices={setPaxPrices}
-            bulkAllPrice={bulkAllPrice}
-            setBulkAllPrice={setBulkAllPrice}
-            setAllPaxPayment={setAllPaxPayment}
-            applyBulkPriceToAllPax={applyBulkPriceToAllPax}
-            paxPaymentCartaCount={paxPaymentCartaCount}
-            paxPaymentContantiCount={paxPaymentContantiCount}
-            paxPricesSubtotal={paxPricesSubtotal}
-            notes={notes}
-            setNotes={setNotes}
-            error={error}
-            submitting={submitting}
-            onSubmit={handleSubmitReservation}
-            submitLabel="Crea prenotazione"
-          />
-        </div>
-      )}
       </section>
+      {modalMounted &&
+        createModalOpen &&
+        createPortal(
+          <div
+            role="presentation"
+            style={{
+              position: "fixed",
+              inset: 0,
+              zIndex: 1000,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              padding: "var(--space-4)",
+              background: "rgba(0, 0, 0, 0.55)",
+              boxSizing: "border-box",
+            }}
+            onMouseDown={(ev) => {
+              if (ev.target === ev.currentTarget && !submitting) closeCreateModal();
+            }}
+          >
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="event-tavoli-new-modal-title"
+              className={`${styles.card} ${styles.serataEventDetailCard} ${styles.serataReservationShell}`}
+              style={{
+                width: "100%",
+                maxWidth: "min(52rem, 100%)",
+                maxHeight: "min(90vh, 720px)",
+                overflowY: "auto",
+                position: "relative",
+                margin: "auto",
+              }}
+              onMouseDown={(e) => e.stopPropagation()}
+            >
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "flex-start",
+                  justifyContent: "space-between",
+                  gap: "var(--space-3)",
+                  marginBottom: "var(--space-4)",
+                  paddingBottom: "var(--space-3)",
+                  borderBottom: "1px solid color-mix(in srgb, var(--line) 70%, transparent)",
+                }}
+              >
+                <h3
+                  id="event-tavoli-new-modal-title"
+                  className={styles.serataReservationHead}
+                  style={{ margin: 0, flex: 1 }}
+                >
+                  Nuova prenotazione
+                </h3>
+                <button
+                  type="button"
+                  className="btn small"
+                  aria-label="Chiudi"
+                  disabled={submitting}
+                  onClick={closeCreateModal}
+                  style={{ flexShrink: 0 }}
+                >
+                  ✕
+                </button>
+              </div>
+              <SerataReservationFormBody
+                modalLayout
+                idPrefix="event-tavoli-new"
+                tablesSortedForSelect={tablesSortedForSelect}
+                venueTableId={venueTableId}
+                setVenueTableId={setVenueTableId}
+                clienteFieldLabel="Nome prenotazione / ospite"
+                guestName={guestName}
+                setGuestName={setGuestName}
+                zone={zone}
+                setZone={setZone}
+                prName={prName}
+                setPrName={setPrName}
+                pax={pax}
+                onPaxInputChange={(v) => {
+                  setPax(v);
+                  syncPaxArraysLength(parsePaxFromInput(v));
+                }}
+                paxNumForForm={paxNumForForm}
+                paxPaymentMethods={paxPaymentMethods}
+                setPaxPaymentMethods={setPaxPaymentMethods}
+                paxPrices={paxPrices}
+                setPaxPrices={setPaxPrices}
+                bulkAllPrice={bulkAllPrice}
+                setBulkAllPrice={setBulkAllPrice}
+                setAllPaxPayment={setAllPaxPayment}
+                applyBulkPriceToAllPax={applyBulkPriceToAllPax}
+                paxPaymentCartaCount={paxPaymentCartaCount}
+                paxPaymentContantiCount={paxPaymentContantiCount}
+                paxPricesSubtotal={paxPricesSubtotal}
+                notes={notes}
+                setNotes={setNotes}
+                error={error}
+                submitting={submitting}
+                onSubmit={handleSubmitReservation}
+                submitLabel="Crea prenotazione"
+                extraActions={
+                  <button
+                    type="button"
+                    className="btn"
+                    style={{ height: 46, fontSize: "0.95rem" }}
+                    disabled={submitting}
+                    onClick={closeCreateModal}
+                  >
+                    Annulla
+                  </button>
+                }
+              />
+            </div>
+          </div>,
+          document.body
+        )}
       <UnifiedVenueTableModal
         mode="reservation"
         open={editingReservation != null}
@@ -539,6 +667,10 @@ export function EventTavoliSection({
                 : x
             )
           );
+        }}
+        onDeletedReservation={(id) => {
+          setReservations((prev) => prev.filter((x) => x.id !== id));
+          setEditingReservation(null);
         }}
         notifyLiveSync={notifyLiveSync}
       />

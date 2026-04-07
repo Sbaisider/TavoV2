@@ -53,6 +53,8 @@ export type UnifiedVenueTableModalProps = BaseProps & {
   /** Se false e `venueLiveWalkInRow` è valorizzato, il primario Salva è disabilitato. */
   canEditLiveWalkIn?: boolean;
   onSavedReservation: (row: UnifiedVenueReservationPayload) => void;
+  /** Dopo DELETE prenotazione riuscita (solo con `reservation` valorizzato). */
+  onDeletedReservation?: (reservationId: string) => void;
   onCreatedFromLiveRow?: (row: LiveRow) => void;
   onVenueLiveWalkInSaved?: (row: LiveRow) => void;
   notifyLiveSync: () => void;
@@ -118,6 +120,7 @@ export function UnifiedVenueTableModal(props: UnifiedVenueTableModalProps) {
   const [zone, setZone] = useState("");
   const [venueTableId, setVenueTableId] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [deletingReservation, setDeletingReservation] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [liveStatus, setLiveStatus] = useState<"FREE" | "RESERVED" | "ACTIVE">("FREE");
   const [reservationListStatus, setReservationListStatus] = useState<"RESERVED" | "SEATED">("RESERVED");
@@ -192,7 +195,10 @@ export function UnifiedVenueTableModal(props: UnifiedVenueTableModalProps) {
   const canEditLiveWalkIn = props.canEditLiveWalkIn ?? true;
 
   useEffect(() => {
-    if (!props.open) return;
+    if (!props.open) {
+      setDeletingReservation(false);
+      return;
+    }
     setError(null);
     if (props.reservation) {
       const r = props.reservation;
@@ -272,17 +278,18 @@ export function UnifiedVenueTableModal(props: UnifiedVenueTableModalProps) {
   useEffect(() => {
     if (!props.open) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !submitting) {
+      if (e.key === "Escape" && !submitting && !deletingReservation) {
         e.preventDefault();
         props.onClose();
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [props.open, props.onClose, submitting]);
+  }, [props.open, props.onClose, submitting, deletingReservation]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (deletingReservation) return;
     if (!venueTableId.trim()) return;
     setError(null);
     setSubmitting(true);
@@ -534,8 +541,44 @@ export function UnifiedVenueTableModal(props: UnifiedVenueTableModalProps) {
     }
   };
 
+  const handleDeleteReservation = async () => {
+    const r = props.reservation;
+    if (!r?.id || deletingReservation || submitting) return;
+    if (!window.confirm("Eliminare questa prenotazione? L’operazione non è reversibile.")) {
+      return;
+    }
+    setError(null);
+    setDeletingReservation(true);
+    try {
+      const res = await fetch(
+        `/api/club/${encodeURIComponent(props.clubSlug)}/reservations/${encodeURIComponent(r.id)}`,
+        { method: "DELETE", credentials: "same-origin" }
+      );
+      const data = await res.json();
+      if (!data?.ok) {
+        const err = data?.error;
+        setError(
+          typeof err === "object" && err?.message
+            ? err.message
+            : typeof err === "string"
+              ? err
+              : "Errore durante l’eliminazione"
+        );
+        return;
+      }
+      props.onDeletedReservation?.(r.id);
+      props.notifyLiveSync();
+      router.refresh();
+      props.onClose();
+    } catch {
+      setError("Errore di rete o server non raggiungibile.");
+    } finally {
+      setDeletingReservation(false);
+    }
+  };
+
   const handleBackdropMouseDown = (ev: React.MouseEvent) => {
-    if (ev.target !== ev.currentTarget || submitting) return;
+    if (ev.target !== ev.currentTarget || submitting || deletingReservation) return;
     props.onClose();
   };
 
@@ -649,7 +692,7 @@ export function UnifiedVenueTableModal(props: UnifiedVenueTableModalProps) {
             type="button"
             className="btn small"
             aria-label="Chiudi"
-            disabled={submitting}
+            disabled={submitting || deletingReservation}
             onClick={props.onClose}
             style={{ flexShrink: 0 }}
           >
@@ -695,19 +738,38 @@ export function UnifiedVenueTableModal(props: UnifiedVenueTableModalProps) {
           onSubmit={(ev) => void handleSubmit(ev)}
           submitLabel={submitLabel}
           primarySubmitDisabled={Boolean(
-            (reservationCreateMode && (!guestName.trim() || paxNumForForm <= 0)) ||
+            deletingReservation ||
+              (reservationCreateMode && (!guestName.trim() || paxNumForForm <= 0)) ||
               (venueWalkInMode && !canEditLiveWalkIn)
           )}
           extraActions={
-            <button
-              type="button"
-              className="btn"
-              style={{ height: 46, fontSize: "0.95rem" }}
-              disabled={submitting}
-              onClick={props.onClose}
-            >
-              Annulla
-            </button>
+            <>
+              {props.reservation ? (
+                <button
+                  type="button"
+                  className="btn"
+                  style={{
+                    height: 46,
+                    fontSize: "0.95rem",
+                    color: "var(--error, #f87171)",
+                    borderColor: "color-mix(in srgb, var(--error, #f87171) 35%, var(--line))",
+                  }}
+                  disabled={submitting || deletingReservation}
+                  onClick={() => void handleDeleteReservation()}
+                >
+                  {deletingReservation ? "Eliminazione…" : "Elimina prenotazione"}
+                </button>
+              ) : null}
+              <button
+                type="button"
+                className="btn"
+                style={{ height: 46, fontSize: "0.95rem" }}
+                disabled={submitting || deletingReservation}
+                onClick={props.onClose}
+              >
+                Annulla
+              </button>
+            </>
           }
         />
       </div>

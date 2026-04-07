@@ -1898,6 +1898,9 @@ export function LiveFloorplanView({
           onSavedReservation={(row) => {
             onVenueReservationSaved?.(row);
           }}
+          onDeletedReservation={() => {
+            setSelection(null);
+          }}
           onCreatedFromLiveRow={(row) => {
             setSelection(null);
             onLiveUpdated?.(row);

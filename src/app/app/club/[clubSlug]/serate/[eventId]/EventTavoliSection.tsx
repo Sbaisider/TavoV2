@@ -11,7 +11,6 @@ import { UnifiedVenueTableModal } from "@/components/floor-plan/UnifiedVenueTabl
 import { SerataReservationFormBody } from "./SerataReservationFormBody";
 import { parsePaxFromInput, type PaxPaymentMethod } from "./serataReservationFormShared";
 import { sumPaxPricesFromReservationJson } from "@/lib/pax-prices-total";
-import { useRefreshedLocationZoneNames } from "@/lib/use-location-zone-names";
 
 function reservationStatusLabel(status: string): string {
   if (status === "RESERVED") return "Prenotato";
@@ -151,8 +150,6 @@ function groupReservationsByZoneKey(
 type Props = {
   clubSlug: string;
   eventId: string;
-  /** Sede collegata alla serata (per caricare / aggiornare le zone da API). */
-  eventLocationId?: string | null;
   /** Nomi zona dalla sede serata (Sedi). */
   locationZoneNames?: string[];
   /** Messaggio se la serata non ha sede (select zona disabilitata). */
@@ -173,6 +170,8 @@ type Props = {
   initialReservations: Reservation[];
   tables: Table[];
   canManage: boolean;
+  /** Serata in stato `open`: il modale modifica prenotazione mostra il controllo Stato. */
+  serataIsOpen: boolean;
 };
 
 function formatPaxPaymentsSummary(
@@ -201,7 +200,6 @@ function formatPaxPaymentsSummary(
 export function EventTavoliSection({
   clubSlug,
   eventId,
-  eventLocationId = null,
   locationZoneNames = [],
   zoneConfigHint = null,
   groupReservationsByZone = false,
@@ -210,9 +208,9 @@ export function EventTavoliSection({
   initialReservations,
   tables,
   canManage,
+  serataIsOpen,
 }: Props) {
   const router = useRouter();
-  const [zoneNamesLive, refreshZoneNames] = useRefreshedLocationZoneNames(eventLocationId, locationZoneNames);
   const [reservations, setReservations] = useState<Reservation[]>(initialReservations);
 
   useEffect(() => {
@@ -264,10 +262,6 @@ export function EventTavoliSection({
 
   useEffect(() => setModalMounted(true), []);
   useBodyScrollLock(createModalOpen);
-
-  useEffect(() => {
-    if (createModalOpen) void refreshZoneNames();
-  }, [createModalOpen, refreshZoneNames]);
 
   useEffect(() => {
     if (!createModalOpen) return;
@@ -919,8 +913,6 @@ export function EventTavoliSection({
                 paxPricesSubtotal={paxPricesSubtotal}
                 notes={notes}
                 setNotes={setNotes}
-                locationZoneNames={zoneNamesLive}
-                zoneConfigHint={zoneConfigHint}
                 error={error}
                 submitting={submitting}
                 onSubmit={handleSubmitReservation}
@@ -950,7 +942,8 @@ export function EventTavoliSection({
         clubSlug={clubSlug}
         eventId={eventId}
         tables={tables}
-        locationZoneNames={zoneNamesLive}
+        serataIsOpen={serataIsOpen}
+        locationZoneNames={locationZoneNames}
         zoneConfigHint={zoneConfigHint}
         onClose={() => setEditingReservation(null)}
         onSavedReservation={(updated) => {

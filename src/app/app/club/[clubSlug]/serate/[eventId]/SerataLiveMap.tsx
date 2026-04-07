@@ -10,7 +10,6 @@ import type { LiveRow } from "@/lib/live-row";
 import { SERATA_LIVE_SYNC, SERATA_RESERVATIONS_SYNC, type SerataSyncDetail } from "@/lib/serata-sync-events";
 import type { FloorplanObject } from "@/db/schema";
 import type { VenueTable, EventExtraTable } from "@/db/schema";
-import { useRefreshedLocationZoneNames } from "@/lib/use-location-zone-names";
 
 type Props = {
   clubSlug: string;
@@ -30,6 +29,7 @@ type Props = {
   initialVenueReservationsFull: UnifiedVenueReservationPayload[];
   locationZoneNames: string[];
   zoneConfigHint: string | null;
+  serataIsOpen: boolean;
 };
 
 function mapApiRecordToModalPayload(r: Record<string, unknown>): UnifiedVenueReservationPayload {
@@ -66,9 +66,9 @@ export function SerataLiveMap({
   initialVenueReservationsFull,
   locationZoneNames,
   zoneConfigHint,
+  serataIsOpen,
 }: Props) {
   const router = useRouter();
-  const [locationZoneNamesLive] = useRefreshedLocationZoneNames(eventLocationId, locationZoneNames);
   const [liveRows, setLiveRows] = useState<LiveRow[]>(initialLiveRows);
   const [venueReservations, setVenueReservations] = useState<LiveMapReservation[]>(initialVenueReservations);
   const [venueReservationsFull, setVenueReservationsFull] =
@@ -231,8 +231,9 @@ export function SerataLiveMap({
           venueReservations={venueReservations}
           venueReservationsFull={venueReservationsFull}
           onVenueReservationSaved={handleVenueReservationSaved}
-          locationZoneNames={locationZoneNamesLive}
+          locationZoneNames={locationZoneNames}
           zoneConfigHint={zoneConfigHint}
+          serataIsOpen={serataIsOpen}
         />
       </section>
     );

@@ -42,6 +42,8 @@ type BaseProps = {
   locationZoneNames?: string[];
   /** Se valorizzato, select zona disabilitata con messaggio (es. serata senza sede). */
   zoneConfigHint?: string | null;
+  /** Solo con serata in stato `open` si mostra il controllo Stato nel modale. */
+  serataIsOpen: boolean;
 };
 
 export type UnifiedVenueTableModalProps = BaseProps & {
@@ -607,39 +609,47 @@ export function UnifiedVenueTableModal(props: UnifiedVenueTableModalProps) {
 
   const statusFieldId = props.reservation ? "unified-venue-res-status" : "unified-venue-live-status";
 
-  const leftColumnTop =
-    props.reservation ? (
-      <div className={clubStyles.field}>
-        <label className={clubStyles.serataFieldLabel} htmlFor={statusFieldId}>
-          Stato
-        </label>
-        <select
-          id={statusFieldId}
-          className={clubStyles.fieldSelect}
-          value={reservationListStatus}
-          onChange={(e) => setReservationListStatus(e.target.value as "RESERVED" | "SEATED")}
-        >
-          <option value="RESERVED">Prenotato</option>
-          <option value="SEATED">Arrivato</option>
-        </select>
-      </div>
-    ) : venueWalkInMode ? (
-      <div className={clubStyles.field}>
-        <label className={clubStyles.serataFieldLabel} htmlFor={statusFieldId}>
-          Stato
-        </label>
-        <select
-          id={statusFieldId}
-          className={clubStyles.fieldSelect}
-          value={liveStatus}
-          onChange={(e) => setLiveStatus(e.target.value as "FREE" | "RESERVED" | "ACTIVE")}
-        >
-          <option value="FREE">Libero</option>
-          <option value="RESERVED">Prenotato</option>
-          <option value="ACTIVE">Arrivato</option>
-        </select>
-      </div>
-    ) : null;
+  const showStatusControl =
+    props.serataIsOpen && (Boolean(props.reservation) || venueWalkInMode);
+
+  const leftColumnTop = showStatusControl
+    ? props.reservation
+      ? (
+          <div className={clubStyles.field}>
+            <label className={clubStyles.serataFieldLabel} htmlFor={statusFieldId}>
+              Stato
+            </label>
+            <select
+              id={statusFieldId}
+              className={clubStyles.fieldSelect}
+              value={reservationListStatus}
+              onChange={(e) => setReservationListStatus(e.target.value as "RESERVED" | "SEATED")}
+            >
+              <option value="RESERVED">Prenotato</option>
+              <option value="SEATED">Arrivato</option>
+            </select>
+          </div>
+        )
+      : venueWalkInMode
+        ? (
+            <div className={clubStyles.field}>
+              <label className={clubStyles.serataFieldLabel} htmlFor={statusFieldId}>
+                Stato
+              </label>
+              <select
+                id={statusFieldId}
+                className={clubStyles.fieldSelect}
+                value={liveStatus}
+                onChange={(e) => setLiveStatus(e.target.value as "FREE" | "RESERVED" | "ACTIVE")}
+              >
+                <option value="FREE">Libero</option>
+                <option value="RESERVED">Prenotato</option>
+                <option value="ACTIVE">Arrivato</option>
+              </select>
+            </div>
+          )
+        : null
+    : null;
 
   const lockedCode = venueWalkInMode ? tableCode : undefined;
 

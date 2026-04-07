@@ -134,6 +134,7 @@ export default async function SerateDetailPage({ params }: Props) {
   );
 
   const eventIsClosed = event.status === "closed";
+  const serataIsOpen = event.status === "open";
   const canMutateSerata = !eventIsClosed;
   const canManageReservationsUi = canManageTavoli && canMutateSerata;
   const canEditLiveUi = canEditLive && canMutateSerata;
@@ -201,18 +202,19 @@ export default async function SerateDetailPage({ params }: Props) {
               initialVenueReservationsFull={reservations.map(reservationToModalPayload)}
               locationZoneNames={locationZoneNames}
               zoneConfigHint={serataZoneConfigHint}
+              serataIsOpen={serataIsOpen}
             />
           }
           tavoliSectionProps={{
             clubSlug,
             eventId: event.id,
-            eventLocationId,
             locationZoneNames,
             zoneConfigHint: serataZoneConfigHint,
             reservationsIntegritySummary,
             initialReservations: reservations,
             tables,
             canManage: canManageReservationsUi,
+            serataIsOpen,
           }}
         />
       ) : (
@@ -223,7 +225,6 @@ export default async function SerateDetailPage({ params }: Props) {
             <EventTavoliSection
               clubSlug={clubSlug}
               eventId={event.id}
-              eventLocationId={eventLocationId}
               locationZoneNames={locationZoneNames}
               zoneConfigHint={serataZoneConfigHint}
               groupReservationsByZone
@@ -232,6 +233,7 @@ export default async function SerateDetailPage({ params }: Props) {
               initialReservations={reservations}
               tables={tables}
               canManage={canManageReservationsUi}
+              serataIsOpen={serataIsOpen}
             />
           </div>
         </div>

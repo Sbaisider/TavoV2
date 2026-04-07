@@ -85,6 +85,8 @@ type Props = {
   /** Solo tavoli sede: select zona da configurazione sede. */
   locationZoneNames?: string[];
   zoneConfigHint?: string | null;
+  /** Solo con serata `open` si mostra il select Stato live. */
+  serataIsOpen: boolean;
 };
 
 function strOrEmpty(v: number | null | undefined): string {
@@ -150,6 +152,7 @@ export function LiveTableEditPanel({
   onSaved,
   locationZoneNames = [],
   zoneConfigHint = null,
+  serataIsOpen,
 }: Props) {
   const [liveStatus, setLiveStatus] = useState<"FREE" | "RESERVED" | "ACTIVE">(live.liveStatus);
   const [peopleCount, setPeopleCount] = useState(String(live.peopleCount));
@@ -570,7 +573,7 @@ export function LiveTableEditPanel({
         {title}
       </h3>
       <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: "var(--space-3)" }}>
-        {!createVenueReservationMode && (
+        {serataIsOpen && !createVenueReservationMode && (
           <div>
             <label className="small" style={{ display: "block", marginBottom: 4, color: "var(--muted)" }}>
               Stato

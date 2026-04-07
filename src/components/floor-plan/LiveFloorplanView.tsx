@@ -96,6 +96,8 @@ type Props = {
   onVenueReservationSaved?: (row: UnifiedVenueReservationPayload) => void;
   locationZoneNames: string[];
   zoneConfigHint: string | null;
+  /** Serata aperta: mostra Stato nei modali/pannelli prenotazione live. */
+  serataIsOpen: boolean;
 };
 
 const STATUS_COLORS: Record<"FREE" | "RESERVED" | "ACTIVE", string> = {
@@ -293,6 +295,7 @@ export function LiveFloorplanView({
   onVenueReservationSaved,
   locationZoneNames,
   zoneConfigHint,
+  serataIsOpen,
 }: Props) {
   const interactiveLive = canEditLive && !structureOnly;
   const svgRef = useRef<SVGSVGElement | null>(null);
@@ -1898,6 +1901,7 @@ export function LiveFloorplanView({
           clubSlug={clubSlug}
           eventId={eventId}
           tables={tablesForVenueModal}
+          serataIsOpen={serataIsOpen}
           onClose={() => setSelection(null)}
           onSavedReservation={(row) => {
             onVenueReservationSaved?.(row);
@@ -1963,6 +1967,7 @@ export function LiveFloorplanView({
                   setSelection(null);
                   onLiveUpdated?.(row);
                 }}
+                serataIsOpen={serataIsOpen}
               />
             </div>
           </div>,

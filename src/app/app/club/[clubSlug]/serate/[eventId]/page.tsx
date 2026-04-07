@@ -27,6 +27,7 @@ import { eq } from "drizzle-orm";
 import { EventDetailClient } from "./EventDetailClient";
 import { EventTavoliSection } from "./EventTavoliSection";
 import { SerataLiveMap } from "./SerataLiveMap";
+import { SerataTavoliPiantinaLayout } from "./SerataTavoliPiantinaLayout";
 import { FloorplanCapabilityBanner } from "../../tavoli/FloorplanCapabilityBanner";
 import type { LiveMapReservation } from "@/components/floor-plan/liveReservationOverlays";
 import type { UnifiedVenueReservationPayload } from "@/components/floor-plan/UnifiedVenueTableModal";
@@ -170,13 +171,10 @@ export default async function SerateDetailPage({ params }: Props) {
           piantina allineata all&apos;elenco tavoli.
         </p>
       )}
-      <div
-        className={`${styles.serataMapTavoliLayout}${
-          !showSerataPiantinaColumn ? ` ${styles.serataMapTavoliLayoutTavoliOnly}` : ""
-        }`}
-      >
-        {showSerataPiantinaColumn && (
-          <div className={styles.serataMapTavoliCol}>
+      {showSerataPiantinaColumn ? (
+        <SerataTavoliPiantinaLayout
+          eventId={event.id}
+          mapSection={
             <SerataLiveMap
               clubSlug={clubSlug}
               eventId={event.id}
@@ -196,19 +194,34 @@ export default async function SerateDetailPage({ params }: Props) {
               initialVenueReservations={initialVenueReservations}
               initialVenueReservationsFull={reservations.map(reservationToModalPayload)}
             />
+          }
+          tableSection={
+            <EventTavoliSection
+              clubSlug={clubSlug}
+              eventId={event.id}
+              reservationsIntegritySummary={reservationsIntegritySummary}
+              initialReservations={reservations}
+              tables={tables}
+              canManage={canManageReservationsUi}
+            />
+          }
+        />
+      ) : (
+        <div
+          className={`${styles.serataMapTavoliLayout} ${styles.serataMapTavoliLayoutTavoliOnly}`}
+        >
+          <div className={styles.serataMapTavoliColTavoli}>
+            <EventTavoliSection
+              clubSlug={clubSlug}
+              eventId={event.id}
+              reservationsIntegritySummary={reservationsIntegritySummary}
+              initialReservations={reservations}
+              tables={tables}
+              canManage={canManageReservationsUi}
+            />
           </div>
-        )}
-        <div className={styles.serataMapTavoliColTavoli}>
-          <EventTavoliSection
-            clubSlug={clubSlug}
-            eventId={event.id}
-            reservationsIntegritySummary={reservationsIntegritySummary}
-            initialReservations={reservations}
-            tables={tables}
-            canManage={canManageReservationsUi}
-          />
         </div>
-      </div>
+      )}
     </>
   );
 }

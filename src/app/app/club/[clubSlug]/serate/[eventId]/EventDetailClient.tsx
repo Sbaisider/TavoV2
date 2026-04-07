@@ -141,7 +141,7 @@ export function EventDetailClient({ event, format, locationName, clubSlug, canMa
                 {event.status === "scheduled" && (
                   <button
                     type="button"
-                    className={`btn btn-primary ${styles.serataEventPrimaryAction}`}
+                    className="btn btn-primary"
                     disabled={transitioning}
                     onClick={() => handleTransition("open")}
                   >
@@ -151,7 +151,7 @@ export function EventDetailClient({ event, format, locationName, clubSlug, canMa
                 {event.status === "open" && (
                   <button
                     type="button"
-                    className={`btn btn-primary ${styles.serataEventPrimaryAction}`}
+                    className="btn btn-primary"
                     disabled={transitioning}
                     onClick={() => handleTransition("closed")}
                   >

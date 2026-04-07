@@ -38,6 +38,10 @@ type BaseProps = {
   clubSlug: string;
   eventId: string;
   tables: SerataReservationFormTableOption[];
+  /** Zone della sede serata (nomi), per select nel form. */
+  locationZoneNames?: string[];
+  /** Se valorizzato, select zona disabilitata con messaggio (es. serata senza sede). */
+  zoneConfigHint?: string | null;
 };
 
 export type UnifiedVenueTableModalProps = BaseProps & {
@@ -733,6 +737,8 @@ export function UnifiedVenueTableModal(props: UnifiedVenueTableModalProps) {
           paxPricesSubtotal={paxPricesSubtotal}
           notes={notes}
           setNotes={setNotes}
+          locationZoneNames={props.locationZoneNames ?? []}
+          zoneConfigHint={props.zoneConfigHint ?? null}
           error={error}
           submitting={submitting}
           onSubmit={(ev) => void handleSubmit(ev)}

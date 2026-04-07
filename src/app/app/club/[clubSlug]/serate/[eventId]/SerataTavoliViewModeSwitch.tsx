@@ -1,6 +1,5 @@
 "use client";
 
-import { useId } from "react";
 import type { SerataTavoliViewMode } from "@/lib/serata-tavoli-view-mode";
 import switchStyles from "./SerataTavoliViewModeSwitch.module.css";
 
@@ -59,13 +58,13 @@ const OPTIONS: {
 ];
 
 export function SerataTavoliViewModeSwitch({ value, onChange }: Props) {
-  const labelId = useId();
   return (
     <div className={switchStyles.wrap}>
-      <span className={switchStyles.label} id={labelId}>
-        Vista
-      </span>
-      <div className={switchStyles.group} role="radiogroup" aria-labelledby={labelId}>
+      <div
+        className={switchStyles.group}
+        role="radiogroup"
+        aria-label="Modalità visualizzazione: elenco, piantina o entrambi"
+      >
         {OPTIONS.map(({ id, label, shortLabel, Icon }) => {
           const active = value === id;
           return (

@@ -11,6 +11,12 @@ type LocationRow = {
   isActive: boolean;
 };
 
+type LocationZoneRow = {
+  id: string;
+  name: string;
+  sortOrder: number;
+};
+
 type FloorplanRow = {
   id: string;
   locationId: string;
@@ -75,6 +81,15 @@ export function SediClient({ clubSlug, tenantId, initialLocations, canManage }: 
   const [requestLoading, setRequestLoading] = useState(false);
   const [requestError, setRequestError] = useState<string | null>(null);
 
+  const [locationZones, setLocationZones] = useState<LocationZoneRow[]>([]);
+  const [zonesLoading, setZonesLoading] = useState(false);
+  const [showZoneForm, setShowZoneForm] = useState(false);
+  const [newZoneName, setNewZoneName] = useState("");
+  const [zoneMgmtError, setZoneMgmtError] = useState<string | null>(null);
+  const [zoneSaving, setZoneSaving] = useState(false);
+  const [editingZoneId, setEditingZoneId] = useState<string | null>(null);
+  const [editZoneName, setEditZoneName] = useState("");
+
   useEffect(() => {
     setLocations(initialLocations);
   }, [initialLocations]);
@@ -102,6 +117,28 @@ export function SediClient({ clubSlug, tenantId, initialLocations, canManage }: 
   }, [selectedLocationId]);
 
   useEffect(() => {
+    if (!selectedLocationId) {
+      setLocationZones([]);
+      setShowZoneForm(false);
+      setNewZoneName("");
+      setZoneMgmtError(null);
+      setEditingZoneId(null);
+      setEditZoneName("");
+      setZonesLoading(false);
+      return;
+    }
+    setZonesLoading(true);
+    setZoneMgmtError(null);
+    fetch(`/api/locations/${encodeURIComponent(selectedLocationId)}/zones`, { credentials: "same-origin" })
+      .then((res) => res.json())
+      .then((data) => {
+        if (data?.ok && Array.isArray(data.data?.zones)) setLocationZones(data.data.zones);
+        else setLocationZones([]);
+      })
+      .finally(() => setZonesLoading(false));
+  }, [selectedLocationId]);
+
+  useEffect(() => {
     if (!selectedFloorplanId) {
       setObjects([]);
       return;
@@ -120,6 +157,106 @@ export function SediClient({ clubSlug, tenantId, initialLocations, canManage }: 
     const res = await fetch(`/api/locations?tenantId=${encodeURIComponent(tenantId)}`, { credentials: "same-origin" });
     const data = await res.json();
     if (data?.ok && Array.isArray(data.data)) setLocations(data.data);
+  }
+
+  function setZoneErrorFromApi(data: { ok?: boolean; error?: string | { code?: string; message?: string } }) {
+    const err = data?.error;
+    if (typeof err === "object" && err?.message) {
+      setZoneMgmtError(err.message);
+      return;
+    }
+    if (typeof err === "string") {
+      setZoneMgmtError(err);
+      return;
+    }
+    setZoneMgmtError("Errore");
+  }
+
+  async function refetchZonesForSelectedLocation() {
+    if (!selectedLocationId) return;
+    const res = await fetch(`/api/locations/${encodeURIComponent(selectedLocationId)}/zones`, {
+      credentials: "same-origin",
+    });
+    const data = await res.json();
+    if (data?.ok && Array.isArray(data.data?.zones)) setLocationZones(data.data.zones);
+  }
+
+  async function handleCreateZone(e: React.FormEvent) {
+    e.preventDefault();
+    if (!selectedLocationId || !newZoneName.trim()) return;
+    setZoneMgmtError(null);
+    setZoneSaving(true);
+    try {
+      const res = await fetch(`/api/locations/${encodeURIComponent(selectedLocationId)}/zones`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: newZoneName.trim() }),
+        credentials: "same-origin",
+      });
+      const data = await res.json();
+      if (data?.ok) {
+        setNewZoneName("");
+        setShowZoneForm(false);
+        await refetchZonesForSelectedLocation();
+        return;
+      }
+      setZoneErrorFromApi(data);
+    } finally {
+      setZoneSaving(false);
+    }
+  }
+
+  async function handleRenameZone(e: React.FormEvent, zoneId: string) {
+    e.preventDefault();
+    if (!selectedLocationId || !editZoneName.trim()) return;
+    setZoneMgmtError(null);
+    setZoneSaving(true);
+    try {
+      const res = await fetch(
+        `/api/locations/${encodeURIComponent(selectedLocationId)}/zones/${encodeURIComponent(zoneId)}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name: editZoneName.trim() }),
+          credentials: "same-origin",
+        }
+      );
+      const data = await res.json();
+      if (data?.ok) {
+        setEditingZoneId(null);
+        setEditZoneName("");
+        await refetchZonesForSelectedLocation();
+        return;
+      }
+      setZoneErrorFromApi(data);
+    } finally {
+      setZoneSaving(false);
+    }
+  }
+
+  async function handleDeleteZone(zoneId: string) {
+    if (!selectedLocationId) return;
+    if (!window.confirm("Eliminare questa zona? Le prenotazioni esistenti mantengono il testo salvato.")) return;
+    setZoneMgmtError(null);
+    setZoneSaving(true);
+    try {
+      const res = await fetch(
+        `/api/locations/${encodeURIComponent(selectedLocationId)}/zones/${encodeURIComponent(zoneId)}`,
+        { method: "DELETE", credentials: "same-origin" }
+      );
+      const data = await res.json();
+      if (data?.ok) {
+        if (editingZoneId === zoneId) {
+          setEditingZoneId(null);
+          setEditZoneName("");
+        }
+        await refetchZonesForSelectedLocation();
+        return;
+      }
+      setZoneErrorFromApi(data);
+    } finally {
+      setZoneSaving(false);
+    }
   }
 
   async function handleCreateLocation(e: React.FormEvent) {
@@ -313,6 +450,175 @@ export function SediClient({ clubSlug, tenantId, initialLocations, canManage }: 
           </>
         )}
       </section>
+
+      {selectedLocationId ? (
+        <section style={{ marginTop: "var(--space-8)" }}>
+          <h2 className={styles.cardTitle} style={{ marginBottom: "var(--space-3)" }}>
+            Zone · {locations.find((l) => l.id === selectedLocationId)?.name ?? "Sede"}
+          </h2>
+          <p className={styles.pageDesc} style={{ marginBottom: "var(--space-3)", maxWidth: "36rem" }}>
+            Configura le zone di questa sede: compariranno nel campo Zona quando crei o modifichi una prenotazione tavolo
+            nelle serate collegate alla sede.
+          </p>
+          {zonesLoading ? (
+            <p className={styles.pageDesc}>Caricamento…</p>
+          ) : locationZones.length === 0 ? (
+            <p className={styles.pageDesc} style={{ marginBottom: "var(--space-3)" }}>
+              Nessuna zona ancora definita.
+            </p>
+          ) : (
+            <ul style={{ listStyle: "none", padding: 0, margin: 0, maxWidth: "32rem" }}>
+              {locationZones.map((z) => (
+                <li
+                  key={z.id}
+                  style={{
+                    padding: "var(--space-2) var(--space-3)",
+                    background: "var(--surface)",
+                    borderRadius: "var(--r-m)",
+                    marginBottom: "var(--space-2)",
+                    fontSize: 14,
+                  }}
+                >
+                  {editingZoneId === z.id ? (
+                    <form
+                      onSubmit={(e) => handleRenameZone(e, z.id)}
+                      className={styles.formStack}
+                      style={{ gap: "var(--space-2)" }}
+                    >
+                      <input
+                        type="text"
+                        className={styles.fieldInput}
+                        value={editZoneName}
+                        onChange={(e) => setEditZoneName(e.target.value)}
+                        required
+                        minLength={1}
+                        maxLength={120}
+                        autoFocus
+                      />
+                      <div style={{ display: "flex", gap: "var(--space-2)", flexWrap: "wrap" }}>
+                        <button type="submit" className="btn primary small" disabled={zoneSaving}>
+                          Salva
+                        </button>
+                        <button
+                          type="button"
+                          className="btn small"
+                          disabled={zoneSaving}
+                          onClick={() => {
+                            setEditingZoneId(null);
+                            setEditZoneName("");
+                            setZoneMgmtError(null);
+                          }}
+                        >
+                          Annulla
+                        </button>
+                      </div>
+                    </form>
+                  ) : (
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: "var(--space-3)",
+                        flexWrap: "wrap",
+                      }}
+                    >
+                      <span style={{ color: "var(--text)" }}>{z.name}</span>
+                      {canManage ? (
+                        <div style={{ display: "flex", gap: "var(--space-2)" }}>
+                          <button
+                            type="button"
+                            className="btn small"
+                            disabled={zoneSaving}
+                            onClick={() => {
+                              setZoneMgmtError(null);
+                              setEditingZoneId(z.id);
+                              setEditZoneName(z.name);
+                            }}
+                          >
+                            Rinomina
+                          </button>
+                          <button
+                            type="button"
+                            className="btn small"
+                            disabled={zoneSaving}
+                            onClick={() => void handleDeleteZone(z.id)}
+                          >
+                            Elimina
+                          </button>
+                        </div>
+                      ) : null}
+                    </div>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+          {canManage ? (
+            !showZoneForm ? (
+              <button
+                type="button"
+                className="btn small"
+                style={{ marginTop: "var(--space-3)" }}
+                onClick={() => {
+                  setZoneMgmtError(null);
+                  setShowZoneForm(true);
+                }}
+              >
+                Aggiungi zona
+              </button>
+            ) : (
+              <form
+                onSubmit={handleCreateZone}
+                className={styles.formStack}
+                style={{ marginTop: "var(--space-3)", maxWidth: "28rem" }}
+              >
+                <div className={styles.field}>
+                  <label className={styles.fieldLabel} htmlFor="new-zone-name">
+                    Nome zona
+                  </label>
+                  <input
+                    id="new-zone-name"
+                    type="text"
+                    className={styles.fieldInput}
+                    value={newZoneName}
+                    onChange={(e) => setNewZoneName(e.target.value)}
+                    placeholder="es. Privé"
+                    required
+                    minLength={1}
+                    maxLength={120}
+                  />
+                </div>
+                {zoneMgmtError ? (
+                  <p style={{ color: "var(--error, #f87171)", fontSize: 14 }}>{zoneMgmtError}</p>
+                ) : null}
+                <div style={{ display: "flex", gap: "var(--space-3)" }}>
+                  <button type="submit" className="btn primary" disabled={zoneSaving}>
+                    {zoneSaving ? "Salvataggio…" : "Aggiungi"}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn small"
+                    disabled={zoneSaving}
+                    onClick={() => {
+                      setShowZoneForm(false);
+                      setNewZoneName("");
+                      setZoneMgmtError(null);
+                    }}
+                  >
+                    Annulla
+                  </button>
+                </div>
+              </form>
+            )
+          ) : null}
+          {canManage && !showZoneForm && zoneMgmtError ? (
+            <p style={{ color: "var(--error, #f87171)", fontSize: 14, marginTop: "var(--space-2)" }}>
+              {zoneMgmtError}
+            </p>
+          ) : null}
+        </section>
+      ) : null}
 
       {/* Floorplan requests (owner/manager) */}
       {canManage && (

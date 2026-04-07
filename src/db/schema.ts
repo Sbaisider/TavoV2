@@ -76,6 +76,27 @@ export const locations = sqliteTable("locations", {
   updatedAt: text("updated_at").notNull(),
 });
 
+/** Zone operative configurabili per sede (prenotazioni tavoli sede). */
+export const locationZones = sqliteTable(
+  "location_zones",
+  {
+    id: text("id").primaryKey(),
+    tenantId: text("tenant_id")
+      .notNull()
+      .references(() => tenants.id),
+    locationId: text("location_id")
+      .notNull()
+      .references(() => locations.id),
+    name: text("name").notNull(),
+    sortOrder: integer("sort_order", { mode: "number" }).notNull().default(0),
+    createdAt: text("created_at").notNull(),
+    updatedAt: text("updated_at").notNull(),
+  },
+  (table) => ({
+    locationNameUdx: uniqueIndex("location_zones_location_id_name_uidx").on(table.locationId, table.name),
+  })
+);
+
 // --- Global reusable floorplan documents (no tenant/location). Assignment: floorplan_assignments. ---
 export const globalFloorplanLayouts = sqliteTable("global_floorplan_layouts", {
   id: text("id").primaryKey(),
@@ -584,6 +605,8 @@ export type Tenant = typeof tenants.$inferSelect;
 export type NewTenant = typeof tenants.$inferInsert;
 export type Location = typeof locations.$inferSelect;
 export type NewLocation = typeof locations.$inferInsert;
+export type LocationZone = typeof locationZones.$inferSelect;
+export type NewLocationZone = typeof locationZones.$inferInsert;
 export type GlobalFloorplanLayout = typeof globalFloorplanLayouts.$inferSelect;
 export type NewGlobalFloorplanLayout = typeof globalFloorplanLayouts.$inferInsert;
 export type FloorplanAssignment = typeof floorplanAssignments.$inferSelect;

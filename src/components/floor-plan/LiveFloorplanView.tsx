@@ -94,6 +94,8 @@ type Props = {
   venueReservationsFull?: UnifiedVenueReservationPayload[];
   /** Dopo PATCH/POST prenotazione da modale piantina: allinea stato locale alla lista. */
   onVenueReservationSaved?: (row: UnifiedVenueReservationPayload) => void;
+  locationZoneNames: string[];
+  zoneConfigHint: string | null;
 };
 
 const STATUS_COLORS: Record<"FREE" | "RESERVED" | "ACTIVE", string> = {
@@ -289,6 +291,8 @@ export function LiveFloorplanView({
   venueReservations = [],
   venueReservationsFull = [],
   onVenueReservationSaved,
+  locationZoneNames,
+  zoneConfigHint,
 }: Props) {
   const interactiveLive = canEditLive && !structureOnly;
   const svgRef = useRef<SVGSVGElement | null>(null);
@@ -1898,6 +1902,8 @@ export function LiveFloorplanView({
           onSavedReservation={(row) => {
             onVenueReservationSaved?.(row);
           }}
+          locationZoneNames={locationZoneNames}
+          zoneConfigHint={zoneConfigHint}
           onDeletedReservation={() => {
             setSelection(null);
           }}

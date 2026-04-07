@@ -7,6 +7,7 @@ import type { EventExtraTable } from "@/db/schema";
 import { buildPaymentSummaryForLiveFromReservation } from "@/lib/reservation-live-display";
 import { parsePaxPaymentMethodsFromJson, type PaxPaymentMethod } from "@/lib/pax-payment";
 import styles from "../../app/app/club/club.module.css";
+import { buildZoneSelectRows, zoneSelectShouldDisable } from "@/lib/location-zones-ui";
 
 export type { LiveRow };
 
@@ -81,6 +82,9 @@ type Props = {
   onExtraMapChanged?: () => void;
   onClose: () => void;
   onSaved: (row: LiveRow) => void;
+  /** Solo tavoli sede: select zona da configurazione sede. */
+  locationZoneNames?: string[];
+  zoneConfigHint?: string | null;
 };
 
 function strOrEmpty(v: number | null | undefined): string {
@@ -144,6 +148,8 @@ export function LiveTableEditPanel({
   onExtraMapChanged,
   onClose,
   onSaved,
+  locationZoneNames = [],
+  zoneConfigHint = null,
 }: Props) {
   const [liveStatus, setLiveStatus] = useState<"FREE" | "RESERVED" | "ACTIVE">(live.liveStatus);
   const [peopleCount, setPeopleCount] = useState(String(live.peopleCount));
@@ -530,6 +536,28 @@ export function LiveTableEditPanel({
 
   const showStructuredPayments = live.kind === "venue" || live.kind === "extra";
 
+  const venueZoneRows =
+    live.kind === "venue" ? buildZoneSelectRows(locationZoneNames, zone) : [];
+  const venueZoneSelectDisabled =
+    live.kind === "venue" &&
+    (zoneConfigHint != null || zoneSelectShouldDisable(locationZoneNames, zone));
+  const venueZoneHelp =
+    live.kind === "venue"
+      ? (zoneConfigHint ??
+        (venueZoneSelectDisabled
+          ? "Nessuna zona configurata per questa sede. Aggiungile da Sedi → seleziona la sede."
+          : null))
+      : null;
+
+  const selectLikeStyle: CSSProperties = {
+    width: "100%",
+    padding: "var(--space-2) var(--space-3)",
+    borderRadius: 999,
+    border: "1px solid var(--line)",
+    background: "var(--bg-elev)",
+    color: "var(--text)",
+  };
+
   return (
     <div
       className="card"
@@ -595,22 +623,38 @@ export function LiveTableEditPanel({
           <label className="small" style={{ display: "block", marginBottom: 4, color: "var(--muted)" }}>
             Zona
           </label>
-          <input
-            type="text"
-            value={zone}
-            onChange={(e) => setZone(e.target.value)}
-            placeholder="Zona"
-            autoComplete="off"
-            className={styles.fieldInput}
-            style={{
-              width: "100%",
-              padding: "var(--space-2) var(--space-3)",
-              borderRadius: 999,
-              border: "1px solid var(--line)",
-              background: "var(--bg-elev)",
-              color: "var(--text)",
-            }}
-          />
+          {live.kind === "venue" ? (
+            <>
+              <select
+                value={zone}
+                onChange={(e) => setZone(e.target.value)}
+                disabled={venueZoneSelectDisabled}
+                style={selectLikeStyle}
+              >
+                <option value="">— Nessuna zona —</option>
+                {venueZoneRows.map((r) => (
+                  <option key={`${r.value}-${r.label}`} value={r.value}>
+                    {r.label}
+                  </option>
+                ))}
+              </select>
+              {venueZoneHelp ? (
+                <p className="small" style={{ marginTop: 6, color: "var(--muted)" }}>
+                  {venueZoneHelp}
+                </p>
+              ) : null}
+            </>
+          ) : (
+            <input
+              type="text"
+              value={zone}
+              onChange={(e) => setZone(e.target.value)}
+              placeholder="Zona"
+              autoComplete="off"
+              className={styles.fieldInput}
+              style={selectLikeStyle}
+            />
+          )}
         </div>
         <div>
           <label className="small" style={{ display: "block", marginBottom: 4, color: "var(--muted)" }}>

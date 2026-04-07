@@ -1,15 +1,16 @@
 "use client";
 
-import { useEffect, useMemo, useState, type CSSProperties, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { useBodyScrollLock } from "@/lib/body-scroll-lock";
 import { SERATA_LIVE_SYNC, SERATA_RESERVATIONS_SYNC, type SerataSyncDetail } from "@/lib/serata-sync-events";
-import { formatPaxPricesTotalSummary } from "@/lib/pax-prices-total";
 import styles from "../../../club.module.css";
+import cardStyles from "./SerataReservationRow.module.css";
 import { UnifiedVenueTableModal } from "@/components/floor-plan/UnifiedVenueTableModal";
 import { SerataReservationFormBody } from "./SerataReservationFormBody";
 import { parsePaxFromInput, type PaxPaymentMethod } from "./serataReservationFormShared";
+import { sumPaxPricesFromReservationJson } from "@/lib/pax-prices-total";
 
 function reservationStatusLabel(status: string): string {
   if (status === "RESERVED") return "Prenotato";
@@ -17,17 +18,6 @@ function reservationStatusLabel(status: string): string {
   if (status === "FREE") return "Libero";
   return status;
 }
-
-/** Stessi gradienti e bordo tratteggiato delle chip mappa live (foto riferimento RESERVED / ACTIVE). */
-const SERATA_RESERVATION_LIST_ROW_RESERVED: Pick<CSSProperties, "background" | "border"> = {
-  background: "linear-gradient(165deg, rgba(154, 52, 18, 0.88) 0%, rgba(91, 33, 14, 0.94) 100%)",
-  border: "1px dashed rgba(251, 146, 60, 0.48)",
-};
-
-const SERATA_RESERVATION_LIST_ROW_SEATED: Pick<CSSProperties, "background" | "border"> = {
-  background: "linear-gradient(165deg, rgba(113, 63, 18, 0.9) 0%, rgba(69, 26, 3, 0.95) 100%)",
-  border: "1px dashed rgba(250, 204, 21, 0.5)",
-};
 
 type Reservation = {
   id: string;
@@ -55,9 +45,49 @@ type Table = {
   sortOrder?: number;
 };
 
+function reservationTableCode(tables: Table[], venueTableId: string): string {
+  return tables.find((t) => t.id === venueTableId)?.code ?? venueTableId;
+}
+
+function groupReservationsByZoneKey(
+  reservations: Reservation[],
+  tables: Table[]
+): { heading: string; items: Reservation[] }[] {
+  const groups = new Map<string, Reservation[]>();
+  for (const r of reservations) {
+    const raw = r.zone?.trim() ?? "";
+    const key = raw.length > 0 ? raw : "__none__";
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key)!.push(r);
+  }
+  const keys = [...groups.keys()]
+    .filter((k) => k !== "__none__")
+    .sort((a, b) => a.localeCompare(b, "it", { numeric: true }));
+  if (groups.has("__none__")) keys.push("__none__");
+  for (const k of keys) {
+    groups.get(k)!.sort((a, b) =>
+      reservationTableCode(tables, a.venueTableId).localeCompare(
+        reservationTableCode(tables, b.venueTableId),
+        "it",
+        { numeric: true }
+      )
+    );
+  }
+  return keys.map((k) => ({
+    heading: k === "__none__" ? "Senza zona" : k,
+    items: groups.get(k)!,
+  }));
+}
+
 type Props = {
   clubSlug: string;
   eventId: string;
+  /** Nomi zona dalla sede serata (Sedi). */
+  locationZoneNames?: string[];
+  /** Messaggio se la serata non ha sede (select zona disabilitata). */
+  zoneConfigHint?: string | null;
+  /** Solo con vista «Elenco»: raggruppa la lista per zona. */
+  groupReservationsByZone?: boolean;
   reservationsIntegritySummary?: {
     eventLocationId: string | null;
     validCount: number;
@@ -98,6 +128,9 @@ function formatPaxPaymentsSummary(
 export function EventTavoliSection({
   clubSlug,
   eventId,
+  locationZoneNames = [],
+  zoneConfigHint = null,
+  groupReservationsByZone = false,
   reservationsIntegritySummary,
   initialReservations,
   tables,
@@ -176,6 +209,11 @@ export function EventTavoliSection({
           a.code.localeCompare(b.code, "it", { numeric: true })
       ),
     [tables]
+  );
+
+  const zoneGroups = useMemo(
+    () => (groupReservationsByZone ? groupReservationsByZoneKey(reservations, tables) : null),
+    [groupReservationsByZone, reservations, tables]
   );
 
   function syncPaxArraysLength(nextPax: number) {
@@ -266,6 +304,115 @@ export function EventTavoliSection({
     } finally {
       setSubmitting(false);
     }
+  }
+
+  function renderReservationRow(r: Reservation) {
+    const paySummary = formatPaxPaymentsSummary(r.paxPaymentJson, r.pax);
+    const priceTotal = sumPaxPricesFromReservationJson(r.paxPricesJson ?? null, r.pax);
+    const statusLabel = reservationStatusLabel(r.status);
+    const tableCode = tables.find((t) => t.id === r.venueTableId)?.code ?? r.venueTableId;
+    const rootTone =
+      r.status === "RESERVED"
+        ? cardStyles.rootReserved
+        : r.status === "SEATED"
+          ? cardStyles.rootSeated
+          : cardStyles.rootNeutral;
+    const dataStatus =
+      r.status === "RESERVED" ? "reserved" : r.status === "SEATED" ? "seated" : "other";
+    const accentRailTone =
+      r.status === "RESERVED"
+        ? cardStyles.accentRailReserved
+        : r.status === "SEATED"
+          ? cardStyles.accentRailSeated
+          : cardStyles.accentRailNeutral;
+    return (
+      <li
+        key={r.id}
+        className={`${cardStyles.root} ${rootTone}`}
+        data-status={dataStatus}
+      >
+        <div aria-hidden className={`${cardStyles.accentRail} ${accentRailTone}`} />
+        <div aria-hidden className={cardStyles.watermarkWrap}>
+          <span className={cardStyles.watermarkText}>{statusLabel}</span>
+        </div>
+        <div className={cardStyles.row}>
+          <div className={cardStyles.main}>
+            <span
+              style={{
+                position: "absolute",
+                width: 1,
+                height: 1,
+                padding: 0,
+                margin: -1,
+                overflow: "hidden",
+                clip: "rect(0, 0, 0, 0)",
+                whiteSpace: "nowrap",
+                border: 0,
+              }}
+            >
+              Stato prenotazione: {statusLabel}
+            </span>
+            <div className={cardStyles.primaryLine}>
+              Tavolo <span className={cardStyles.tableCode}>{tableCode}</span>
+              {r.guestName ? ` — ${r.guestName}` : ""}
+              {r.pax > 0 ? ` (${r.pax} pax)` : ""}
+              {r.prName ? (
+                <span className={cardStyles.metaInline}>PR: {r.prName}</span>
+              ) : null}
+              {r.zone ? (
+                <span className={cardStyles.metaInline}>Zona: {r.zone}</span>
+              ) : null}
+            </div>
+            {paySummary ? <span className={cardStyles.paymentLine}>Pagamento pax: {paySummary}</span> : null}
+            {priceTotal != null ? (
+              <span className={cardStyles.priceLine}>
+                Prezzo totale: €{" "}
+                {priceTotal.toLocaleString("it-IT", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+              </span>
+            ) : null}
+            {r.operationalMatter === "HISTORICAL" && (
+              <span
+                className={cardStyles.warnLine}
+                style={{ color: "var(--error, #f87171)" }}
+                title={(r.integrityIssues ?? []).join(", ")}
+              >
+                operationalMatter HISTORICAL — non operativa
+              </span>
+            )}
+            {r.operationalMatter === "CANCELLED" && (
+              <span className={cardStyles.warnLine} style={{ color: "var(--muted)" }}>
+                operationalMatter CANCELLED — non operativa
+              </span>
+            )}
+          </div>
+          {canManage && (
+            <div className={cardStyles.actions}>
+              {r.operationalMatter === "ACTIVE" && (
+                <button
+                  type="button"
+                  className={cardStyles.btnTech}
+                  onClick={() => {
+                    setActionError(null);
+                    setEditingReservation(r);
+                  }}
+                  disabled={submitting}
+                >
+                  Modifica
+                </button>
+              )}
+              <button
+                type="button"
+                className={`${cardStyles.btnTech} ${cardStyles.btnTechDanger}`}
+                onClick={() => void handleDeleteReservation(r.id)}
+                disabled={submitting}
+              >
+                Elimina
+              </button>
+            </div>
+          )}
+        </div>
+      </li>
+    );
   }
 
   async function handleSubmitReservation(e: FormEvent) {
@@ -395,131 +542,28 @@ export function EventTavoliSection({
       )}
       {reservations.length === 0 ? (
         <p className={styles.pageDesc}>Nessuna prenotazione per questa serata.</p>
-      ) : (
-        <ul style={{ listStyle: "none", padding: 0, margin: 0 }}>
-          {reservations.map((r) => {
-            const paySummary = formatPaxPaymentsSummary(r.paxPaymentJson, r.pax);
-            const priceTotalSummary = formatPaxPricesTotalSummary(r.paxPricesJson, r.pax);
-            const statusListColors =
-              r.status === "SEATED"
-                ? SERATA_RESERVATION_LIST_ROW_SEATED
-                : r.status === "RESERVED"
-                  ? SERATA_RESERVATION_LIST_ROW_RESERVED
-                  : { background: "var(--surface)", border: undefined };
-            return (
-            <li
-              key={r.id}
-              style={{
-                padding: "var(--space-2) var(--space-3)",
-                background: statusListColors.background,
-                borderRadius: "var(--r-m)",
-                marginBottom: "var(--space-2)",
-                fontSize: 14,
-                border: statusListColors.border,
-              }}
-            >
-              <div
+      ) : groupReservationsByZone && zoneGroups ? (
+        <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-6)" }}>
+          {zoneGroups.map((g) => (
+            <div key={g.heading}>
+              <h3
+                className={styles.serataFieldLabel}
                 style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "flex-start",
-                  gap: "var(--space-3)",
+                  margin: "0 0 var(--space-2)",
+                  fontSize: "0.72rem",
+                  letterSpacing: "0.08em",
+                  color: "var(--accent)",
                 }}
               >
-                <div style={{ minWidth: 0 }}>
-                  Tavolo {tables.find((t) => t.id === r.venueTableId)?.code ?? r.venueTableId}
-                  {r.guestName ? ` — ${r.guestName}` : ""}
-                  {r.pax > 0 ? ` (${r.pax} pax)` : ""}
-                  {r.prName ? (
-                    <span style={{ color: "var(--muted)", marginLeft: "var(--space-2)" }}>
-                      PR: {r.prName}
-                    </span>
-                  ) : null}
-                  {r.zone ? (
-                    <span style={{ color: "var(--muted)", marginLeft: "var(--space-2)" }}>
-                      Zona: {r.zone}
-                    </span>
-                  ) : null}
-                  {paySummary ? (
-                    <span style={{ display: "block", marginTop: "var(--space-1)", color: "var(--muted)", fontSize: 13 }}>
-                      Pagamento pax: {paySummary}
-                    </span>
-                  ) : null}
-                  <span style={{ color: "var(--muted)", marginLeft: "var(--space-2)" }}>
-                    {reservationStatusLabel(r.status)}
-                  </span>
-                  {r.operationalMatter === "HISTORICAL" && (
-                    <span
-                      style={{
-                        display: "block",
-                        marginTop: "var(--space-1)",
-                        fontSize: 12,
-                        color: "var(--error, #f87171)",
-                      }}
-                      title={(r.integrityIssues ?? []).join(", ")}
-                    >
-                      operationalMatter HISTORICAL — non operativa
-                    </span>
-                  )}
-                  {r.operationalMatter === "CANCELLED" && (
-                    <span
-                      style={{
-                        display: "block",
-                        marginTop: "var(--space-1)",
-                        fontSize: 12,
-                        color: "var(--muted)",
-                      }}
-                    >
-                      operationalMatter CANCELLED — non operativa
-                    </span>
-                  )}
-                </div>
-                {canManage && (
-                  <div
-                    style={{
-                      display: "flex",
-                      flexShrink: 0,
-                      gap: "var(--space-1)",
-                      flexWrap: "wrap",
-                      justifyContent: "flex-end",
-                    }}
-                  >
-                    {r.operationalMatter === "ACTIVE" && (
-                      <button
-                        type="button"
-                        className="btn"
-                        style={{ height: 40, minHeight: 40, fontSize: 13, padding: "0 14px" }}
-                        onClick={() => {
-                          setActionError(null);
-                          setEditingReservation(r);
-                        }}
-                        disabled={submitting}
-                      >
-                        Modifica
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      className="btn"
-                      style={{
-                        height: 40,
-                        minHeight: 40,
-                        fontSize: 13,
-                        padding: "0 14px",
-                        color: "var(--error, #f87171)",
-                        borderColor: "color-mix(in srgb, var(--error, #f87171) 35%, var(--line))",
-                      }}
-                      onClick={() => void handleDeleteReservation(r.id)}
-                      disabled={submitting}
-                    >
-                      Elimina
-                    </button>
-                  </div>
-                )}
-              </div>
-            </li>
-            );
-          })}
+                {g.heading}
+              </h3>
+              <ul style={{ listStyle: "none", padding: 0, margin: 0 }}>{g.items.map((r) => renderReservationRow(r))}</ul>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <ul style={{ listStyle: "none", padding: 0, margin: 0 }}>
+          {reservations.map((r) => renderReservationRow(r))}
         </ul>
       )}
       {actionError && (
@@ -654,6 +698,8 @@ export function EventTavoliSection({
         clubSlug={clubSlug}
         eventId={eventId}
         tables={tables}
+        locationZoneNames={locationZoneNames}
+        zoneConfigHint={zoneConfigHint}
         onClose={() => setEditingReservation(null)}
         onSavedReservation={(updated) => {
           setReservations((prev) =>

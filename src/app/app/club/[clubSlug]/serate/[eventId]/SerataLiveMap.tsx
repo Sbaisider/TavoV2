@@ -27,6 +27,8 @@ type Props = {
   initialVenueReservations: LiveMapReservation[];
   /** Stesso payload del modale lista: modifica prenotazione da piantina con campi allineati. */
   initialVenueReservationsFull: UnifiedVenueReservationPayload[];
+  locationZoneNames: string[];
+  zoneConfigHint: string | null;
 };
 
 function mapApiRecordToModalPayload(r: Record<string, unknown>): UnifiedVenueReservationPayload {
@@ -61,6 +63,8 @@ export function SerataLiveMap({
   canManageReservations = false,
   initialVenueReservations,
   initialVenueReservationsFull,
+  locationZoneNames,
+  zoneConfigHint,
 }: Props) {
   const router = useRouter();
   const [liveRows, setLiveRows] = useState<LiveRow[]>(initialLiveRows);
@@ -225,6 +229,8 @@ export function SerataLiveMap({
           venueReservations={venueReservations}
           venueReservationsFull={venueReservationsFull}
           onVenueReservationSaved={handleVenueReservationSaved}
+          locationZoneNames={locationZoneNames}
+          zoneConfigHint={zoneConfigHint}
         />
       </section>
     );

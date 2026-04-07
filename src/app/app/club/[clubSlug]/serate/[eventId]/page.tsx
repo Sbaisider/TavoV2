@@ -16,6 +16,7 @@ import * as floorplansRepo from "@/repos/floorplans.repo";
 import * as floorplanObjectsRepo from "@/repos/floorplan-objects.repo";
 import * as liveTableService from "@/services/live-table.service";
 import * as eventExtraTablesService from "@/services/event-extra-tables.service";
+import * as locationZonesRepo from "@/repos/location-zones.repo";
 import {
   canUseFloorplanFeaturesForLocation,
   getFloorplanCapabilityForTenant,
@@ -91,6 +92,11 @@ export default async function SerateDetailPage({ params }: Props) {
   const tables = await venueTablesRepo.listByTenantId(tenant.id);
 
   const eventLocationId = (event.locationId || "").trim() || null;
+  const locationZoneRows = eventLocationId ? await locationZonesRepo.listByLocationId(eventLocationId) : [];
+  const locationZoneNames = locationZoneRows.map((z) => z.name);
+  const serataZoneConfigHint = eventLocationId
+    ? null
+    : "Associa una sede alla serata per configurare le zone in Sedi e selezionarle nelle prenotazioni.";
   const capability = await getFloorplanCapabilityForTenant(tenant.id);
   let floorplan: Awaited<ReturnType<typeof floorplansRepo.listByLocationId>>[number] | null = null;
   let floorplanObjects: Awaited<ReturnType<typeof floorplanObjectsRepo.listByFloorplanId>> = [];
@@ -193,18 +199,20 @@ export default async function SerateDetailPage({ params }: Props) {
               canManageReservations={canManageReservationsUi}
               initialVenueReservations={initialVenueReservations}
               initialVenueReservationsFull={reservations.map(reservationToModalPayload)}
+              locationZoneNames={locationZoneNames}
+              zoneConfigHint={serataZoneConfigHint}
             />
           }
-          tableSection={
-            <EventTavoliSection
-              clubSlug={clubSlug}
-              eventId={event.id}
-              reservationsIntegritySummary={reservationsIntegritySummary}
-              initialReservations={reservations}
-              tables={tables}
-              canManage={canManageReservationsUi}
-            />
-          }
+          tavoliSectionProps={{
+            clubSlug,
+            eventId: event.id,
+            locationZoneNames,
+            zoneConfigHint: serataZoneConfigHint,
+            reservationsIntegritySummary,
+            initialReservations: reservations,
+            tables,
+            canManage: canManageReservationsUi,
+          }}
         />
       ) : (
         <div
@@ -214,6 +222,9 @@ export default async function SerateDetailPage({ params }: Props) {
             <EventTavoliSection
               clubSlug={clubSlug}
               eventId={event.id}
+              locationZoneNames={locationZoneNames}
+              zoneConfigHint={serataZoneConfigHint}
+              groupReservationsByZone
               reservationsIntegritySummary={reservationsIntegritySummary}
               initialReservations={reservations}
               tables={tables}

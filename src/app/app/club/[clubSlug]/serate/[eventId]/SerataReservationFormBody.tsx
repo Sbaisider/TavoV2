@@ -2,6 +2,7 @@
 
 import type { Dispatch, FormEvent, ReactNode, SetStateAction } from "react";
 import styles from "../../../club.module.css";
+import { buildZoneSelectRows, zoneSelectShouldDisable } from "@/lib/location-zones-ui";
 import { paxPayToggleStyle, type PaxPaymentMethod } from "./serataReservationFormShared";
 
 export type SerataReservationFormTableOption = {
@@ -55,6 +56,10 @@ export type SerataReservationFormBodyProps = {
   paymentFieldsetFooter?: ReactNode;
   /** Disabilita il pulsante primario (es. crea prenotazione senza permessi). */
   primarySubmitDisabled?: boolean;
+  /** Nomi zona configurati per la sede della serata (ordine gestito dal server). */
+  locationZoneNames?: string[];
+  /** Es. assenza sede sulla serata: la select zona resta disabilitata con messaggio. */
+  zoneConfigHint?: string | null;
 };
 
 export function SerataReservationFormBody({
@@ -95,8 +100,19 @@ export function SerataReservationFormBody({
   leftColumnTop,
   paymentFieldsetFooter,
   primarySubmitDisabled = false,
+  locationZoneNames = [],
+  zoneConfigHint = null,
 }: SerataReservationFormBodyProps) {
   const tid = (s: string) => `${idPrefix}-${s}`;
+
+  const zoneRows = buildZoneSelectRows(locationZoneNames, zone);
+  const zoneSelectDisabled =
+    zoneConfigHint != null || zoneSelectShouldDisable(locationZoneNames, zone);
+  const zoneHelpText =
+    zoneConfigHint ??
+    (!zoneConfigHint && zoneSelectDisabled
+      ? "Nessuna zona configurata per questa sede. Aggiungile da Sedi → seleziona la sede."
+      : null);
 
   const paymentFieldset =
     paxNumForForm > 0 ? (
@@ -413,15 +429,30 @@ export function SerataReservationFormBody({
         <label className={styles.serataFieldLabel} htmlFor={tid("zone")}>
           Zona
         </label>
-        <input
+        <select
           id={tid("zone")}
-          type="text"
-          className={styles.fieldInput}
+          className={styles.fieldSelect}
           value={zone}
           onChange={(e) => setZone(e.target.value)}
-          placeholder="In che zona si trova"
-          autoComplete="off"
-        />
+          disabled={zoneSelectDisabled}
+          aria-describedby={zoneHelpText ? `${tid("zone")}-hint` : undefined}
+        >
+          <option value="">— Nessuna zona —</option>
+          {zoneRows.map((r) => (
+            <option key={`${r.value}-${r.label}`} value={r.value}>
+              {r.label}
+            </option>
+          ))}
+        </select>
+        {zoneHelpText ? (
+          <p
+            id={`${tid("zone")}-hint`}
+            className={styles.pageDesc}
+            style={{ marginTop: "var(--space-1)", fontSize: 12, color: "var(--muted)" }}
+          >
+            {zoneHelpText}
+          </p>
+        ) : null}
       </div>
       <div className={styles.field}>
         <label className={styles.serataFieldLabel} htmlFor={tid("pr")}>

@@ -206,6 +206,7 @@ export default async function SerateDetailPage({ params }: Props) {
           tavoliSectionProps={{
             clubSlug,
             eventId: event.id,
+            eventLocationId,
             locationZoneNames,
             zoneConfigHint: serataZoneConfigHint,
             reservationsIntegritySummary,
@@ -222,9 +223,11 @@ export default async function SerateDetailPage({ params }: Props) {
             <EventTavoliSection
               clubSlug={clubSlug}
               eventId={event.id}
+              eventLocationId={eventLocationId}
               locationZoneNames={locationZoneNames}
               zoneConfigHint={serataZoneConfigHint}
               groupReservationsByZone
+              elencoStackedLayout
               reservationsIntegritySummary={reservationsIntegritySummary}
               initialReservations={reservations}
               tables={tables}

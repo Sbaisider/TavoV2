@@ -11,12 +11,81 @@ import { UnifiedVenueTableModal } from "@/components/floor-plan/UnifiedVenueTabl
 import { SerataReservationFormBody } from "./SerataReservationFormBody";
 import { parsePaxFromInput, type PaxPaymentMethod } from "./serataReservationFormShared";
 import { sumPaxPricesFromReservationJson } from "@/lib/pax-prices-total";
+import { useRefreshedLocationZoneNames } from "@/lib/use-location-zone-names";
 
 function reservationStatusLabel(status: string): string {
   if (status === "RESERVED") return "Prenotato";
   if (status === "SEATED") return "Arrivato";
   if (status === "FREE") return "Libero";
   return status;
+}
+
+const elencoIconSvgProps = {
+  width: 18,
+  height: 18,
+  viewBox: "0 0 24 24",
+  fill: "none",
+  stroke: "currentColor",
+  strokeWidth: 1.5,
+  strokeLinecap: "round" as const,
+  strokeLinejoin: "round" as const,
+  "aria-hidden": true as const,
+};
+
+function ElencoIconTable() {
+  return (
+    <svg {...elencoIconSvgProps}>
+      <rect x="3" y="4" width="18" height="15" rx="2" />
+      <path d="M3 10h18M10 4v15" />
+    </svg>
+  );
+}
+
+function ElencoIconVenue() {
+  return (
+    <svg {...elencoIconSvgProps}>
+      <path d="M12 21s7-4.5 7-11a7 7 0 1 0-14 0c0 6.5 7 11 7 11z" />
+      <circle cx="12" cy="10" r="2.5" />
+    </svg>
+  );
+}
+
+/** Silhouette PR / referente (testa + spalle, stile icona utente classica). */
+function ElencoIconPrUser() {
+  return (
+    <svg {...elencoIconSvgProps}>
+      <circle cx="12" cy="8" r="3.5" />
+      <path d="M5.5 20.5v-.5a4.5 4.5 0 0 1 4.5-4.5h5a4.5 4.5 0 0 1 4.5 4.5v.5" />
+    </svg>
+  );
+}
+
+function ElencoIconPayment() {
+  return (
+    <svg {...elencoIconSvgProps}>
+      <rect x="2" y="5" width="20" height="14" rx="2" />
+      <path d="M2 10h20" />
+      <path d="M6 15h4" />
+    </svg>
+  );
+}
+
+function ElencoIconTotal() {
+  return (
+    <svg {...elencoIconSvgProps}>
+      <circle cx="9.5" cy="14" r="5.5" />
+      <circle cx="14.5" cy="10" r="5.5" />
+    </svg>
+  );
+}
+
+function ElencoIconAlert() {
+  return (
+    <svg {...elencoIconSvgProps}>
+      <path d="M12 9v4M12 17h.01" />
+      <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
+    </svg>
+  );
 }
 
 type Reservation = {
@@ -82,12 +151,16 @@ function groupReservationsByZoneKey(
 type Props = {
   clubSlug: string;
   eventId: string;
+  /** Sede collegata alla serata (per caricare / aggiornare le zone da API). */
+  eventLocationId?: string | null;
   /** Nomi zona dalla sede serata (Sedi). */
   locationZoneNames?: string[];
   /** Messaggio se la serata non ha sede (select zona disabilitata). */
   zoneConfigHint?: string | null;
   /** Solo con vista «Elenco»: raggruppa la lista per zona. */
   groupReservationsByZone?: boolean;
+  /** Solo vista «Elenco» (e pagina solo elenco): info prenotazione in blocchi verticali separati da linee. */
+  elencoStackedLayout?: boolean;
   reservationsIntegritySummary?: {
     eventLocationId: string | null;
     validCount: number;
@@ -128,15 +201,18 @@ function formatPaxPaymentsSummary(
 export function EventTavoliSection({
   clubSlug,
   eventId,
+  eventLocationId = null,
   locationZoneNames = [],
   zoneConfigHint = null,
   groupReservationsByZone = false,
+  elencoStackedLayout = false,
   reservationsIntegritySummary,
   initialReservations,
   tables,
   canManage,
 }: Props) {
   const router = useRouter();
+  const [zoneNamesLive, refreshZoneNames] = useRefreshedLocationZoneNames(eventLocationId, locationZoneNames);
   const [reservations, setReservations] = useState<Reservation[]>(initialReservations);
 
   useEffect(() => {
@@ -188,6 +264,10 @@ export function EventTavoliSection({
 
   useEffect(() => setModalMounted(true), []);
   useBodyScrollLock(createModalOpen);
+
+  useEffect(() => {
+    if (createModalOpen) void refreshZoneNames();
+  }, [createModalOpen, refreshZoneNames]);
 
   useEffect(() => {
     if (!createModalOpen) return;
@@ -317,26 +397,23 @@ export function EventTavoliSection({
         : r.status === "SEATED"
           ? cardStyles.rootSeated
           : cardStyles.rootNeutral;
-    const dataStatus =
-      r.status === "RESERVED" ? "reserved" : r.status === "SEATED" ? "seated" : "other";
     const accentRailTone =
       r.status === "RESERVED"
         ? cardStyles.accentRailReserved
         : r.status === "SEATED"
           ? cardStyles.accentRailSeated
           : cardStyles.accentRailNeutral;
+    const tierWrap = cardStyles.tierFlat;
     return (
       <li
         key={r.id}
-        className={`${cardStyles.root} ${rootTone}`}
-        data-status={dataStatus}
+        className={`${cardStyles.root} ${rootTone} ${elencoStackedLayout ? cardStyles.rootElenco : ""}`}
       >
         <div aria-hidden className={`${cardStyles.accentRail} ${accentRailTone}`} />
-        <div aria-hidden className={cardStyles.watermarkWrap}>
-          <span className={cardStyles.watermarkText}>{statusLabel}</span>
-        </div>
         <div className={cardStyles.row}>
-          <div className={cardStyles.main}>
+          <div
+            className={`${cardStyles.main} ${elencoStackedLayout ? cardStyles.mainElenco : ""}`}
+          >
             <span
               style={{
                 position: "absolute",
@@ -352,37 +429,210 @@ export function EventTavoliSection({
             >
               Stato prenotazione: {statusLabel}
             </span>
-            <div className={cardStyles.primaryLine}>
-              Tavolo <span className={cardStyles.tableCode}>{tableCode}</span>
-              {r.guestName ? ` — ${r.guestName}` : ""}
-              {r.pax > 0 ? ` (${r.pax} pax)` : ""}
-              {r.prName ? (
-                <span className={cardStyles.metaInline}>PR: {r.prName}</span>
-              ) : null}
-              {r.zone ? (
-                <span className={cardStyles.metaInline}>Zona: {r.zone}</span>
-              ) : null}
-            </div>
-            {paySummary ? <span className={cardStyles.paymentLine}>Pagamento pax: {paySummary}</span> : null}
-            {priceTotal != null ? (
-              <span className={cardStyles.priceLine}>
-                Prezzo totale: €{" "}
-                {priceTotal.toLocaleString("it-IT", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-              </span>
-            ) : null}
-            {r.operationalMatter === "HISTORICAL" && (
-              <span
-                className={cardStyles.warnLine}
-                style={{ color: "var(--error, #f87171)" }}
-                title={(r.integrityIssues ?? []).join(", ")}
-              >
-                operationalMatter HISTORICAL — non operativa
-              </span>
-            )}
-            {r.operationalMatter === "CANCELLED" && (
-              <span className={cardStyles.warnLine} style={{ color: "var(--muted)" }}>
-                operationalMatter CANCELLED — non operativa
-              </span>
+            {elencoStackedLayout ? (
+              <div className={cardStyles.elencoHStrip}>
+                <div className={cardStyles.elencoHSeg}>
+                  <span className={cardStyles.elencoIconWrap}>
+                    <ElencoIconTable />
+                  </span>
+                  <div className={cardStyles.elencoSegBody}>
+                    <div className={`${cardStyles.primaryBlock} ${cardStyles.primaryBlockElenco}`}>
+                      <span className={cardStyles.primaryPrefix}>Tavolo</span>
+                      <span className={cardStyles.tableCode}>{tableCode}</span>
+                      {r.guestName ? (
+                        <>
+                          <span className={cardStyles.softSep} aria-hidden>
+                            ·
+                          </span>
+                          <span className={cardStyles.guestName}>{r.guestName}</span>
+                        </>
+                      ) : null}
+                      {r.pax > 0 ? (
+                        <>
+                          <span className={cardStyles.softSep} aria-hidden>
+                            ·
+                          </span>
+                          <span className={cardStyles.paxVal}>{r.pax} pax</span>
+                        </>
+                      ) : null}
+                    </div>
+                  </div>
+                </div>
+                {r.prName ? (
+                  <div className={cardStyles.elencoHSeg}>
+                    <span className={cardStyles.elencoIconWrap}>
+                      <ElencoIconPrUser />
+                    </span>
+                    <div className={cardStyles.elencoSegBody}>
+                      <div className={`${cardStyles.secondaryRow} ${cardStyles.secondaryRowElenco}`}>
+                        <span className={cardStyles.secondaryPair}>
+                          <span className={cardStyles.secondaryLabel}>PR</span>
+                          <span className={cardStyles.secondaryValue}>{r.prName}</span>
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                ) : null}
+                {r.zone ? (
+                  <div className={cardStyles.elencoHSeg}>
+                    <span className={cardStyles.elencoIconWrap}>
+                      <ElencoIconVenue />
+                    </span>
+                    <div className={cardStyles.elencoSegBody}>
+                      <div className={`${cardStyles.secondaryRow} ${cardStyles.secondaryRowElenco}`}>
+                        <span className={cardStyles.secondaryPair}>
+                          <span className={cardStyles.secondaryLabel}>Zona</span>
+                          <span className={cardStyles.secondaryValue}>{r.zone}</span>
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                ) : null}
+                {paySummary ? (
+                  <div className={cardStyles.elencoHSeg}>
+                    <span className={cardStyles.elencoIconWrap}>
+                      <ElencoIconPayment />
+                    </span>
+                    <div className={cardStyles.elencoSegBody}>
+                      <div className={`${cardStyles.paymentRow} ${cardStyles.paymentRowElencoH}`}>
+                        <span className={cardStyles.paymentLabel}>Pagamento pax</span>
+                        <span className={cardStyles.paymentValue}>{paySummary}</span>
+                      </div>
+                    </div>
+                  </div>
+                ) : null}
+                {priceTotal != null ? (
+                  <div className={cardStyles.elencoHSeg}>
+                    <span className={cardStyles.elencoIconWrap}>
+                      <ElencoIconTotal />
+                    </span>
+                    <div className={cardStyles.elencoSegBody}>
+                      <div className={`${cardStyles.totalRow} ${cardStyles.totalRowElencoH}`}>
+                        <span className={cardStyles.totalLabel}>Prezzo totale</span>
+                        <span className={cardStyles.totalAmount}>
+                          €{" "}
+                          {priceTotal.toLocaleString("it-IT", {
+                            minimumFractionDigits: 2,
+                            maximumFractionDigits: 2,
+                          })}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                ) : null}
+                {(r.operationalMatter === "HISTORICAL" || r.operationalMatter === "CANCELLED") && (
+                  <div className={cardStyles.elencoHSeg}>
+                    <span className={cardStyles.elencoIconWrap}>
+                      <ElencoIconAlert />
+                    </span>
+                    <div className={cardStyles.elencoSegBody}>
+                      <div className={cardStyles.warnStack}>
+                        {r.operationalMatter === "HISTORICAL" && (
+                          <span
+                            className={cardStyles.warnLine}
+                            style={{ color: "var(--error, #f87171)" }}
+                            title={(r.integrityIssues ?? []).join(", ")}
+                          >
+                            operationalMatter HISTORICAL — non operativa
+                          </span>
+                        )}
+                        {r.operationalMatter === "CANCELLED" && (
+                          <span className={cardStyles.warnLine} style={{ color: "var(--muted)" }}>
+                            operationalMatter CANCELLED — non operativa
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <>
+                <div className={tierWrap}>
+                  <div className={cardStyles.primaryBlock}>
+                    <span className={cardStyles.primaryPrefix}>Tavolo</span>
+                    <span className={cardStyles.tableCode}>{tableCode}</span>
+                    {r.guestName ? (
+                      <>
+                        <span className={cardStyles.softSep} aria-hidden>
+                          ·
+                        </span>
+                        <span className={cardStyles.guestName}>{r.guestName}</span>
+                      </>
+                    ) : null}
+                    {r.pax > 0 ? (
+                      <>
+                        <span className={cardStyles.softSep} aria-hidden>
+                          ·
+                        </span>
+                        <span className={cardStyles.paxVal}>{r.pax} pax</span>
+                      </>
+                    ) : null}
+                  </div>
+                </div>
+                {r.prName || r.zone ? (
+                  <div className={tierWrap}>
+                    <div className={cardStyles.secondaryRow}>
+                      {r.prName ? (
+                        <span className={cardStyles.secondaryPair}>
+                          <span className={cardStyles.secondaryLabel}>PR</span>
+                          <span className={cardStyles.secondaryValue}>{r.prName}</span>
+                        </span>
+                      ) : null}
+                      {r.prName && r.zone ? (
+                        <span className={cardStyles.softSep} aria-hidden>
+                          ·
+                        </span>
+                      ) : null}
+                      {r.zone ? (
+                        <span className={cardStyles.secondaryPair}>
+                          <span className={cardStyles.secondaryLabel}>Zona</span>
+                          <span className={cardStyles.secondaryValue}>{r.zone}</span>
+                        </span>
+                      ) : null}
+                    </div>
+                  </div>
+                ) : null}
+                {paySummary ? (
+                  <div className={tierWrap}>
+                    <div className={cardStyles.paymentRow}>
+                      <span className={cardStyles.paymentLabel}>Pagamento pax</span>
+                      <span className={cardStyles.paymentValue}>{paySummary}</span>
+                    </div>
+                  </div>
+                ) : null}
+                {priceTotal != null ? (
+                  <div className={tierWrap}>
+                    <div className={cardStyles.totalRow}>
+                      <span className={cardStyles.totalLabel}>Prezzo totale</span>
+                      <span className={cardStyles.totalAmount}>
+                        €{" "}
+                        {priceTotal.toLocaleString("it-IT", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                      </span>
+                    </div>
+                  </div>
+                ) : null}
+                {(r.operationalMatter === "HISTORICAL" || r.operationalMatter === "CANCELLED") && (
+                  <div className={tierWrap}>
+                    <>
+                      {r.operationalMatter === "HISTORICAL" && (
+                        <span
+                          className={cardStyles.warnLine}
+                          style={{ color: "var(--error, #f87171)" }}
+                          title={(r.integrityIssues ?? []).join(", ")}
+                        >
+                          operationalMatter HISTORICAL — non operativa
+                        </span>
+                      )}
+                      {r.operationalMatter === "CANCELLED" && (
+                        <span className={cardStyles.warnLine} style={{ color: "var(--muted)" }}>
+                          operationalMatter CANCELLED — non operativa
+                        </span>
+                      )}
+                    </>
+                  </div>
+                )}
+              </>
             )}
           </div>
           {canManage && (
@@ -669,6 +919,8 @@ export function EventTavoliSection({
                 paxPricesSubtotal={paxPricesSubtotal}
                 notes={notes}
                 setNotes={setNotes}
+                locationZoneNames={zoneNamesLive}
+                zoneConfigHint={zoneConfigHint}
                 error={error}
                 submitting={submitting}
                 onSubmit={handleSubmitReservation}
@@ -698,7 +950,7 @@ export function EventTavoliSection({
         clubSlug={clubSlug}
         eventId={eventId}
         tables={tables}
-        locationZoneNames={locationZoneNames}
+        locationZoneNames={zoneNamesLive}
         zoneConfigHint={zoneConfigHint}
         onClose={() => setEditingReservation(null)}
         onSavedReservation={(updated) => {

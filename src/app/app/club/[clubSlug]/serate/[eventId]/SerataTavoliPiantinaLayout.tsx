@@ -10,10 +10,10 @@ import { SerataTavoliViewModeSwitch } from "./SerataTavoliViewModeSwitch";
 import { EventTavoliSection } from "./EventTavoliSection";
 import styles from "../../../club.module.css";
 
-/** Props serializzabili dal Server Component (niente funzioni). `groupReservationsByZone` la imposta il layout in base alla vista. */
+/** Props serializzabili dal Server Component (niente funzioni). Vista elenco/piantina imposta `groupReservationsByZone` e `elencoStackedLayout`. */
 export type SerataTavoliPiantinaTableProps = Omit<
   ComponentProps<typeof EventTavoliSection>,
-  "groupReservationsByZone"
+  "groupReservationsByZone" | "elencoStackedLayout"
 >;
 
 type Props = {
@@ -48,6 +48,7 @@ export function SerataTavoliPiantinaLayout({ eventId, mapSection, tavoliSectionP
           <EventTavoliSection
             {...tavoliSectionProps}
             groupReservationsByZone={mode === "table"}
+            elencoStackedLayout={mode === "table"}
           />
         </div>
       </div>

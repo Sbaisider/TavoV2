@@ -13,6 +13,7 @@ import type { SerataReservationFormTableOption } from "@/app/app/club/[clubSlug]
 import { liveRowPropsSyncKey, type LiveRow } from "@/lib/live-row";
 import { buildPaymentSummaryForLiveFromReservation } from "@/lib/reservation-live-display";
 import { parsePaxPaymentMethodsFromJson, type PaxPaymentMethod } from "@/lib/pax-payment";
+import { parsePaxPaidFromJson } from "@/lib/pax-paid";
 import { useBodyScrollLock } from "@/lib/body-scroll-lock";
 import {
   parsePaxFromInput,
@@ -31,6 +32,7 @@ export type UnifiedVenueReservationPayload = {
   zone?: string | null;
   paxPaymentJson?: string | null;
   paxPricesJson?: string | null;
+  paxPaidJson?: string | null;
   status?: string;
   integrityState?: "VALID" | "INVALID";
   integrityIssues?: string[];
@@ -95,6 +97,7 @@ export function reservationPayloadFromLiveRow(live: LiveRow): UnifiedVenueReserv
     zone: live.zone ?? null,
     paxPaymentJson: live.paxPaymentJson ?? null,
     paxPricesJson: live.paxPricesJson ?? null,
+    paxPaidJson: live.paxPaidJson ?? null,
     status: live.reservationStatus === "SEATED" ? "SEATED" : "RESERVED",
   };
 }
@@ -124,6 +127,7 @@ export function UnifiedVenueTableModal(props: UnifiedVenueTableModalProps) {
   const [pax, setPax] = useState("");
   const [paxPaymentMethods, setPaxPaymentMethods] = useState<SerataPaxMethod[]>([]);
   const [paxPrices, setPaxPrices] = useState<number[]>([]);
+  const [paxPaid, setPaxPaid] = useState<boolean[]>([]);
   const [bulkAllPrice, setBulkAllPrice] = useState("");
   const [notes, setNotes] = useState("");
   const [prName, setPrName] = useState("");
@@ -158,6 +162,11 @@ export function UnifiedVenueTableModal(props: UnifiedVenueTableModalProps) {
     setPaxPrices((prev) => {
       const next = prev.slice(0, nextPax);
       while (next.length < nextPax) next.push(0);
+      return next;
+    });
+    setPaxPaid((prev) => {
+      const next = prev.slice(0, nextPax);
+      while (next.length < nextPax) next.push(false);
       return next;
     });
   }, []);
@@ -217,6 +226,7 @@ export function UnifiedVenueTableModal(props: UnifiedVenueTableModalProps) {
       setPax(r.pax > 0 ? String(r.pax) : "");
       setPaxPaymentMethods(parsePaxPaymentsFromReservation(r.paxPaymentJson, r.pax));
       setPaxPrices(parsePaxPricesFromReservation(r.paxPricesJson, r.pax));
+      setPaxPaid(parsePaxPaidFromJson(r.paxPaidJson ?? null, r.pax));
       setBulkAllPrice("");
       setNotes(r.notes ?? "");
       setPrName(r.prName ?? "");
@@ -239,6 +249,7 @@ export function UnifiedVenueTableModal(props: UnifiedVenueTableModalProps) {
       setBulkAllPrice("");
       setPaxPaymentMethods(parsePaxPaymentMethodsFromJson(null, effectivePax));
       setPaxPrices(parsePaxPricesFromReservation(null, effectivePax));
+      setPaxPaid(parsePaxPaidFromJson(null, effectivePax));
       return;
     }
     if (venueLiveWalkInRow?.kind === "venue") {
@@ -257,14 +268,17 @@ export function UnifiedVenueTableModal(props: UnifiedVenueTableModalProps) {
       if (live.reservationId) {
         setPaxPaymentMethods(parsePaxPaymentMethodsFromJson(live.paxPaymentJson ?? null, effectivePax));
         setPaxPrices(parsePaxPricesFromReservation(live.paxPricesJson, effectivePax));
+        setPaxPaid(parsePaxPaidFromJson(live.paxPaidJson ?? null, effectivePax));
       } else {
         setPaxPaymentMethods(parsePaxPaymentMethodsFromJson(null, effectivePax));
         setPaxPrices(parsePaxPricesFromReservation(null, effectivePax));
+        setPaxPaid(parsePaxPaidFromJson(null, effectivePax));
       }
     }
   }, [
     props.open,
     props.reservation?.id,
+    props.reservation?.paxPaidJson,
     reservationCreateFromLiveRow ? liveRowPropsSyncKey(reservationCreateFromLiveRow) : "",
     venueLiveWalkInRow ? liveRowPropsSyncKey(venueLiveWalkInRow) : "",
   ]);
@@ -306,6 +320,7 @@ export function UnifiedVenueTableModal(props: UnifiedVenueTableModalProps) {
             zone: zone.trim() || null,
             paxPaymentMethods: paxNumForForm > 0 ? methods : undefined,
             paxPrices: paxNumForForm > 0 ? paxPrices.slice(0, paxNumForForm) : undefined,
+            paxPaid: paxNumForForm > 0 ? paxPaid.slice(0, paxNumForForm) : undefined,
           };
           const res = await fetch(
             `/api/club/${encodeURIComponent(props.clubSlug)}/reservations/${encodeURIComponent(r.id)}`,
@@ -390,6 +405,7 @@ export function UnifiedVenueTableModal(props: UnifiedVenueTableModalProps) {
               zone: zone.trim() || null,
               paxPaymentMethods: paxNumForForm > 0 ? methods : undefined,
               paxPrices: paxNumForForm > 0 ? paxPrices.slice(0, paxNumForForm) : undefined,
+              paxPaid: paxNumForForm > 0 ? paxPaid.slice(0, paxNumForForm) : undefined,
             }),
             credentials: "same-origin",
           });
@@ -440,6 +456,7 @@ export function UnifiedVenueTableModal(props: UnifiedVenueTableModalProps) {
                 zone: zone.trim() || null,
                 paxPaymentMethods: paxNumForForm > 0 ? methods : [],
                 paxPrices: paxNumForForm > 0 ? paxPrices.slice(0, paxNumForForm) : [],
+                paxPaid: paxNumForForm > 0 ? paxPaid.slice(0, paxNumForForm) : [],
               }),
               credentials: "same-origin",
             }
@@ -640,7 +657,7 @@ export function UnifiedVenueTableModal(props: UnifiedVenueTableModalProps) {
     : null;
 
   const lockedCode = venueWalkInMode ? tableCode : undefined;
-  const reservationEditPaymentAside = Boolean(props.reservation);
+  const reservationEditPaymentAside = Boolean(props.reservation) || reservationCreateMode;
   const showPaymentAside = reservationEditPaymentAside && paxNumForForm > 0;
 
   return createPortal(
@@ -670,7 +687,7 @@ export function UnifiedVenueTableModal(props: UnifiedVenueTableModalProps) {
           flexWrap: "wrap",
           alignItems: "flex-start",
           justifyContent: "center",
-          gap: "var(--space-4)",
+          gap: "var(--space-2)",
           maxWidth: "min(92rem, 100%)",
           width: "100%",
           boxSizing: "border-box",
@@ -681,7 +698,7 @@ export function UnifiedVenueTableModal(props: UnifiedVenueTableModalProps) {
         role="dialog"
         aria-modal="true"
         aria-labelledby="unified-venue-table-modal-title"
-        className={`${clubStyles.card} ${clubStyles.serataEventDetailCard} ${clubStyles.serataReservationShell}`}
+        className={`${clubStyles.card} ${clubStyles.serataEventDetailCard} ${clubStyles.serataReservationShell} ${clubStyles.serataModalDarkScroll}`}
         style={{
           width: "100%",
           maxWidth: showPaymentAside ? "min(40rem, 100%)" : "min(52rem, 100%)",
@@ -690,7 +707,7 @@ export function UnifiedVenueTableModal(props: UnifiedVenueTableModalProps) {
           overflowY: "auto",
           overscrollBehavior: "contain",
           position: "relative",
-          margin: "auto",
+          margin: showPaymentAside ? 0 : "auto",
         }}
         onMouseDown={(e) => e.stopPropagation()}
       >
@@ -754,6 +771,8 @@ export function UnifiedVenueTableModal(props: UnifiedVenueTableModalProps) {
           paxPaymentCartaCount={paxPaymentCartaCount}
           paxPaymentContantiCount={paxPaymentContantiCount}
           paxPricesSubtotal={paxPricesSubtotal}
+          paxPaid={paxPaid}
+          setPaxPaid={setPaxPaid}
           notes={notes}
           setNotes={setNotes}
           locationZoneNames={props.locationZoneNames ?? []}
@@ -794,7 +813,7 @@ export function UnifiedVenueTableModal(props: UnifiedVenueTableModalProps) {
       {showPaymentAside ? (
         <aside
           aria-label="Pagamento per pax"
-          className={`${clubStyles.card} ${clubStyles.serataEventDetailCard} ${clubStyles.serataReservationShell}`}
+          className={`${clubStyles.card} ${clubStyles.serataEventDetailCard} ${clubStyles.serataReservationShell} ${clubStyles.serataModalDarkScroll}`}
           style={{
             flex: "1 1 22rem",
             maxWidth: "min(24rem, 100%)",
@@ -803,7 +822,7 @@ export function UnifiedVenueTableModal(props: UnifiedVenueTableModalProps) {
             overflowY: "auto",
             overscrollBehavior: "contain",
             position: "relative",
-            margin: "auto",
+            margin: 0,
           }}
           onMouseDown={(e) => e.stopPropagation()}
         >
@@ -821,6 +840,8 @@ export function UnifiedVenueTableModal(props: UnifiedVenueTableModalProps) {
             paxPaymentCartaCount={paxPaymentCartaCount}
             paxPaymentContantiCount={paxPaymentContantiCount}
             paxPricesSubtotal={paxPricesSubtotal}
+            paxPaid={paxPaid}
+            setPaxPaid={setPaxPaid}
             submitting={submitting}
             fieldsetHeightFull={false}
             paymentListMaxHeight={false}

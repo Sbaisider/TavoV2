@@ -44,6 +44,7 @@ function mapApiRecordToModalPayload(r: Record<string, unknown>): UnifiedVenueRes
     zone: r.zone != null ? String(r.zone) : null,
     paxPaymentJson: r.paxPaymentJson != null ? String(r.paxPaymentJson) : null,
     paxPricesJson: r.paxPricesJson != null ? String(r.paxPricesJson) : null,
+    paxPaidJson: r.paxPaidJson != null ? String(r.paxPaidJson) : null,
     status: String(r.status ?? ""),
     integrityState: integ === "VALID" || integ === "INVALID" ? integ : undefined,
     integrityIssues: Array.isArray(r.integrityIssues) ? r.integrityIssues.map(String) : [],

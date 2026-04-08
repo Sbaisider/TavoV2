@@ -18,6 +18,7 @@ import * as liveContext from "@/services/events/live-context.service";
 import * as eventsRepo from "@/repos/events.repo";
 import * as venueTablesRepo from "@/repos/venue-tables.repo";
 import * as tableReservationsRepo from "@/repos/table-reservations.repo";
+import { parsePaxPaidFromJson } from "@/lib/pax-paid";
 import * as liveTableService from "@/services/live-table.service";
 import {
   VENUE_TABLE_LOCATION_MISMATCH_CODE,
@@ -277,6 +278,33 @@ function normalizePaxPricesJson(
   return { ok: true, value: JSON.stringify(out) };
 }
 
+function normalizePaxPaidJson(
+  pax: number,
+  raw: unknown
+): { ok: true; value: string | null } | { ok: false; message: string } {
+  if (pax <= 0) {
+    return { ok: true, value: null };
+  }
+  if (raw === undefined || raw === null) {
+    return { ok: true, value: JSON.stringify(Array(pax).fill(false)) };
+  }
+  if (!Array.isArray(raw)) {
+    return { ok: false, message: "paxPaid deve essere un array" };
+  }
+  if (raw.length !== pax) {
+    return {
+      ok: false,
+      message: `paxPaid deve contenere esattamente ${pax} valori (uno per ogni pax)`,
+    };
+  }
+  const out: boolean[] = [];
+  for (let i = 0; i < pax; i++) {
+    const v = raw[i];
+    out.push(v === true || v === 1 || v === "1");
+  }
+  return { ok: true, value: JSON.stringify(out) };
+}
+
 export type CreateReservationPayload = {
   venueTableId: string;
   guestName?: string | null;
@@ -291,6 +319,8 @@ export type CreateReservationPayload = {
   paxPaymentMethods?: PaxPaymentMethod[] | null;
   /** Importo EUR per ogni pax (stessa lunghezza di `pax`). */
   paxPrices?: number[] | null;
+  /** Incasso registrato per ogni pax (stessa lunghezza di `pax`). */
+  paxPaid?: boolean[] | null;
 };
 
 export type CreateReservationResult =
@@ -393,6 +423,11 @@ export async function createReservation(
     return { ok: false, code: "BAD_REQUEST", message: paxPrices.message };
   }
 
+  const paxPaid = normalizePaxPaidJson(pax, payload.paxPaid);
+  if (!paxPaid.ok) {
+    return { ok: false, code: "BAD_REQUEST", message: paxPaid.message };
+  }
+
   const prName = payload.prName?.trim() || null;
   const zone = payload.zone?.trim() || null;
 
@@ -409,6 +444,7 @@ export async function createReservation(
     zone,
     paxPaymentJson: paxPay.value,
     paxPricesJson: paxPrices.value,
+    paxPaidJson: paxPaid.value,
     createdAt: now,
     updatedAt: now,
   });
@@ -471,6 +507,7 @@ export type UpdateReservationPayload = {
   zone?: string | null;
   paxPaymentMethods?: PaxPaymentMethod[] | null;
   paxPrices?: number[] | null;
+  paxPaid?: boolean[] | null;
 };
 
 export async function updateReservation(
@@ -550,6 +587,15 @@ export async function updateReservation(
     return { ok: false, code: "BAD_REQUEST", message: paxPricesNorm.message };
   }
 
+  const paxPaidSource =
+    payload.paxPaid === undefined
+      ? parsePaxPaidFromJson(row.paxPaidJson ?? null, pax)
+      : payload.paxPaid;
+  const paxPaidNorm = normalizePaxPaidJson(pax, paxPaidSource);
+  if (!paxPaidNorm.ok) {
+    return { ok: false, code: "BAD_REQUEST", message: paxPaidNorm.message };
+  }
+
   const prName = payload.prName?.trim() || null;
   const zone = payload.zone?.trim() || null;
 
@@ -585,6 +631,7 @@ export async function updateReservation(
     zone,
     paxPaymentJson: paxPay.value,
     paxPricesJson: paxPricesNorm.value,
+    paxPaidJson: paxPaidNorm.value,
     updatedAt,
   });
 
@@ -608,6 +655,7 @@ export async function updateReservation(
       zone: snapshot.zone,
       paxPaymentJson: snapshot.paxPaymentJson,
       paxPricesJson: snapshot.paxPricesJson,
+      paxPaidJson: snapshot.paxPaidJson,
       updatedAt: new Date().toISOString(),
     });
     return {
@@ -719,6 +767,7 @@ export async function syncOperationalReservationFromVenueLive(
     zone: current.zone ?? null,
     paxPaymentJson: current.paxPaymentJson,
     paxPricesJson: current.paxPricesJson,
+    paxPaidJson: current.paxPaidJson,
     updatedAt: new Date().toISOString(),
   });
 

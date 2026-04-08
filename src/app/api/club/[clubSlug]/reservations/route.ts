@@ -153,6 +153,17 @@ export async function POST(
     paxPrices = body.paxPrices.map((x: unknown) => Number(x)) as number[];
   }
 
+  let paxPaid: boolean[] | null | undefined = undefined;
+  if (body.paxPaid !== undefined && body.paxPaid !== null) {
+    if (!Array.isArray(body.paxPaid)) {
+      return NextResponse.json(
+        jsonErrorStructured("BAD_REQUEST", "paxPaid deve essere un array", requestId),
+        { status: 400 }
+      );
+    }
+    paxPaid = body.paxPaid.map((x: unknown) => x === true || x === 1 || x === "1") as boolean[];
+  }
+
   const result = await reservationsService.createReservation(tenant.id, {
     venueTableId,
     guestName:
@@ -193,6 +204,7 @@ export async function POST(
           : null,
     paxPaymentMethods,
     paxPrices,
+    paxPaid,
   });
 
   if (result.ok) {

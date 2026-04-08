@@ -307,6 +307,8 @@ export const tableReservations = sqliteTable(
     paxPaymentJson: text("pax_payment_json"),
     /** JSON: array di lunghezza `pax`, importo pagato da ogni pax (numero ≥ 0, EUR). */
     paxPricesJson: text("pax_prices_json"),
+    /** JSON: array di lunghezza `pax`, true se il pax ha già pagato (incassato). */
+    paxPaidJson: text("pax_paid_json"),
     createdAt: text("created_at").notNull(),
     updatedAt: text("updated_at").notNull(),
   },

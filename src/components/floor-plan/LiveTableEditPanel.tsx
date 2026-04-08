@@ -6,9 +6,11 @@ import { liveRowPropsSyncKey, type LiveRow } from "@/lib/live-row";
 import type { EventExtraTable } from "@/db/schema";
 import { buildPaymentSummaryForLiveFromReservation } from "@/lib/reservation-live-display";
 import { parsePaxPaymentMethodsFromJson, type PaxPaymentMethod } from "@/lib/pax-payment";
+import { countPaxPaidInFlags, parsePaxPaidFromJson } from "@/lib/pax-paid";
 import styles from "../../app/app/club/club.module.css";
 import serateDash from "@/app/app/club/[clubSlug]/serate/SerateList.module.css";
 import { buildZoneSelectRows, zoneSelectShouldDisable } from "@/lib/location-zones-ui";
+import { PaxPaidCheckbox } from "@/app/app/club/[clubSlug]/serate/[eventId]/SerataReservationFormBody";
 
 export type { LiveRow };
 
@@ -163,6 +165,7 @@ export function LiveTableEditPanel({
   const [zone, setZone] = useState(live.zone ?? "");
   const [paxPaymentMethods, setPaxPaymentMethods] = useState<PaxPaymentMethod[]>([]);
   const [paxPrices, setPaxPrices] = useState<number[]>([]);
+  const [paxPaid, setPaxPaid] = useState<boolean[]>([]);
   const [bulkAllPrice, setBulkAllPrice] = useState("");
   const [mapX, setMapX] = useState("");
   const [mapY, setMapY] = useState("");
@@ -205,12 +208,15 @@ export function LiveTableEditPanel({
     if (live.kind === "venue" && live.reservationId) {
       setPaxPaymentMethods(parsePaxPaymentMethodsFromJson(live.paxPaymentJson ?? null, p));
       setPaxPrices(parsePaxPricesFromJson(live.paxPricesJson ?? null, p));
+      setPaxPaid(parsePaxPaidFromJson(live.paxPaidJson ?? null, p));
     } else if (live.kind === "venue") {
       setPaxPaymentMethods(parsePaxPaymentMethodsFromJson(null, p));
       setPaxPrices(parsePaxPricesFromJson(null, p));
+      setPaxPaid(parsePaxPaidFromJson(null, p));
     } else {
       setPaxPaymentMethods(parsePaxPaymentMethodsFromJson(null, p));
       setPaxPrices(parsePaxPricesFromJson(null, p));
+      setPaxPaid(parsePaxPaidFromJson(null, p));
     }
   }, [liveSyncKey, canManageReservations]);
 
@@ -223,6 +229,11 @@ export function LiveTableEditPanel({
     setPaxPrices((prev) => {
       const next = prev.slice(0, paxNum);
       while (next.length < paxNum) next.push(0);
+      return next;
+    });
+    setPaxPaid((prev) => {
+      const next = prev.slice(0, paxNum);
+      while (next.length < paxNum) next.push(false);
       return next;
     });
   }, [paxNum]);
@@ -324,6 +335,7 @@ export function LiveTableEditPanel({
             zone: zone.trim() || null,
             paxPaymentMethods: paxNum > 0 ? methods : undefined,
             paxPrices: paxNum > 0 ? paxPrices.slice(0, paxNum) : undefined,
+            paxPaid: paxNum > 0 ? paxPaid.slice(0, paxNum) : undefined,
           }),
           credentials: "same-origin",
         });
@@ -370,6 +382,7 @@ export function LiveTableEditPanel({
               zone: zone.trim() || null,
               paxPaymentMethods: paxNum > 0 ? methods : [],
               paxPrices: paxNum > 0 ? paxPrices.slice(0, paxNum) : [],
+              paxPaid: paxNum > 0 ? paxPaid.slice(0, paxNum) : [],
             }),
             credentials: "same-origin",
           }
@@ -717,6 +730,9 @@ export function LiveTableEditPanel({
               <p className="small" style={{ margin: "0 0 6px", fontSize: 12, color: "var(--muted)" }}>
                 {paxPaymentCartaCount} carta · {paxPaymentContantiCount} contanti
               </p>
+              <p className="small" style={{ margin: "0 0 8px", fontSize: 12, color: "var(--muted)" }}>
+                {countPaxPaidInFlags(paxPaid.slice(0, paxNum))}/{paxNum} pagato
+              </p>
               <p
                 style={{
                   margin: 0,
@@ -824,16 +840,34 @@ export function LiveTableEditPanel({
                   const method = paxPaymentMethods[i] ?? "contanti";
                   return (
                     <div key={i} style={{ display: "flex", flexDirection: "column", gap: 6, minWidth: 0 }}>
-                      <span
+                      <div
                         style={{
-                          fontSize: 11,
-                          color: "var(--muted)",
-                          fontWeight: 600,
-                          letterSpacing: "0.02em",
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          gap: "var(--space-2)",
+                          minWidth: 0,
+                          width: "100%",
                         }}
                       >
-                        #{i + 1}
-                      </span>
+                        <span
+                          style={{
+                            fontSize: 11,
+                            color: "var(--muted)",
+                            fontWeight: 600,
+                            letterSpacing: "0.02em",
+                          }}
+                        >
+                          #{i + 1}
+                        </span>
+                        <PaxPaidCheckbox
+                          idPrefix="live-table-edit"
+                          index={i}
+                          paxPaid={paxPaid}
+                          setPaxPaid={setPaxPaid}
+                          submitting={saving}
+                        />
+                      </div>
                       <div
                         role="group"
                         aria-label={`Pagamento pax ${i + 1}`}

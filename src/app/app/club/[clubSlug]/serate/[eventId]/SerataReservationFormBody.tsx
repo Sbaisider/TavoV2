@@ -4,7 +4,63 @@ import { useEffect, type Dispatch, type FormEvent, type ReactNode, type SetState
 import styles from "../../../club.module.css";
 import serateDash from "../SerateList.module.css";
 import { buildZoneSelectRows, zoneSelectShouldDisable } from "@/lib/location-zones-ui";
+import { countPaxPaidInFlags } from "@/lib/pax-paid";
 import { paxPayToggleStyle, type PaxPaymentMethod } from "./serataReservationFormShared";
+
+export function PaxPaidCheckbox({
+  idPrefix,
+  index,
+  paxPaid,
+  setPaxPaid,
+  submitting,
+}: {
+  idPrefix: string;
+  index: number;
+  paxPaid: boolean[];
+  setPaxPaid: Dispatch<SetStateAction<boolean[]>>;
+  submitting: boolean;
+}) {
+  const id = `${idPrefix}-pax-paid-${index}`;
+  return (
+    <label
+      htmlFor={id}
+      style={{
+        display: "flex",
+        alignItems: "center",
+        gap: 5,
+        marginTop: 0,
+        cursor: submitting ? "default" : "pointer",
+        fontSize: 11,
+        color: "var(--muted)",
+        fontWeight: 600,
+        userSelect: "none",
+      }}
+    >
+      <input
+        id={id}
+        type="checkbox"
+        checked={paxPaid[index] ?? false}
+        onChange={(e) => {
+          setPaxPaid((prev) => {
+            const next = [...prev];
+            while (next.length <= index) next.push(false);
+            next[index] = e.target.checked;
+            return next;
+          });
+        }}
+        disabled={submitting}
+        style={{
+          width: 15,
+          height: 15,
+          accentColor: "var(--accent)",
+          cursor: submitting ? "not-allowed" : "pointer",
+          flexShrink: 0,
+        }}
+      />
+      Pagato
+    </label>
+  );
+}
 
 export type SerataReservationFormTableOption = {
   id: string;
@@ -38,6 +94,8 @@ export type SerataReservationFormBodyProps = {
   paxPaymentCartaCount: number;
   paxPaymentContantiCount: number;
   paxPricesSubtotal: number;
+  paxPaid: boolean[];
+  setPaxPaid: Dispatch<SetStateAction<boolean[]>>;
   notes: string;
   setNotes: (v: string) => void;
   error: string | null;
@@ -82,6 +140,8 @@ export type SerataReservationModalPaymentAsideProps = {
   paxPaymentCartaCount: number;
   paxPaymentContantiCount: number;
   paxPricesSubtotal: number;
+  paxPaid: boolean[];
+  setPaxPaid: Dispatch<SetStateAction<boolean[]>>;
   paymentFieldsetFooter?: ReactNode;
   submitting: boolean;
   /** Stesso comportamento della colonna destra nel modale unico (altezza / scroll). */
@@ -108,6 +168,8 @@ export function SerataReservationModalPaymentAside({
   paxPaymentCartaCount,
   paxPaymentContantiCount,
   paxPricesSubtotal,
+  paxPaid,
+  setPaxPaid,
   paymentFieldsetFooter,
   submitting,
   fieldsetHeightFull = true,
@@ -123,7 +185,8 @@ export function SerataReservationModalPaymentAside({
         padding: "var(--space-3)",
         margin: 0,
         height: fieldsetHeightFull ? "100%" : undefined,
-        minHeight: 0,
+        minHeight: fieldsetHeightFull ? 0 : "min-content",
+        flexShrink: fieldsetHeightFull ? 1 : 0,
         display: "flex",
         flexDirection: "column",
       }}
@@ -141,9 +204,14 @@ export function SerataReservationModalPaymentAside({
           marginBottom: "var(--space-3)",
         }}
       >
-        <p className={styles.pageDesc} style={{ margin: 0, fontSize: 12 }}>
-          {paxPaymentCartaCount} carta · {paxPaymentContantiCount} contanti
-        </p>
+        <div style={{ minWidth: 0 }}>
+          <p className={styles.pageDesc} style={{ margin: 0, fontSize: 12 }}>
+            {paxPaymentCartaCount} carta · {paxPaymentContantiCount} contanti
+          </p>
+          <p className={styles.pageDesc} style={{ margin: "4px 0 0", fontSize: 12 }}>
+            {countPaxPaidInFlags(paxPaid.slice(0, paxNumForForm))}/{paxNumForForm} pagato
+          </p>
+        </div>
         <p
           style={{
             margin: 0,
@@ -230,18 +298,24 @@ export function SerataReservationModalPaymentAside({
         </span>
       </div>
       <div
+        className={paymentListMaxHeight === false ? undefined : styles.serataModalDarkScroll}
         style={{
           flex: fieldsetHeightFull ? 1 : undefined,
-          minHeight: 0,
           ...(paymentListMaxHeight === false
-            ? {}
+            ? {
+                minHeight: "min-content",
+                flexShrink: 0,
+                overflowY: "visible",
+                overflowX: "hidden",
+              }
             : {
+                minHeight: 0,
                 maxHeight:
                   paymentListMaxHeight ??
                   (fieldsetHeightFull ? "min(220px, 38vh)" : "min(260px, 42vh)"),
+                overflowY: "auto",
+                overflowX: "hidden",
               }),
-          overflowY: "auto",
-          overflowX: "hidden",
           padding: "var(--space-2)",
           borderRadius: "var(--r-m)",
           background: "color-mix(in srgb, var(--surface) 65%, transparent)",
@@ -259,16 +333,34 @@ export function SerataReservationModalPaymentAside({
             const method = paxPaymentMethods[i] ?? "contanti";
             return (
               <div key={i} style={{ display: "flex", flexDirection: "column", gap: 6, minWidth: 0 }}>
-                <span
+                <div
                   style={{
-                    fontSize: 11,
-                    color: "var(--muted)",
-                    fontWeight: 600,
-                    letterSpacing: "0.02em",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: "var(--space-2)",
+                    minWidth: 0,
+                    width: "100%",
                   }}
                 >
-                  #{i + 1}
-                </span>
+                  <span
+                    style={{
+                      fontSize: 11,
+                      color: "var(--muted)",
+                      fontWeight: 600,
+                      letterSpacing: "0.02em",
+                    }}
+                  >
+                    #{i + 1}
+                  </span>
+                  <PaxPaidCheckbox
+                    idPrefix={idPrefix}
+                    index={i}
+                    paxPaid={paxPaid}
+                    setPaxPaid={setPaxPaid}
+                    submitting={submitting}
+                  />
+                </div>
                 <div
                   role="group"
                   aria-label={`Pagamento pax ${i + 1}`}
@@ -376,6 +468,8 @@ export function SerataReservationFormBody({
   paxPaymentCartaCount,
   paxPaymentContantiCount,
   paxPricesSubtotal,
+  paxPaid,
+  setPaxPaid,
   notes,
   setNotes,
   error,
@@ -420,6 +514,11 @@ export function SerataReservationFormBody({
       while (next.length < paxNumForForm) next.push(0);
       return next;
     });
+    setPaxPaid((prev) => {
+      const next = prev.slice(0, paxNumForForm);
+      while (next.length < paxNumForForm) next.push(false);
+      return next;
+    });
   }, [modalLayout, paxNumForForm]);
 
   const paymentModalInline =
@@ -438,6 +537,8 @@ export function SerataReservationFormBody({
         paxPaymentCartaCount={paxPaymentCartaCount}
         paxPaymentContantiCount={paxPaymentContantiCount}
         paxPricesSubtotal={paxPricesSubtotal}
+        paxPaid={paxPaid}
+        setPaxPaid={setPaxPaid}
         paymentFieldsetFooter={paymentFieldsetFooter}
         submitting={submitting}
       />
@@ -462,6 +563,9 @@ export function SerataReservationFormBody({
         <div style={{ marginBottom: "var(--space-3)" }}>
           <p className={styles.pageDesc} style={{ margin: "0 0 6px", fontSize: 12 }}>
             {paxPaymentCartaCount} carta · {paxPaymentContantiCount} contanti
+          </p>
+          <p className={styles.pageDesc} style={{ margin: "0 0 8px", fontSize: 12 }}>
+            {countPaxPaidInFlags(paxPaid.slice(0, paxNumForForm))}/{paxNumForForm} pagato
           </p>
           <p
             style={{
@@ -570,16 +674,34 @@ export function SerataReservationFormBody({
               const method = paxPaymentMethods[i] ?? "contanti";
               return (
                 <div key={i} style={{ display: "flex", flexDirection: "column", gap: 6, minWidth: 0 }}>
-                  <span
+                  <div
                     style={{
-                      fontSize: 11,
-                      color: "var(--muted)",
-                      fontWeight: 600,
-                      letterSpacing: "0.02em",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: "var(--space-2)",
+                      minWidth: 0,
+                      width: "100%",
                     }}
                   >
-                    #{i + 1}
-                  </span>
+                    <span
+                      style={{
+                        fontSize: 11,
+                        color: "var(--muted)",
+                        fontWeight: 600,
+                        letterSpacing: "0.02em",
+                      }}
+                    >
+                      #{i + 1}
+                    </span>
+                    <PaxPaidCheckbox
+                      idPrefix={idPrefix}
+                      index={i}
+                      paxPaid={paxPaid}
+                      setPaxPaid={setPaxPaid}
+                      submitting={submitting}
+                    />
+                  </div>
                   <div
                     role="group"
                     aria-label={`Pagamento pax ${i + 1}`}

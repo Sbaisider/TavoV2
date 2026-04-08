@@ -10,6 +10,8 @@ export type RuntimeVenueHoverPayload = {
   pr: string;
   /** Totale da `pax_prices_json` se presente; altrimenti "—". */
   totalDisplay: string;
+  /** Es. "10/15 pagato" da `pax_paid_json`; null se non applicabile. */
+  paidDisplay: string | null;
 };
 
 type Props = {
@@ -78,6 +80,11 @@ export function RuntimeVenueHoverTooltip({ payload, clientX, clientY }: Props) {
         {" · "}
         PR: <span style={{ color: "var(--text)" }}>{payload.pr}</span>
       </div>
+      {payload.paidDisplay ? (
+        <div style={{ color: "var(--muted, #94a3b8)" }}>
+          Pagato: <span style={{ color: "var(--text)" }}>{payload.paidDisplay}</span>
+        </div>
+      ) : null}
       <div style={{ color: "var(--muted, #94a3b8)" }}>
         Totale: <span style={{ color: "var(--text)" }}>{payload.totalDisplay}</span>
       </div>

@@ -33,6 +33,7 @@ const patchDetailsSchema = z.object({
   zone: z.string().nullable().optional(),
   paxPaymentMethods: z.array(z.enum(["carta", "contanti"])).nullable().optional(),
   paxPrices: z.array(z.coerce.number()).nullable().optional(),
+  paxPaid: z.array(z.boolean()).nullable().optional(),
 });
 
 function mapUpdateErrorToResponse(
@@ -207,6 +208,10 @@ export async function PATCH(
   if (d.paxPrices === null) {
     paxPrices = null;
   }
+  let paxPaid: boolean[] | null | undefined = d.paxPaid ?? undefined;
+  if (d.paxPaid === null) {
+    paxPaid = null;
+  }
 
   const result = await reservationsService.updateReservation(tenant.id, reservationId, {
     venueTableId: d.venueTableId.trim(),
@@ -217,6 +222,7 @@ export async function PATCH(
     zone: d.zone,
     paxPaymentMethods,
     paxPrices,
+    paxPaid,
   });
 
   if (result.ok) {

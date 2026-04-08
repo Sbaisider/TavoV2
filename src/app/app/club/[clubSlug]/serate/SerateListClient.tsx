@@ -141,7 +141,19 @@ export function SerateListClient({ clubSlug, tenantId, initialEvents, initialFor
     if (data?.ok && Array.isArray(data.data)) setEvents(data.data);
   }
 
-  async function handleTransition(eventId: string, newStatus: "open" | "closed") {
+  async function handleTransition(eventId: string, newStatus: "open" | "closed", eventName: string) {
+    const label = eventName.trim() || "questa serata";
+    const openMsg =
+      `Aprire la serata «${label}»? Potrai gestire tavoli, prenotazioni e stato live. ` +
+      "Per ogni club può esserci una sola serata aperta.";
+    const closeMsg =
+      `Chiudere la serata «${label}»? Non sarà più possibile aggiungere o modificare prenotazioni ` +
+      "né aggiornare lo stato live sui tavoli; potrai solo consultare i dati.";
+    if (newStatus === "open") {
+      if (!window.confirm(openMsg)) return;
+    } else {
+      if (!window.confirm(closeMsg)) return;
+    }
     setTransitioningId(eventId);
     try {
       const res = await fetch(`/api/events/${eventId}/transition`, {
@@ -396,7 +408,7 @@ export function SerateListClient({ clubSlug, tenantId, initialEvents, initialFor
                                   type="button"
                                   className={`btn small ${dash.actPrimary}`}
                                   disabled={!!transitioningId}
-                                  onClick={() => handleTransition(ev.id, "open")}
+                                  onClick={() => handleTransition(ev.id, "open", ev.name)}
                                 >
                                   {transitioningId === ev.id ? "..." : "Apri"}
                                 </button>
@@ -406,7 +418,7 @@ export function SerateListClient({ clubSlug, tenantId, initialEvents, initialFor
                                   type="button"
                                   className={`btn small ${dash.actPrimary}`}
                                   disabled={!!transitioningId}
-                                  onClick={() => handleTransition(ev.id, "closed")}
+                                  onClick={() => handleTransition(ev.id, "closed", ev.name)}
                                 >
                                   {transitioningId === ev.id ? "..." : "Chiudi"}
                                 </button>

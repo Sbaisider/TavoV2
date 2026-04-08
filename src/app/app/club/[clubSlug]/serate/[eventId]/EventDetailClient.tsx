@@ -32,6 +32,17 @@ export function EventDetailClient({ event, format, locationName, clubSlug, canMa
   const [error, setError] = useState<string | null>(null);
 
   async function handleTransition(newStatus: "open" | "closed") {
+    const openMsg =
+      "Aprire questa serata? Potrai gestire tavoli, prenotazioni e stato live. " +
+      "Ricorda che per ogni club può esserci una sola serata aperta.";
+    const closeMsg =
+      "Chiudere questa serata? Non sarà più possibile aggiungere o modificare prenotazioni " +
+      "né aggiornare lo stato live sui tavoli; potrai solo consultare i dati.";
+    if (newStatus === "open") {
+      if (!window.confirm(openMsg)) return;
+    } else {
+      if (!window.confirm(closeMsg)) return;
+    }
     setError(null);
     setTransitioning(true);
     try {

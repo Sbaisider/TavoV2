@@ -84,6 +84,7 @@ async function attachReservationMetaToVenueLiveRows(
       reservationStatus: TableReservation["status"];
       paxPaymentJson: string | null;
       paxPricesJson: string | null;
+      paxPaidJson: string | null;
     }
   >();
   for (const r of reservations) {
@@ -95,6 +96,7 @@ async function attachReservationMetaToVenueLiveRows(
           reservationStatus: r.status,
           paxPaymentJson: r.paxPaymentJson ?? null,
           paxPricesJson: r.paxPricesJson ?? null,
+          paxPaidJson: r.paxPaidJson ?? null,
         });
       }
     }
@@ -110,6 +112,7 @@ async function attachReservationMetaToVenueLiveRows(
         reservationStatus: null,
         paxPaymentJson: null,
         paxPricesJson: null,
+        paxPaidJson: null,
       };
     }
     return {
@@ -119,6 +122,7 @@ async function attachReservationMetaToVenueLiveRows(
       reservationStatus: meta.reservationStatus,
       paxPaymentJson: meta.paxPaymentJson,
       paxPricesJson: meta.paxPricesJson,
+      paxPaidJson: meta.paxPaidJson,
     };
   });
 }

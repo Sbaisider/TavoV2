@@ -9,9 +9,13 @@ import styles from "../../../club.module.css";
 import serateDash from "../SerateList.module.css";
 import cardStyles from "./SerataReservationRow.module.css";
 import { UnifiedVenueTableModal } from "@/components/floor-plan/UnifiedVenueTableModal";
-import { SerataReservationFormBody } from "./SerataReservationFormBody";
+import {
+  SerataReservationFormBody,
+  SerataReservationModalPaymentAside,
+} from "./SerataReservationFormBody";
 import { parsePaxFromInput, type PaxPaymentMethod } from "./serataReservationFormShared";
 import { sumPaxPricesFromReservationJson } from "@/lib/pax-prices-total";
+import { countPaxPaidFromJson } from "@/lib/pax-paid";
 
 function reservationStatusLabel(status: string): string {
   if (status === "RESERVED") return "Prenotato";
@@ -100,6 +104,7 @@ type Reservation = {
   zone?: string | null;
   paxPaymentJson?: string | null;
   paxPricesJson?: string | null;
+  paxPaidJson?: string | null;
   integrityState?: "VALID" | "INVALID";
   integrityIssues?: string[];
   operationalMatter?: "ACTIVE" | "CANCELLED" | "HISTORICAL";
@@ -249,6 +254,7 @@ export function EventTavoliSection({
   const [pax, setPax] = useState("");
   const [paxPaymentMethods, setPaxPaymentMethods] = useState<PaxPaymentMethod[]>([]);
   const [paxPrices, setPaxPrices] = useState<number[]>([]);
+  const [paxPaid, setPaxPaid] = useState<boolean[]>([]);
   const [bulkAllPrice, setBulkAllPrice] = useState("");
   const [notes, setNotes] = useState("");
   const [prName, setPrName] = useState("");
@@ -320,11 +326,14 @@ export function EventTavoliSection({
       ? paxPrices.slice(0, paxNumForForm).reduce((a, b) => a + (Number.isFinite(b) ? b : 0), 0)
       : 0;
 
+  const showCreatePaymentAside = paxNumForForm > 0;
+
   function resetCreateForm() {
     setGuestName("");
     setPax("");
     setPaxPaymentMethods([]);
     setPaxPrices([]);
+    setPaxPaid([]);
     setBulkAllPrice("");
     setNotes("");
     setPrName("");
@@ -366,6 +375,9 @@ export function EventTavoliSection({
 
   function renderReservationRow(r: Reservation) {
     const paySummary = formatPaxPaymentsSummary(r.paxPaymentJson, r.pax);
+    const paidFragment =
+      r.pax > 0 ? `${countPaxPaidFromJson(r.paxPaidJson ?? null, r.pax)}/${r.pax} pagato` : null;
+    const paymentDisplay = [paySummary, paidFragment].filter(Boolean).join(" · ") || null;
     const priceTotal = sumPaxPricesFromReservationJson(r.paxPricesJson ?? null, r.pax);
     const statusLabel = reservationStatusLabel(r.status);
     const tableCode = tables.find((t) => t.id === r.venueTableId)?.code ?? r.venueTableId;
@@ -466,7 +478,7 @@ export function EventTavoliSection({
                     </div>
                   </div>
                 ) : null}
-                {paySummary ? (
+                {paymentDisplay ? (
                   <div className={cardStyles.elencoHSeg}>
                     <span className={cardStyles.elencoIconWrap}>
                       <ElencoIconPayment />
@@ -474,7 +486,7 @@ export function EventTavoliSection({
                     <div className={cardStyles.elencoSegBody}>
                       <div className={`${cardStyles.paymentRow} ${cardStyles.paymentRowElencoH}`}>
                         <span className={cardStyles.paymentLabel}>Pagamento pax</span>
-                        <span className={cardStyles.paymentValue}>{paySummary}</span>
+                        <span className={cardStyles.paymentValue}>{paymentDisplay}</span>
                       </div>
                     </div>
                   </div>
@@ -571,11 +583,11 @@ export function EventTavoliSection({
                     </div>
                   </div>
                 ) : null}
-                {paySummary ? (
+                {paymentDisplay ? (
                   <div className={tierWrap}>
                     <div className={cardStyles.paymentRow}>
                       <span className={cardStyles.paymentLabel}>Pagamento pax</span>
-                      <span className={cardStyles.paymentValue}>{paySummary}</span>
+                      <span className={cardStyles.paymentValue}>{paymentDisplay}</span>
                     </div>
                   </div>
                 ) : null}
@@ -661,6 +673,7 @@ export function EventTavoliSection({
       zone: zone.trim() || null,
       paxPaymentMethods: paxNum > 0 ? paxPaymentMethods.slice(0, paxNum) : undefined,
       paxPrices: paxNum > 0 ? paxPrices.slice(0, paxNum) : undefined,
+      paxPaid: paxNum > 0 ? paxPaid.slice(0, paxNum) : undefined,
     };
     try {
       const res = await fetch(`/api/club/${encodeURIComponent(clubSlug)}/reservations`, {
@@ -738,6 +751,7 @@ export function EventTavoliSection({
               className={`btn small ${serateDash.actNeutral}`}
               onClick={() => {
                 setError(null);
+                resetCreateForm();
                 setCreateModalOpen(true);
               }}
             >
@@ -823,97 +837,154 @@ export function EventTavoliSection({
             }}
           >
             <div
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby="event-tavoli-new-modal-title"
-              className={`${styles.card} ${styles.serataEventDetailCard} ${styles.serataReservationShell}`}
               style={{
+                display: "flex",
+                flexDirection: "row",
+                flexWrap: "wrap",
+                alignItems: "flex-start",
+                justifyContent: "center",
+                gap: "var(--space-2)",
+                maxWidth: "min(92rem, 100%)",
                 width: "100%",
-                maxWidth: "min(52rem, 100%)",
-                maxHeight: "min(90vh, 720px)",
-                overflowY: "auto",
-                overscrollBehavior: "contain",
-                position: "relative",
-                margin: "auto",
+                boxSizing: "border-box",
               }}
               onMouseDown={(e) => e.stopPropagation()}
             >
               <div
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="event-tavoli-new-modal-title"
+                className={`${styles.card} ${styles.serataEventDetailCard} ${styles.serataReservationShell} ${styles.serataModalDarkScroll}`}
                 style={{
-                  display: "flex",
-                  alignItems: "flex-start",
-                  justifyContent: "space-between",
-                  gap: "var(--space-3)",
-                  marginBottom: "var(--space-4)",
-                  paddingBottom: "var(--space-3)",
-                  borderBottom: "1px solid color-mix(in srgb, var(--line) 70%, transparent)",
+                  width: "100%",
+                  maxWidth: showCreatePaymentAside ? "min(40rem, 100%)" : "min(52rem, 100%)",
+                  flex: showCreatePaymentAside ? "1 1 20rem" : "1 1 52rem",
+                  maxHeight: "min(90vh, 720px)",
+                  overflowY: "auto",
+                  overscrollBehavior: "contain",
+                  position: "relative",
+                  margin: showCreatePaymentAside ? 0 : "auto",
                 }}
+                onMouseDown={(e) => e.stopPropagation()}
               >
-                <h3
-                  id="event-tavoli-new-modal-title"
-                  className={styles.serataReservationHead}
-                  style={{ margin: 0, flex: 1 }}
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "flex-start",
+                    justifyContent: "space-between",
+                    gap: "var(--space-3)",
+                    marginBottom: "var(--space-4)",
+                    paddingBottom: "var(--space-3)",
+                    borderBottom: "1px solid color-mix(in srgb, var(--line) 70%, transparent)",
+                  }}
                 >
-                  Nuova prenotazione
-                </h3>
-                <span className={serateDash.cellActions} style={{ flexShrink: 0 }}>
-                  <button
-                    type="button"
-                    className={`btn small ${serateDash.actNeutral}`}
-                    aria-label="Chiudi"
-                    disabled={submitting}
-                    onClick={closeCreateModal}
+                  <h3
+                    id="event-tavoli-new-modal-title"
+                    className={styles.serataReservationHead}
+                    style={{ margin: 0, flex: 1 }}
                   >
-                    ✕
-                  </button>
-                </span>
+                    Nuova prenotazione
+                  </h3>
+                  <span className={serateDash.cellActions} style={{ flexShrink: 0 }}>
+                    <button
+                      type="button"
+                      className={`btn small ${serateDash.actNeutral}`}
+                      aria-label="Chiudi"
+                      disabled={submitting}
+                      onClick={closeCreateModal}
+                    >
+                      ✕
+                    </button>
+                  </span>
+                </div>
+                <SerataReservationFormBody
+                  modalLayout
+                  modalPaymentAside={showCreatePaymentAside}
+                  idPrefix="event-tavoli-new"
+                  tablesSortedForSelect={tablesSortedForSelect}
+                  venueTableId={venueTableId}
+                  setVenueTableId={setVenueTableId}
+                  clienteFieldLabel="Nome prenotazione / ospite"
+                  guestName={guestName}
+                  setGuestName={setGuestName}
+                  locationZoneNames={locationZoneNames}
+                  zoneConfigHint={zoneConfigHint}
+                  zone={zone}
+                  setZone={setZone}
+                  prName={prName}
+                  setPrName={setPrName}
+                  pax={pax}
+                  onPaxInputChange={(v) => setPax(v)}
+                  paxNumForForm={paxNumForForm}
+                  paxPaymentMethods={paxPaymentMethods}
+                  setPaxPaymentMethods={setPaxPaymentMethods}
+                  paxPrices={paxPrices}
+                  setPaxPrices={setPaxPrices}
+                  bulkAllPrice={bulkAllPrice}
+                  setBulkAllPrice={setBulkAllPrice}
+                  setAllPaxPayment={setAllPaxPayment}
+                  applyBulkPriceToAllPax={applyBulkPriceToAllPax}
+                  paxPaymentCartaCount={paxPaymentCartaCount}
+                  paxPaymentContantiCount={paxPaymentContantiCount}
+                  paxPricesSubtotal={paxPricesSubtotal}
+                  paxPaid={paxPaid}
+                  setPaxPaid={setPaxPaid}
+                  notes={notes}
+                  setNotes={setNotes}
+                  error={error}
+                  submitting={submitting}
+                  onSubmit={handleSubmitReservation}
+                  submitLabel="Crea prenotazione"
+                  extraActions={
+                    <button
+                      type="button"
+                      className={`btn small ${serateDash.actNeutral}`}
+                      disabled={submitting}
+                      onClick={closeCreateModal}
+                    >
+                      Annulla
+                    </button>
+                  }
+                />
               </div>
-              <SerataReservationFormBody
-                modalLayout
-                idPrefix="event-tavoli-new"
-                tablesSortedForSelect={tablesSortedForSelect}
-                venueTableId={venueTableId}
-                setVenueTableId={setVenueTableId}
-                clienteFieldLabel="Nome prenotazione / ospite"
-                guestName={guestName}
-                setGuestName={setGuestName}
-                locationZoneNames={locationZoneNames}
-                zoneConfigHint={zoneConfigHint}
-                zone={zone}
-                setZone={setZone}
-                prName={prName}
-                setPrName={setPrName}
-                pax={pax}
-                onPaxInputChange={(v) => setPax(v)}
-                paxNumForForm={paxNumForForm}
-                paxPaymentMethods={paxPaymentMethods}
-                setPaxPaymentMethods={setPaxPaymentMethods}
-                paxPrices={paxPrices}
-                setPaxPrices={setPaxPrices}
-                bulkAllPrice={bulkAllPrice}
-                setBulkAllPrice={setBulkAllPrice}
-                setAllPaxPayment={setAllPaxPayment}
-                applyBulkPriceToAllPax={applyBulkPriceToAllPax}
-                paxPaymentCartaCount={paxPaymentCartaCount}
-                paxPaymentContantiCount={paxPaymentContantiCount}
-                paxPricesSubtotal={paxPricesSubtotal}
-                notes={notes}
-                setNotes={setNotes}
-                error={error}
-                submitting={submitting}
-                onSubmit={handleSubmitReservation}
-                submitLabel="Crea prenotazione"
-                extraActions={
-                  <button
-                    type="button"
-                    className={`btn small ${serateDash.actNeutral}`}
-                    disabled={submitting}
-                    onClick={closeCreateModal}
-                  >
-                    Annulla
-                  </button>
-                }
-              />
+              {showCreatePaymentAside ? (
+                <aside
+                  aria-label="Pagamento per pax"
+                  className={`${styles.card} ${styles.serataEventDetailCard} ${styles.serataReservationShell} ${styles.serataModalDarkScroll}`}
+                  style={{
+                    flex: "1 1 22rem",
+                    maxWidth: "min(24rem, 100%)",
+                    width: "100%",
+                    maxHeight: "min(90vh, 720px)",
+                    overflowY: "auto",
+                    overscrollBehavior: "contain",
+                    position: "relative",
+                    margin: 0,
+                  }}
+                  onMouseDown={(e) => e.stopPropagation()}
+                >
+                  <SerataReservationModalPaymentAside
+                    idPrefix="event-tavoli-new"
+                    paxNumForForm={paxNumForForm}
+                    paxPaymentMethods={paxPaymentMethods}
+                    setPaxPaymentMethods={setPaxPaymentMethods}
+                    paxPrices={paxPrices}
+                    setPaxPrices={setPaxPrices}
+                    bulkAllPrice={bulkAllPrice}
+                    setBulkAllPrice={setBulkAllPrice}
+                    setAllPaxPayment={setAllPaxPayment}
+                    applyBulkPriceToAllPax={applyBulkPriceToAllPax}
+                    paxPaymentCartaCount={paxPaymentCartaCount}
+                    paxPaymentContantiCount={paxPaymentContantiCount}
+                    paxPricesSubtotal={paxPricesSubtotal}
+                    paxPaid={paxPaid}
+                    setPaxPaid={setPaxPaid}
+                    submitting={submitting}
+                    fieldsetHeightFull={false}
+                    paymentListMaxHeight={false}
+                  />
+                </aside>
+              ) : null}
             </div>
           </div>,
           document.body

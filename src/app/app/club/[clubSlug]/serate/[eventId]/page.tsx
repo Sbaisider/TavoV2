@@ -48,6 +48,7 @@ function reservationToModalPayload(r: TableReservationWithIntegrity): UnifiedVen
     zone: r.zone ?? null,
     paxPaymentJson: r.paxPaymentJson ?? null,
     paxPricesJson: r.paxPricesJson ?? null,
+    paxPaidJson: r.paxPaidJson ?? null,
     status: r.status,
     integrityState: r.integrityState,
     integrityIssues: r.integrityIssues,

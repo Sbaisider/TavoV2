@@ -17,6 +17,7 @@ export type InsertTableReservation = Pick<
   | "zone"
   | "paxPaymentJson"
   | "paxPricesJson"
+  | "paxPaidJson"
   | "createdAt"
   | "updatedAt"
 >;
@@ -137,6 +138,7 @@ export async function updateDetailsForTenant(
     zone: string | null;
     paxPaymentJson: string | null;
     paxPricesJson: string | null;
+    paxPaidJson: string | null;
     updatedAt: string;
   }
 ): Promise<boolean> {

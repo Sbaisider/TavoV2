@@ -23,6 +23,182 @@
   gap: var(--space-6);
 }
 
+/* Pill header: switcher locale + «Torna all'area personale» — stesso linguaggio visivo */
+.clubHeaderPill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: 38px;
+  padding: 0 var(--space-4);
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--accent) 44%, var(--line));
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  line-height: 1.2;
+  text-decoration: none;
+  cursor: pointer;
+  font-family: inherit;
+  transition:
+    background 0.18s ease,
+    border-color 0.18s ease,
+    color 0.18s ease,
+    box-shadow 0.18s ease;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.clubHeaderPill:hover {
+  border-color: color-mix(in srgb, var(--accent) 62%, var(--line));
+  background: rgba(212, 175, 55, 0.1);
+  color: var(--text);
+}
+
+.clubHeaderPill:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 55%, transparent);
+  outline-offset: 2px;
+}
+
+.clubSpaceSwitcherRoot {
+  position: relative;
+}
+
+.clubSpaceTrigger {
+  gap: 10px;
+  padding-left: var(--space-3);
+  padding-right: var(--space-3);
+}
+
+.clubSpaceTriggerIcon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: color-mix(in srgb, var(--accent) 75%, var(--muted));
+}
+
+.clubSpaceTriggerLabel {
+  max-width: 14rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.clubSpaceTriggerChevron {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-left: 2px;
+  color: var(--muted);
+  transition: transform 0.22s ease;
+}
+
+.clubSpaceTriggerOpen .clubSpaceTriggerChevron {
+  transform: rotate(180deg);
+}
+
+.clubSpaceMenu {
+  position: absolute;
+  top: calc(100% + var(--space-2));
+  left: 0;
+  min-width: min(288px, calc(100vw - var(--space-8)));
+  padding: var(--space-2);
+  background: linear-gradient(165deg, #14182a 0%, #0c0f1a 52%, #090b14 100%);
+  border: 1px solid color-mix(in srgb, var(--line) 88%, transparent);
+  border-radius: var(--r-l);
+  box-shadow:
+    0 22px 56px rgba(0, 0, 0, 0.48),
+    inset 0 1px 0 rgba(255, 255, 255, 0.045);
+  z-index: 100;
+}
+
+.clubSpaceMenuSection {
+  padding: var(--space-2) var(--space-3) var(--space-1);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.clubSpaceMenuItem {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  padding: var(--space-3);
+  border: none;
+  border-radius: var(--r-m);
+  background: transparent;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+  font-family: inherit;
+  line-height: 1.25;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+  box-sizing: border-box;
+}
+
+.clubSpaceMenuItem:hover {
+  background: rgba(212, 175, 55, 0.1);
+  color: var(--text);
+}
+
+.clubSpaceMenuItem:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 50%, transparent);
+  outline-offset: -2px;
+}
+
+.clubSpaceMenuItemIcon {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--r-m);
+  background: rgba(255, 255, 255, 0.055);
+  border: 1px solid color-mix(in srgb, var(--line) 75%, transparent);
+  color: color-mix(in srgb, var(--accent) 65%, var(--muted));
+}
+
+.clubSpaceMenuItem:hover .clubSpaceMenuItemIcon {
+  border-color: color-mix(in srgb, var(--accent) 28%, var(--line));
+  color: color-mix(in srgb, var(--accent) 88%, #fff);
+}
+
+.clubSpaceMenuDivider {
+  height: 1px;
+  margin: var(--space-2) var(--space-1);
+  background: color-mix(in srgb, var(--line) 85%, transparent);
+}
+
+.clubSpaceMenuLoading {
+  padding: var(--space-3);
+  padding-left: calc(var(--space-3) + 34px + var(--space-3));
+  font-size: 13px;
+  color: var(--muted);
+  font-weight: 500;
+}
+
+@media (max-width: 640px) {
+  .clubHeaderPill {
+    padding: 0 var(--space-3);
+    font-size: 13px;
+    min-height: 36px;
+  }
+
+  .clubSpaceTriggerLabel {
+    max-width: 9rem;
+  }
+}
+
 .clubBadge {
   font-size: 12px;
   font-weight: 600;
@@ -37,6 +213,71 @@
   min-height: 0;
 }
 
+.clubSidebarWrap {
+  flex-shrink: 0;
+  width: 240px;
+  overflow: hidden;
+  border-right: 1px solid var(--line);
+  background: var(--bg-elev);
+  transition: width 0.32s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.clubSidebarWrapCollapsed {
+  width: 0;
+  border-right-width: 0;
+}
+
+.clubSidebarWrap .sidebar {
+  width: 100%;
+  min-width: 240px;
+  border-right: none;
+  box-sizing: border-box;
+}
+
+.clubSidebarToggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-left: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--r-m);
+  border: 1px solid color-mix(in srgb, var(--line) 85%, transparent);
+  background: rgba(255, 255, 255, 0.035);
+  color: var(--muted);
+  font: inherit;
+  cursor: pointer;
+  transition:
+    background 0.18s ease,
+    color 0.18s ease,
+    border-color 0.18s ease,
+    box-shadow 0.18s ease;
+}
+
+.clubSidebarToggle:hover {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 35%, var(--line));
+  background: rgba(212, 175, 55, 0.08);
+}
+
+.clubSidebarToggle:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 65%, transparent);
+  outline-offset: 2px;
+}
+
+.clubSidebarToggleIcon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.clubSidebarToggleLabel {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
 .sidebar {
   width: 240px;
   flex-shrink: 0;
@@ -47,16 +288,36 @@
 
 .main {
   flex: 1;
+  min-width: 0;
   overflow: auto;
   padding: var(--space-8);
 }
 
 @media (max-width: 768px) {
+  .clubSidebarWrap:not(.clubSidebarWrapCollapsed) {
+    width: 200px;
+  }
+
+  .clubSidebarWrap .sidebar {
+    min-width: 200px;
+  }
+
   .sidebar {
     width: 200px;
   }
+
+  .clubSidebarToggleLabel {
+    display: none;
+  }
+
   .main {
     padding: var(--space-6);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .clubSidebarWrap {
+    transition: none;
   }
 }
 
@@ -348,6 +609,33 @@
 
 .serataReservationShell {
   margin-top: var(--space-6);
+}
+
+/* Modali prenotazione / pagamento: scrollbar coerente col tema scuro (Firefox + Chromium/Safari) */
+.serataModalDarkScroll {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--line) 75%, #000) rgba(0, 0, 0, 0.45);
+}
+
+.serataModalDarkScroll::-webkit-scrollbar {
+  width: 9px;
+}
+
+.serataModalDarkScroll::-webkit-scrollbar-track {
+  background: rgba(0, 0, 0, 0.35);
+  border-radius: 999px;
+}
+
+.serataModalDarkScroll::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--line) 70%, #1a1f33);
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+.serataModalDarkScroll::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--muted) 55%, #2a3148);
+  background-clip: content-box;
 }
 
 .serataReservationShell .fieldInput,

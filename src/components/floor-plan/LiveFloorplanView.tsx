@@ -37,6 +37,7 @@ import {
   type RuntimeTableObstacle,
 } from "@/lib/serata-runtime-table-geometry";
 import { sumPaxPricesFromReservationJson } from "@/lib/pax-prices-total";
+import { countPaxPaidFromJson } from "@/lib/pax-paid";
 import {
   groupReservationsByVenueTableId,
   reservationEligibleForMapOverlay,
@@ -251,12 +252,17 @@ function buildVenueHoverPayload(
     sum != null
       ? sum.toLocaleString("it-IT", { style: "currency", currency: "EUR" })
       : "—";
+  const paidDisplay =
+    paxForTotal > 0
+      ? `${countPaxPaidFromJson(live.paxPaidJson ?? null, paxForTotal)}/${paxForTotal} pagato`
+      : null;
   return {
     code: vt.code,
     guest,
     pax,
     pr,
     totalDisplay,
+    paidDisplay,
   };
 }
 

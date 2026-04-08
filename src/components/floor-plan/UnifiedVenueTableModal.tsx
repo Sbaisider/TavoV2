@@ -703,16 +703,17 @@ export function UnifiedVenueTableModal(props: UnifiedVenueTableModalProps) {
           >
             {title}
           </h3>
-          <button
-            type="button"
-            className="btn small"
-            aria-label="Chiudi"
-            disabled={submitting || deletingReservation}
-            onClick={props.onClose}
-            style={{ flexShrink: 0 }}
-          >
-            ✕
-          </button>
+          <span className={serateDash.cellActions} style={{ flexShrink: 0 }}>
+            <button
+              type="button"
+              className={`btn small ${serateDash.actNeutral}`}
+              aria-label="Chiudi"
+              disabled={submitting || deletingReservation}
+              onClick={props.onClose}
+            >
+              ✕
+            </button>
+          </span>
         </div>
         <SerataReservationFormBody
           modalLayout

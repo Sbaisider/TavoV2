@@ -632,27 +632,29 @@ export function EventTavoliSection({
           </div>
           {canManage && (
             <div className={cardStyles.actions}>
-              {r.operationalMatter === "ACTIVE" && (
+              <span className={serateDash.cellActions}>
+                {r.operationalMatter === "ACTIVE" && (
+                  <button
+                    type="button"
+                    className={`btn small ${serateDash.actPrimary}`}
+                    onClick={() => {
+                      setActionError(null);
+                      setEditingReservation(r);
+                    }}
+                    disabled={submitting}
+                  >
+                    Modifica
+                  </button>
+                )}
                 <button
                   type="button"
-                  className={cardStyles.btnTech}
-                  onClick={() => {
-                    setActionError(null);
-                    setEditingReservation(r);
-                  }}
+                  className={`btn small ${serateDash.actDanger}`}
+                  onClick={() => void handleDeleteReservation(r.id)}
                   disabled={submitting}
                 >
-                  Modifica
+                  Elimina
                 </button>
-              )}
-              <button
-                type="button"
-                className={`${cardStyles.btnTech} ${cardStyles.btnTechDanger}`}
-                onClick={() => void handleDeleteReservation(r.id)}
-                disabled={submitting}
-              >
-                Elimina
-              </button>
+              </span>
             </div>
           )}
         </div>
@@ -866,16 +868,17 @@ export function EventTavoliSection({
                 >
                   Nuova prenotazione
                 </h3>
-                <button
-                  type="button"
-                  className="btn small"
-                  aria-label="Chiudi"
-                  disabled={submitting}
-                  onClick={closeCreateModal}
-                  style={{ flexShrink: 0 }}
-                >
-                  ✕
-                </button>
+                <span className={serateDash.cellActions} style={{ flexShrink: 0 }}>
+                  <button
+                    type="button"
+                    className={`btn small ${serateDash.actNeutral}`}
+                    aria-label="Chiudi"
+                    disabled={submitting}
+                    onClick={closeCreateModal}
+                  >
+                    ✕
+                  </button>
+                </span>
               </div>
               <SerataReservationFormBody
                 modalLayout
@@ -886,6 +889,8 @@ export function EventTavoliSection({
                 clienteFieldLabel="Nome prenotazione / ospite"
                 guestName={guestName}
                 setGuestName={setGuestName}
+                locationZoneNames={locationZoneNames}
+                zoneConfigHint={zoneConfigHint}
                 zone={zone}
                 setZone={setZone}
                 prName={prName}

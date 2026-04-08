@@ -192,11 +192,6 @@ export function SerateListClient({ clubSlug, tenantId, initialEvents, initialFor
       <header className={dash.hero}>
         <div className={dash.heroText}>
           <h1 className={dash.heroTitle}>Serate</h1>
-          <p className={dash.heroMeta}>
-            {events.length === 0
-              ? "Nessuna serata in elenco."
-              : `${events.length} ${events.length === 1 ? "serata" : "serate"} nel club.`}
-          </p>
         </div>
         {canManage ? (
           <div className={dash.heroActions}>

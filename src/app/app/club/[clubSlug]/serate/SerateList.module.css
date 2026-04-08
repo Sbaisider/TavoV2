@@ -76,43 +76,11 @@
 
   position: relative;
 
-  padding-left: calc(var(--space-8) + var(--space-3));
+  padding-left: 0;
 
   min-width: 0;
 
   flex: 1;
-
-}
-
-
-
-.heroText::before {
-
-  content: "";
-
-  position: absolute;
-
-  left: 0;
-
-  top: 0.15em;
-
-  bottom: 0.35em;
-
-  width: 3px;
-
-  border-radius: 2px;
-
-  background: linear-gradient(
-
-    180deg,
-
-    color-mix(in srgb, var(--accent) 92%, transparent) 0%,
-
-    color-mix(in srgb, var(--accent) 30%, transparent) 100%
-
-  );
-
-  opacity: 0.95;
 
 }
 

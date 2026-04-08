@@ -5,7 +5,10 @@ import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import clubStyles from "@/app/app/club/club.module.css";
 import serateDash from "@/app/app/club/[clubSlug]/serate/SerateList.module.css";
-import { SerataReservationFormBody } from "@/app/app/club/[clubSlug]/serate/[eventId]/SerataReservationFormBody";
+import {
+  SerataReservationFormBody,
+  SerataReservationModalPaymentAside,
+} from "@/app/app/club/[clubSlug]/serate/[eventId]/SerataReservationFormBody";
 import type { SerataReservationFormTableOption } from "@/app/app/club/[clubSlug]/serate/[eventId]/SerataReservationFormBody";
 import { liveRowPropsSyncKey, type LiveRow } from "@/lib/live-row";
 import { buildPaymentSummaryForLiveFromReservation } from "@/lib/reservation-live-display";
@@ -265,22 +268,6 @@ export function UnifiedVenueTableModal(props: UnifiedVenueTableModalProps) {
     reservationCreateFromLiveRow ? liveRowPropsSyncKey(reservationCreateFromLiveRow) : "",
     venueLiveWalkInRow ? liveRowPropsSyncKey(venueLiveWalkInRow) : "",
   ]);
-
-  useEffect(() => {
-    if (!props.open) return;
-    const needsPaxPad = reservationCreateFromLiveRow != null || venueLiveWalkInRow != null;
-    if (!needsPaxPad) return;
-    setPaxPaymentMethods((prev) => {
-      const next = prev.slice(0, paxNumForForm);
-      while (next.length < paxNumForForm) next.push("contanti");
-      return next;
-    });
-    setPaxPrices((prev) => {
-      const next = prev.slice(0, paxNumForForm);
-      while (next.length < paxNumForForm) next.push(0);
-      return next;
-    });
-  }, [props.open, paxNumForForm, reservationCreateFromLiveRow, venueLiveWalkInRow]);
 
   useEffect(() => {
     if (!props.open) return;
@@ -653,6 +640,8 @@ export function UnifiedVenueTableModal(props: UnifiedVenueTableModalProps) {
     : null;
 
   const lockedCode = venueWalkInMode ? tableCode : undefined;
+  const reservationEditPaymentAside = Boolean(props.reservation);
+  const showPaymentAside = reservationEditPaymentAside && paxNumForForm > 0;
 
   return createPortal(
     <div
@@ -675,13 +664,28 @@ export function UnifiedVenueTableModal(props: UnifiedVenueTableModalProps) {
       onMouseDown={handleBackdropMouseDown}
     >
       <div
+        style={{
+          display: "flex",
+          flexDirection: "row",
+          flexWrap: "wrap",
+          alignItems: "flex-start",
+          justifyContent: "center",
+          gap: "var(--space-4)",
+          maxWidth: "min(92rem, 100%)",
+          width: "100%",
+          boxSizing: "border-box",
+        }}
+        onMouseDown={(e) => e.stopPropagation()}
+      >
+      <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="unified-venue-table-modal-title"
         className={`${clubStyles.card} ${clubStyles.serataEventDetailCard} ${clubStyles.serataReservationShell}`}
         style={{
           width: "100%",
-          maxWidth: "min(52rem, 100%)",
+          maxWidth: showPaymentAside ? "min(40rem, 100%)" : "min(52rem, 100%)",
+          flex: showPaymentAside ? "1 1 20rem" : "1 1 52rem",
           maxHeight: "min(90vh, 720px)",
           overflowY: "auto",
           overscrollBehavior: "contain",
@@ -722,6 +726,7 @@ export function UnifiedVenueTableModal(props: UnifiedVenueTableModalProps) {
         </div>
         <SerataReservationFormBody
           modalLayout
+          modalPaymentAside={reservationEditPaymentAside}
           idPrefix="unified-venue-modal"
           tablesSortedForSelect={tablesSortedForSelect}
           venueTableId={venueTableId}
@@ -736,10 +741,7 @@ export function UnifiedVenueTableModal(props: UnifiedVenueTableModalProps) {
           prName={prName}
           setPrName={setPrName}
           pax={pax}
-          onPaxInputChange={(v) => {
-            setPax(v);
-            syncPaxArraysLength(parsePaxFromInput(v));
-          }}
+          onPaxInputChange={(v) => setPax(v)}
           paxNumForForm={paxNumForForm}
           paxPaymentMethods={paxPaymentMethods}
           setPaxPaymentMethods={setPaxPaymentMethods}
@@ -788,6 +790,43 @@ export function UnifiedVenueTableModal(props: UnifiedVenueTableModalProps) {
             </>
           }
         />
+      </div>
+      {showPaymentAside ? (
+        <aside
+          aria-label="Pagamento per pax"
+          className={`${clubStyles.card} ${clubStyles.serataEventDetailCard} ${clubStyles.serataReservationShell}`}
+          style={{
+            flex: "1 1 22rem",
+            maxWidth: "min(24rem, 100%)",
+            width: "100%",
+            maxHeight: "min(90vh, 720px)",
+            overflowY: "auto",
+            overscrollBehavior: "contain",
+            position: "relative",
+            margin: "auto",
+          }}
+          onMouseDown={(e) => e.stopPropagation()}
+        >
+          <SerataReservationModalPaymentAside
+            idPrefix="unified-venue-modal"
+            paxNumForForm={paxNumForForm}
+            paxPaymentMethods={paxPaymentMethods}
+            setPaxPaymentMethods={setPaxPaymentMethods}
+            paxPrices={paxPrices}
+            setPaxPrices={setPaxPrices}
+            bulkAllPrice={bulkAllPrice}
+            setBulkAllPrice={setBulkAllPrice}
+            setAllPaxPayment={setAllPaxPayment}
+            applyBulkPriceToAllPax={applyBulkPriceToAllPax}
+            paxPaymentCartaCount={paxPaymentCartaCount}
+            paxPaymentContantiCount={paxPaymentContantiCount}
+            paxPricesSubtotal={paxPricesSubtotal}
+            submitting={submitting}
+            fieldsetHeightFull={false}
+            paymentListMaxHeight={false}
+          />
+        </aside>
+      ) : null}
       </div>
     </div>,
     document.body

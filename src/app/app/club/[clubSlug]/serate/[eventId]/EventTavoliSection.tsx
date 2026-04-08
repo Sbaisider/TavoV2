@@ -291,23 +291,6 @@ export function EventTavoliSection({
     [groupReservationsByZone, reservations, tables]
   );
 
-  function syncPaxArraysLength(nextPax: number) {
-    setPaxPaymentMethods((prev) => {
-      const next = prev.slice(0, nextPax);
-      while (next.length < nextPax) {
-        next.push("contanti");
-      }
-      return next;
-    });
-    setPaxPrices((prev) => {
-      const next = prev.slice(0, nextPax);
-      while (next.length < nextPax) {
-        next.push(0);
-      }
-      return next;
-    });
-  }
-
   const paxNumForForm = parsePaxFromInput(pax);
 
   function setAllPaxPayment(method: PaxPaymentMethod) {
@@ -901,10 +884,7 @@ export function EventTavoliSection({
                 prName={prName}
                 setPrName={setPrName}
                 pax={pax}
-                onPaxInputChange={(v) => {
-                  setPax(v);
-                  syncPaxArraysLength(parsePaxFromInput(v));
-                }}
+                onPaxInputChange={(v) => setPax(v)}
                 paxNumForForm={paxNumForForm}
                 paxPaymentMethods={paxPaymentMethods}
                 setPaxPaymentMethods={setPaxPaymentMethods}

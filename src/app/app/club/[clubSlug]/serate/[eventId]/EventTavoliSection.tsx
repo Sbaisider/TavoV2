@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useBodyScrollLock } from "@/lib/body-scroll-lock";
 import { SERATA_LIVE_SYNC, SERATA_RESERVATIONS_SYNC, type SerataSyncDetail } from "@/lib/serata-sync-events";
 import styles from "../../../club.module.css";
+import serateDash from "../SerateList.module.css";
 import cardStyles from "./SerataReservationRow.module.css";
 import { UnifiedVenueTableModal } from "@/components/floor-plan/UnifiedVenueTableModal";
 import { SerataReservationFormBody } from "./SerataReservationFormBody";
@@ -746,23 +747,18 @@ export function EventTavoliSection({
           Tavoli e prenotazioni
         </h2>
         {canManage && tables.length > 0 ? (
-          <button
-            type="button"
-            className="btn btn-primary"
-            style={{
-              minHeight: 44,
-              padding: "0 var(--space-4)",
-              fontSize: "0.95rem",
-              fontWeight: 600,
-              boxShadow: "0 0 24px color-mix(in srgb, var(--accent) 28%, transparent)",
-            }}
-            onClick={() => {
-              setError(null);
-              setCreateModalOpen(true);
-            }}
-          >
-            Nuova prenotazione
-          </button>
+          <span className={serateDash.cellActions}>
+            <button
+              type="button"
+              className={`btn small ${serateDash.actNeutral}`}
+              onClick={() => {
+                setError(null);
+                setCreateModalOpen(true);
+              }}
+            >
+              Nuova prenotazione
+            </button>
+          </span>
         ) : null}
       </div>
       {reservationsIntegritySummary &&
@@ -920,8 +916,7 @@ export function EventTavoliSection({
                 extraActions={
                   <button
                     type="button"
-                    className="btn"
-                    style={{ height: 46, fontSize: "0.95rem" }}
+                    className={`btn small ${serateDash.actNeutral}`}
                     disabled={submitting}
                     onClick={closeCreateModal}
                   >

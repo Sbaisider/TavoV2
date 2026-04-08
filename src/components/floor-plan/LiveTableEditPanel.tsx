@@ -7,6 +7,7 @@ import type { EventExtraTable } from "@/db/schema";
 import { buildPaymentSummaryForLiveFromReservation } from "@/lib/reservation-live-display";
 import { parsePaxPaymentMethodsFromJson, type PaxPaymentMethod } from "@/lib/pax-payment";
 import styles from "../../app/app/club/club.module.css";
+import serateDash from "@/app/app/club/[clubSlug]/serate/SerateList.module.css";
 import { buildZoneSelectRows, zoneSelectShouldDisable } from "@/lib/location-zones-ui";
 
 export type { LiveRow };
@@ -790,15 +791,16 @@ export function LiveTableEditPanel({
                 disabled={saving}
                 style={{ maxWidth: "7.5rem", fontSize: 13, padding: "6px 10px", minHeight: 36 }}
               />
-              <button
-                type="button"
-                className="btn"
-                style={{ height: 36, minHeight: 36, fontSize: 12, padding: "0 14px" }}
-                onClick={applyBulkPriceToAllPax}
-                disabled={saving || paxNum <= 0}
-              >
-                Applica a tutti
-              </button>
+              <span className={serateDash.cellActions}>
+                <button
+                  type="button"
+                  className={`btn small ${serateDash.actNeutral}`}
+                  onClick={applyBulkPriceToAllPax}
+                  disabled={saving || paxNum <= 0}
+                >
+                  Applica a tutti
+                </button>
+              </span>
             </div>
             <div
               style={{
@@ -1044,21 +1046,23 @@ export function LiveTableEditPanel({
         )}
 
         {error && <p style={{ color: "var(--danger, #e74c3c)", fontSize: 14 }}>{error}</p>}
-        <div style={{ display: "flex", gap: "var(--space-2)", marginTop: "var(--space-2)" }}>
-          <button type="button" className="btn small" onClick={onClose}>
-            Chiudi
-          </button>
-          <button
-            type="submit"
-            className="btn primary"
-            disabled={
-              saving ||
-              (createVenueReservationMode && !canManageReservations) ||
-              (createVenueReservationMode && (!guestName.trim() || paxNum <= 0))
-            }
-          >
-            {saving ? "Salvataggio…" : createVenueReservationMode ? "Crea prenotazione" : "Salva"}
-          </button>
+        <div style={{ marginTop: "var(--space-2)" }}>
+          <span className={`${serateDash.cellActions} ${serateDash.cellActionsInlineStart}`}>
+            <button type="button" className={`btn small ${serateDash.actNeutral}`} onClick={onClose}>
+              Chiudi
+            </button>
+            <button
+              type="submit"
+              className={`btn small ${serateDash.actPrimary}`}
+              disabled={
+                saving ||
+                (createVenueReservationMode && !canManageReservations) ||
+                (createVenueReservationMode && (!guestName.trim() || paxNum <= 0))
+              }
+            >
+              {saving ? "Salvataggio…" : createVenueReservationMode ? "Crea prenotazione" : "Salva"}
+            </button>
+          </span>
         </div>
       </form>
     </div>

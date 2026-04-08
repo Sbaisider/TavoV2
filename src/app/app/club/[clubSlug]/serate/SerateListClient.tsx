@@ -1,9 +1,10 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import styles from "../../club.module.css";
+import dash from "./SerateList.module.css";
 
 type EventRow = {
   id: string;
@@ -34,6 +35,31 @@ const STATUS_STYLES: Record<string, { bg: string; text: string }> = {
   cancelled: { bg: "rgba(239, 68, 68, 0.25)", text: "#fca5a5" },
 };
 
+const STATUS_LABELS_IT: Record<string, string> = {
+  draft: "Bozza",
+  scheduled: "Programmata",
+  open: "Aperta",
+  closed: "Chiusa",
+  cancelled: "Annullata",
+};
+
+const FORMAT_FILTER_NONE = "__none__";
+
+function parseFilterDate(isoDate: string): Date | null {
+  const t = isoDate.trim();
+  if (!t) return null;
+  const parts = t.split("-").map((x) => parseInt(x, 10));
+  if (parts.length !== 3 || parts.some((n) => !Number.isFinite(n))) return null;
+  const [y, m, d] = parts;
+  return new Date(y, m - 1, d, 0, 0, 0, 0);
+}
+
+function endOfFilterDay(isoDate: string): Date | null {
+  const d = parseFilterDate(isoDate);
+  if (!d) return null;
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate(), 23, 59, 59, 999);
+}
+
 export function SerateListClient({ clubSlug, tenantId, initialEvents, initialFormats, canManage }: Props) {
   const router = useRouter();
   const [events, setEvents] = useState<EventRow[]>(initialEvents);
@@ -51,6 +77,63 @@ export function SerateListClient({ clubSlug, tenantId, initialEvents, initialFor
   useEffect(() => {
     setFormats(initialFormats);
   }, [initialFormats]);
+
+  useEffect(() => {
+    if (!showCreateForm) return;
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") setShowCreateForm(false);
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [showCreateForm]);
+
+  const [filterName, setFilterName] = useState("");
+  const [filterFormatId, setFilterFormatId] = useState("");
+  const [filterDateFrom, setFilterDateFrom] = useState("");
+  const [filterDateTo, setFilterDateTo] = useState("");
+  const [filterStatus, setFilterStatus] = useState("");
+
+  const statusOptions = useMemo(() => {
+    const set = new Set<string>();
+    for (const k of Object.keys(STATUS_STYLES)) set.add(k);
+    for (const e of events) set.add(e.status);
+    return Array.from(set).sort((a, b) => a.localeCompare(b, "it"));
+  }, [events]);
+
+  const filteredEvents = useMemo(() => {
+    const nameQ = filterName.trim().toLowerCase();
+    const fromD = filterDateFrom ? parseFilterDate(filterDateFrom) : null;
+    const toEnd = filterDateTo ? endOfFilterDay(filterDateTo) : null;
+
+    return events.filter((ev) => {
+      if (nameQ && !ev.name.toLowerCase().includes(nameQ)) return false;
+
+      if (filterFormatId === FORMAT_FILTER_NONE) {
+        if (ev.formatId) return false;
+      } else if (filterFormatId && ev.formatId !== filterFormatId) return false;
+
+      if (filterStatus && ev.status !== filterStatus) return false;
+
+      const evT = new Date(ev.dateStart).getTime();
+      if (fromD && evT < fromD.getTime()) return false;
+      if (toEnd && evT > toEnd.getTime()) return false;
+
+      return true;
+    });
+  }, [events, filterName, filterFormatId, filterDateFrom, filterDateTo, filterStatus]);
+
+  const hasActiveFilters =
+    filterName.trim() !== "" ||
+    filterFormatId !== "" ||
+    filterDateFrom !== "" ||
+    filterDateTo !== "" ||
+    filterStatus !== "";
+
+  const kpiOpen = useMemo(() => filteredEvents.filter((e) => e.status === "open").length, [filteredEvents]);
+  const kpiScheduled = useMemo(
+    () => filteredEvents.filter((e) => e.status === "scheduled").length,
+    [filteredEvents]
+  );
 
   async function refetchEvents() {
     const res = await fetch(`/api/events?tenantId=${encodeURIComponent(tenantId)}`, { credentials: "same-origin" });
@@ -106,130 +189,268 @@ export function SerateListClient({ clubSlug, tenantId, initialEvents, initialFor
 
   return (
     <>
-      <div style={{ display: "flex", alignItems: "center", gap: "var(--space-4)", marginTop: "var(--space-4)", flexWrap: "wrap" }}>
-        {canManage && (
+      <header className={dash.hero}>
+        <div className={dash.heroText}>
+          <h1 className={dash.heroTitle}>Serate</h1>
+          <p className={dash.heroMeta}>
+            {events.length === 0
+              ? "Nessuna serata in elenco."
+              : `${events.length} ${events.length === 1 ? "serata" : "serate"} nel club.`}
+          </p>
+        </div>
+        {canManage ? (
+          <div className={dash.heroActions}>
+            <button
+              type="button"
+              className={dash.ctaPrimary}
+              onClick={() => setShowCreateForm(true)}
+              aria-haspopup="dialog"
+              aria-expanded={showCreateForm}
+            >
+              Crea serata
+            </button>
+          </div>
+        ) : null}
+      </header>
+
+      {showCreateForm && canManage ? (
+        <div
+          className={dash.createModalRoot}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="create-serata-heading"
+        >
           <button
             type="button"
-            className="btn btn-primary"
-            onClick={() => setShowCreateForm((v) => !v)}
-            aria-expanded={showCreateForm}
+            className={dash.createModalBackdrop}
+            aria-label="Chiudi"
+            onClick={() => setShowCreateForm(false)}
+          />
+          <div
+            className={dash.createModalPanel}
+            onClick={(e) => e.stopPropagation()}
           >
-            Crea serata
-          </button>
-        )}
-      </div>
-
-      {showCreateForm && canManage && (
-        <CreateEventForm
-          tenantId={tenantId}
-          clubSlug={clubSlug}
-          formats={formats}
-          onFormatsChange={setFormats}
-          onSuccess={() => {
-            setShowCreateForm(false);
-            router.refresh();
-          }}
-          onCancel={() => setShowCreateForm(false)}
-          error={createError}
-          setError={setCreateError}
-          loading={createLoading}
-          setLoading={setCreateLoading}
-        />
-      )}
-
-      <div className={styles.sectionStack} style={{ marginTop: "var(--space-6)" }}>
-        {events.length === 0 ? (
-          <p className={styles.pageDesc}>Nessuna serata. {canManage ? "Clicca su Crea serata per aggiungerne una." : ""}</p>
-        ) : (
-          <div style={{ overflowX: "auto" }}>
-            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 14 }}>
-              <thead>
-                <tr style={{ borderBottom: "1px solid var(--line)", textAlign: "left" }}>
-                  <th style={{ padding: "var(--space-3) var(--space-4)", fontWeight: 600, color: "var(--muted)" }}>Nome</th>
-                  <th style={{ padding: "var(--space-3) var(--space-4)", fontWeight: 600, color: "var(--muted)" }}>Format</th>
-                  <th style={{ padding: "var(--space-3) var(--space-4)", fontWeight: 600, color: "var(--muted)" }}>Data inizio</th>
-                  <th style={{ padding: "var(--space-3) var(--space-4)", fontWeight: 600, color: "var(--muted)" }}>Stato</th>
-                  <th style={{ padding: "var(--space-3) var(--space-4)", fontWeight: 600, color: "var(--muted)" }}>Azioni</th>
-                </tr>
-              </thead>
-              <tbody>
-                {events.map((ev) => {
-                  const style = STATUS_STYLES[ev.status] ?? STATUS_STYLES.draft;
-                  const detailHref = `/app/club/${clubSlug}/serate/${ev.id}`;
-                  const formatName = ev.formatId ? formats.find((f) => f.id === ev.formatId)?.name ?? "—" : "—";
-                  return (
-                    <tr key={ev.id} style={{ borderBottom: "1px solid var(--line)" }}>
-                      <td style={{ padding: "var(--space-3) var(--space-4)" }}>{ev.name}</td>
-                      <td style={{ padding: "var(--space-3) var(--space-4)", color: "var(--muted)" }}>{formatName}</td>
-                      <td style={{ padding: "var(--space-3) var(--space-4)", color: "var(--muted)" }}>
-                        {new Date(ev.dateStart).toLocaleString("it-IT", { dateStyle: "short", timeStyle: "short" })}
-                      </td>
-                      <td style={{ padding: "var(--space-3) var(--space-4)" }}>
-                        <span
-                          style={{
-                            display: "inline-block",
-                            padding: "2px 8px",
-                            borderRadius: "var(--r-m)",
-                            fontSize: 12,
-                            fontWeight: 600,
-                            backgroundColor: style.bg,
-                            color: style.text,
-                          }}
-                        >
-                          {ev.status}
-                        </span>
-                      </td>
-                      <td style={{ padding: "var(--space-3) var(--space-4)" }}>
-                        <span style={{ display: "flex", gap: "var(--space-2)", flexWrap: "wrap" }}>
-                          {ev.status === "scheduled" && canManage && (
-                            <button
-                              type="button"
-                              className="btn small"
-                              disabled={!!transitioningId}
-                              onClick={() => handleTransition(ev.id, "open")}
-                            >
-                              {transitioningId === ev.id ? "..." : "Apri"}
-                            </button>
-                          )}
-                          {ev.status === "open" && canManage && (
-                            <button
-                              type="button"
-                              className="btn small"
-                              disabled={!!transitioningId}
-                              onClick={() => handleTransition(ev.id, "closed")}
-                            >
-                              {transitioningId === ev.id ? "..." : "Chiudi"}
-                            </button>
-                          )}
-                          {(ev.status === "draft" || ev.status === "scheduled") && canManage && (
-                            <button
-                              type="button"
-                              className="btn small"
-                              disabled={!!deletingId}
-                              onClick={() => handleDelete(ev.id, ev.name)}
-                              style={{ color: "var(--error, #dc2626)" }}
-                            >
-                              {deletingId === ev.id ? "..." : "Elimina"}
-                            </button>
-                          )}
-                          {(ev.status === "open" || ev.status === "closed" || ev.status === "cancelled") && (
-                            <Link href={detailHref} className="btn small">
-                              Dettaglio
-                            </Link>
-                          )}
-                          {(ev.status === "draft" || ev.status === "scheduled") && (
-                            <Link href={detailHref} className="btn small">
-                              Dettaglio
-                            </Link>
-                          )}
-                        </span>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+            <CreateEventForm
+              modal
+              tenantId={tenantId}
+              clubSlug={clubSlug}
+              formats={formats}
+              onFormatsChange={setFormats}
+              onSuccess={() => {
+                setShowCreateForm(false);
+                router.refresh();
+              }}
+              onCancel={() => setShowCreateForm(false)}
+              error={createError}
+              setError={setCreateError}
+              loading={createLoading}
+              setLoading={setCreateLoading}
+            />
           </div>
+        </div>
+      ) : null}
+
+      {events.length > 0 ? (
+        <div className={dash.canvas}>
+          <div className={dash.statRail}>
+            <div className={`${dash.statItem} ${dash.statItemFeatured}`}>
+              <span className={dash.statValue}>{events.length}</span>
+              <span className={dash.statLabel}>Totale</span>
+            </div>
+            <div className={dash.statItem}>
+              <span className={dash.statValue}>{filteredEvents.length}</span>
+              <span className={dash.statLabel}>In vista</span>
+            </div>
+            <div className={dash.statItem}>
+              <span className={dash.statValue}>{kpiOpen}</span>
+              <span className={dash.statLabel}>Aperte</span>
+            </div>
+            <div className={dash.statItem}>
+              <span className={dash.statValue}>{kpiScheduled}</span>
+              <span className={dash.statLabel}>Programmate</span>
+            </div>
+          </div>
+
+          <section className={dash.filterZone} aria-label="Filtri elenco serate">
+            <div className={dash.filterInner}>
+              <div className={dash.filterGrid}>
+                <div className={`${dash.filterField} ${dash.filterCellName}`}>
+                <label className={dash.filterLabel} htmlFor="serate-filter-name">
+                  Nome
+                </label>
+                <input
+                  id="serate-filter-name"
+                  type="search"
+                  className={dash.filterControl}
+                  placeholder="Cerca per nome…"
+                  value={filterName}
+                  onChange={(e) => setFilterName(e.target.value)}
+                  autoComplete="off"
+                />
+                </div>
+                <div className={`${dash.filterField} ${dash.filterCellFormat}`}>
+                <label className={dash.filterLabel} htmlFor="serate-filter-format">
+                  Format
+                </label>
+                <select
+                  id="serate-filter-format"
+                  className={dash.filterSelect}
+                  value={filterFormatId}
+                  onChange={(e) => setFilterFormatId(e.target.value)}
+                >
+                  <option value="">Tutti i format</option>
+                  <option value={FORMAT_FILTER_NONE}>Senza format</option>
+                  {formats.map((f) => (
+                    <option key={f.id} value={f.id}>
+                      {f.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className={`${dash.filterField} ${dash.filterCellStatus}`}>
+                <label className={dash.filterLabel} htmlFor="serate-filter-status">
+                  Stato
+                </label>
+                <select
+                  id="serate-filter-status"
+                  className={dash.filterSelect}
+                  value={filterStatus}
+                  onChange={(e) => setFilterStatus(e.target.value)}
+                >
+                  <option value="">Tutti gli stati</option>
+                  {statusOptions.map((st) => (
+                    <option key={st} value={st}>
+                      {STATUS_LABELS_IT[st] ?? st}
+                    </option>
+                  ))}
+                </select>
+                </div>
+                <div className={`${dash.filterField} ${dash.filterCellDate}`}>
+                  <label className={dash.filterLabel} htmlFor="serate-filter-dfrom">
+                    Data inizio
+                  </label>
+                  <input
+                    id="serate-filter-dfrom"
+                    type="date"
+                    className={dash.filterControl}
+                    value={filterDateFrom}
+                    onChange={(e) => setFilterDateFrom(e.target.value)}
+                    aria-label="Data inizio"
+                  />
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+      ) : null}
+
+      <div className={dash.tableSection}>
+        {events.length === 0 ? (
+          <div className={dash.tableFrame}>
+            <p className={dash.emptyPanel}>
+              <strong>Elenco vuoto</strong>
+              {canManage
+                ? "Usa «Crea serata» per aggiungere la prima serata."
+                : "Non sono presenti serate per questo club."}
+            </p>
+          </div>
+        ) : filteredEvents.length === 0 ? (
+          <div className={dash.tableFrame}>
+            <p className={dash.emptyState}>
+              <strong>Nessun risultato</strong>
+              Prova a modificare i filtri.
+            </p>
+          </div>
+        ) : (
+          <>
+            <div className={dash.tableFrame}>
+              <div className={dash.tableScroll}>
+                <table className={dash.dataTable}>
+                  <thead>
+                    <tr>
+                      <th>Nome</th>
+                      <th>Format</th>
+                      <th>Data inizio</th>
+                      <th>Stato</th>
+                      <th>Azioni</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredEvents.map((ev) => {
+                      const detailHref = `/app/club/${clubSlug}/serate/${ev.id}`;
+                      const formatName = ev.formatId ? formats.find((f) => f.id === ev.formatId)?.name ?? "—" : "—";
+                      return (
+                        <tr key={ev.id}>
+                          <td className={dash.cellName}>{ev.name}</td>
+                          <td className={dash.cellMuted}>{formatName}</td>
+                          <td className={dash.cellMuted}>
+                            {new Date(ev.dateStart).toLocaleString("it-IT", {
+                              dateStyle: "short",
+                              timeStyle: "short",
+                            })}
+                          </td>
+                          <td>
+                            <span className={dash.badge} data-status={ev.status}>
+                              {STATUS_LABELS_IT[ev.status] ?? ev.status}
+                            </span>
+                          </td>
+                          <td>
+                            <span className={dash.cellActions}>
+                              {ev.status === "scheduled" && canManage && (
+                                <button
+                                  type="button"
+                                  className={`btn small ${dash.actPrimary}`}
+                                  disabled={!!transitioningId}
+                                  onClick={() => handleTransition(ev.id, "open")}
+                                >
+                                  {transitioningId === ev.id ? "..." : "Apri"}
+                                </button>
+                              )}
+                              {ev.status === "open" && canManage && (
+                                <button
+                                  type="button"
+                                  className={`btn small ${dash.actPrimary}`}
+                                  disabled={!!transitioningId}
+                                  onClick={() => handleTransition(ev.id, "closed")}
+                                >
+                                  {transitioningId === ev.id ? "..." : "Chiudi"}
+                                </button>
+                              )}
+                              {(ev.status === "draft" || ev.status === "scheduled") && canManage && (
+                                <button
+                                  type="button"
+                                  className={`btn small ${dash.actDanger}`}
+                                  disabled={!!deletingId}
+                                  onClick={() => handleDelete(ev.id, ev.name)}
+                                >
+                                  {deletingId === ev.id ? "..." : "Elimina"}
+                                </button>
+                              )}
+                              {(ev.status === "open" || ev.status === "closed" || ev.status === "cancelled") && (
+                                <Link href={detailHref} className={`btn small ${dash.actNeutral}`}>
+                                  Dettaglio
+                                </Link>
+                              )}
+                              {(ev.status === "draft" || ev.status === "scheduled") && (
+                                <Link href={detailHref} className={`btn small ${dash.actNeutral}`}>
+                                  Dettaglio
+                                </Link>
+                              )}
+                            </span>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+              {hasActiveFilters ? (
+                <div className={dash.tableFooter}>
+                  Risultato filtrato: <strong>{filteredEvents.length}</strong> di {events.length} serate
+                </div>
+              ) : null}
+            </div>
+          </>
         )}
       </div>
     </>
@@ -237,6 +458,7 @@ export function SerateListClient({ clubSlug, tenantId, initialEvents, initialFor
 }
 
 type CreateEventFormProps = {
+  modal?: boolean;
   tenantId: string;
   clubSlug: string;
   formats: FormatRow[];
@@ -250,6 +472,7 @@ type CreateEventFormProps = {
 };
 
 function CreateEventForm({
+  modal = false,
   tenantId,
   clubSlug,
   formats,
@@ -360,167 +583,397 @@ function CreateEventForm({
   }
 
   return (
-    <div className={styles.card} style={{ maxWidth: "32rem", marginTop: "var(--space-4)" }}>
-      <h2 className={styles.cardTitle} style={{ marginBottom: "var(--space-4)" }}>
+    <div
+      className={`${styles.card} ${modal ? dash.createModalCard : ""}`}
+      style={modal ? undefined : { maxWidth: "32rem", marginTop: "var(--space-4)" }}
+    >
+      <h2
+        className={styles.cardTitle}
+        id={modal ? "create-serata-heading" : undefined}
+        style={{ marginBottom: modal ? "var(--space-3)" : "var(--space-4)" }}
+      >
         Nuova serata
       </h2>
-      <form className={styles.formStack} onSubmit={handleSubmit}>
-        <div className={styles.field}>
-          <label htmlFor="ev-name" className={styles.fieldLabel}>
-            Nome
-          </label>
-          <input
-            id="ev-name"
-            type="text"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            className={styles.fieldInput}
-            placeholder="Es. Serata Test"
-            required
-          />
-        </div>
-        <div className={styles.field}>
-          <label htmlFor="ev-dateStart" className={styles.fieldLabel}>
-            Data e ora inizio
-          </label>
-          <input
-            id="ev-dateStart"
-            type="datetime-local"
-            value={dateStart}
-            onChange={(e) => setDateStart(e.target.value)}
-            className={styles.fieldInput}
-            required
-          />
-        </div>
-        <div className={styles.field}>
-          <label htmlFor="ev-dateEnd" className={styles.fieldLabel}>
-            Data e ora fine
-          </label>
-          <input
-            id="ev-dateEnd"
-            type="datetime-local"
-            value={dateEnd}
-            onChange={(e) => setDateEnd(e.target.value)}
-            className={styles.fieldInput}
-            required
-          />
-        </div>
-        <div className={styles.field}>
-          <label htmlFor="ev-location" className={styles.fieldLabel}>
-            Sede / Location
-          </label>
-          <select
-            id="ev-location"
-            value={locationId}
-            onChange={(e) => setLocationId(e.target.value)}
-            className={styles.fieldSelect}
-            required
-          >
-            <option value="">Seleziona sede...</option>
-            {locations.map((loc) => (
-              <option key={loc.id} value={loc.id}>
-                {loc.name}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className={styles.field}>
-          <label htmlFor="ev-format" className={styles.fieldLabel}>
-            Format (opzionale)
-          </label>
-          <select
-            id="ev-format"
-            value={formatId}
-            onChange={(e) => setFormatId(e.target.value)}
-            className={styles.fieldSelect}
-          >
-            <option value="">Nessun format</option>
-            {formats.map((f) => (
-              <option key={f.id} value={f.id}>
-                {f.name}
-              </option>
-            ))}
-          </select>
-          {!showNewFormat ? (
-            <button
-              type="button"
-              className="btn small"
-              style={{ marginTop: "var(--space-2)" }}
-              onClick={() => { setShowNewFormat(true); setFormatError(null); }}
-            >
-              Aggiungi format
-            </button>
-          ) : (
-            <div style={{ marginTop: "var(--space-3)", padding: "var(--space-3)", border: "1px solid var(--line)", borderRadius: "var(--r-m)" }}>
-              {formatError && (
-                <p style={{ color: "var(--error, #ef4444)", fontSize: 14, marginBottom: "var(--space-2)" }}>{formatError}</p>
-              )}
-              <input
-                type="text"
-                value={newFormatName}
-                onChange={(e) => setNewFormatName(e.target.value)}
-                className={styles.fieldInput}
-                placeholder="Nome format"
-                style={{ marginBottom: "var(--space-2)" }}
-              />
-              <input
-                type="text"
-                value={newFormatDescription}
-                onChange={(e) => setNewFormatDescription(e.target.value)}
-                className={styles.fieldInput}
-                placeholder="Descrizione (opzionale)"
-                style={{ marginBottom: "var(--space-2)" }}
-              />
-              <span style={{ display: "flex", gap: "var(--space-2)" }}>
-                <button type="button" className="btn small" disabled={creatingFormat || !newFormatName.trim()} onClick={handleAddFormat}>
-                  {creatingFormat ? "..." : "Crea format"}
-                </button>
-                <button type="button" className="btn small" onClick={() => { setShowNewFormat(false); setNewFormatName(""); setNewFormatDescription(""); }}>
-                  Annulla
-                </button>
-              </span>
+      <form className={modal ? dash.createFormFormModal : styles.formStack} onSubmit={handleSubmit}>
+        {modal ? (
+          <>
+            <div className={dash.createFormLayout}>
+              <div className={dash.createFormRowFull}>
+                <div className={styles.field}>
+                  <label htmlFor="ev-name" className={styles.fieldLabel}>
+                    Nome
+                  </label>
+                  <input
+                    id="ev-name"
+                    type="text"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    className={styles.fieldInput}
+                    placeholder="Es. Serata Test"
+                    required
+                  />
+                </div>
+              </div>
+              <div className={dash.createFormRow2}>
+                <div className={styles.field}>
+                  <label htmlFor="ev-dateStart" className={styles.fieldLabel}>
+                    Data e ora inizio
+                  </label>
+                  <input
+                    id="ev-dateStart"
+                    type="datetime-local"
+                    value={dateStart}
+                    onChange={(e) => setDateStart(e.target.value)}
+                    className={styles.fieldInput}
+                    required
+                  />
+                </div>
+                <div className={styles.field}>
+                  <label htmlFor="ev-dateEnd" className={styles.fieldLabel}>
+                    Data e ora fine
+                  </label>
+                  <input
+                    id="ev-dateEnd"
+                    type="datetime-local"
+                    value={dateEnd}
+                    onChange={(e) => setDateEnd(e.target.value)}
+                    className={styles.fieldInput}
+                    required
+                  />
+                </div>
+              </div>
+              <div className={dash.createFormRow2}>
+                <div className={styles.field}>
+                  <label htmlFor="ev-location" className={styles.fieldLabel}>
+                    Sede / Location
+                  </label>
+                  <select
+                    id="ev-location"
+                    value={locationId}
+                    onChange={(e) => setLocationId(e.target.value)}
+                    className={styles.fieldSelect}
+                    required
+                  >
+                    <option value="">Seleziona sede...</option>
+                    {locations.map((loc) => (
+                      <option key={loc.id} value={loc.id}>
+                        {loc.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className={`${styles.field} ${dash.createFormFormatCol}`}>
+                  <label htmlFor="ev-format" className={styles.fieldLabel}>
+                    Format (opzionale)
+                  </label>
+                  <select
+                    id="ev-format"
+                    value={formatId}
+                    onChange={(e) => setFormatId(e.target.value)}
+                    className={styles.fieldSelect}
+                  >
+                    <option value="">Nessun format</option>
+                    {formats.map((f) => (
+                      <option key={f.id} value={f.id}>
+                        {f.name}
+                      </option>
+                    ))}
+                  </select>
+                  {!showNewFormat ? (
+                    <span className={`${dash.cellActions} ${dash.cellActionsInlineStart}`}>
+                      <button
+                        type="button"
+                        className={`btn small ${dash.actNeutral} ${dash.createFormAddFormatBtn}`}
+                        onClick={() => {
+                          setShowNewFormat(true);
+                          setFormatError(null);
+                        }}
+                      >
+                        Aggiungi format
+                      </button>
+                    </span>
+                  ) : (
+                    <div
+                      style={{
+                        marginTop: "var(--space-2)",
+                        padding: "var(--space-3)",
+                        border: "1px solid var(--line)",
+                        borderRadius: "var(--r-m)",
+                      }}
+                    >
+                      {formatError && (
+                        <p style={{ color: "var(--error, #ef4444)", fontSize: 14, marginBottom: "var(--space-2)" }}>{formatError}</p>
+                      )}
+                      <input
+                        type="text"
+                        value={newFormatName}
+                        onChange={(e) => setNewFormatName(e.target.value)}
+                        className={styles.fieldInput}
+                        placeholder="Nome format"
+                        style={{ marginBottom: "var(--space-2)" }}
+                      />
+                      <input
+                        type="text"
+                        value={newFormatDescription}
+                        onChange={(e) => setNewFormatDescription(e.target.value)}
+                        className={styles.fieldInput}
+                        placeholder="Descrizione (opzionale)"
+                        style={{ marginBottom: "var(--space-2)" }}
+                      />
+                      <span className={dash.cellActions}>
+                        <button
+                          type="button"
+                          className={`btn small ${dash.actPrimary}`}
+                          disabled={creatingFormat || !newFormatName.trim()}
+                          onClick={handleAddFormat}
+                        >
+                          {creatingFormat ? "..." : "Crea format"}
+                        </button>
+                        <button
+                          type="button"
+                          className={`btn small ${dash.actNeutral}`}
+                          onClick={() => {
+                            setShowNewFormat(false);
+                            setNewFormatName("");
+                            setNewFormatDescription("");
+                          }}
+                        >
+                          Annulla
+                        </button>
+                      </span>
+                    </div>
+                  )}
+                </div>
+              </div>
+              <div className={dash.createFormRow2}>
+                <div className={styles.field}>
+                  <label htmlFor="ev-visibility" className={styles.fieldLabel}>
+                    Visibilità
+                  </label>
+                  <select
+                    id="ev-visibility"
+                    value={visibility}
+                    onChange={(e) => setVisibility(e.target.value as "PUBLIC" | "UNLISTED" | "PRIVATE")}
+                    className={styles.fieldSelect}
+                  >
+                    <option value="PUBLIC">Pubblica</option>
+                    <option value="UNLISTED">Non in elenco</option>
+                    <option value="PRIVATE">Privata</option>
+                  </select>
+                </div>
+                <div className={styles.field}>
+                  <label htmlFor="ev-currency" className={styles.fieldLabel}>
+                    Valuta
+                  </label>
+                  <input
+                    id="ev-currency"
+                    type="text"
+                    value={currency}
+                    onChange={(e) => setCurrency(e.target.value)}
+                    className={styles.fieldInput}
+                    placeholder="EUR"
+                  />
+                </div>
+              </div>
+              {error ? (
+                <div className={dash.createFormRowFull}>
+                  <p style={{ color: "var(--error, #ef4444)", fontSize: 14, margin: 0 }}>{error}</p>
+                </div>
+              ) : null}
             </div>
-          )}
-        </div>
-        <div className={styles.field}>
-          <label htmlFor="ev-visibility" className={styles.fieldLabel}>
-            Visibilità
-          </label>
-          <select
-            id="ev-visibility"
-            value={visibility}
-            onChange={(e) => setVisibility(e.target.value as "PUBLIC" | "UNLISTED" | "PRIVATE")}
-            className={styles.fieldSelect}
-          >
-            <option value="PUBLIC">Pubblica</option>
-            <option value="UNLISTED">Non in elenco</option>
-            <option value="PRIVATE">Privata</option>
-          </select>
-        </div>
-        <div className={styles.field}>
-          <label htmlFor="ev-currency" className={styles.fieldLabel}>
-            Valuta
-          </label>
-          <input
-            id="ev-currency"
-            type="text"
-            value={currency}
-            onChange={(e) => setCurrency(e.target.value)}
-            className={styles.fieldInput}
-            placeholder="EUR"
-          />
-        </div>
-        {error && (
-          <p style={{ color: "var(--error, #ef4444)", fontSize: 14 }}>{error}</p>
+            <div className={`${dash.createFormActions} ${dash.cellActions} ${dash.cellActionsInlineStart}`}>
+              <button type="submit" className={`btn small ${dash.actPrimary}`} disabled={loading}>
+                {loading ? "Creazione..." : "Crea serata"}
+              </button>
+              <button type="button" className={`btn small ${dash.actNeutral}`} onClick={onCancel}>
+                Annulla
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className={styles.field}>
+              <label htmlFor="ev-name" className={styles.fieldLabel}>
+                Nome
+              </label>
+              <input
+                id="ev-name"
+                type="text"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                className={styles.fieldInput}
+                placeholder="Es. Serata Test"
+                required
+              />
+            </div>
+            <div className={styles.field}>
+              <label htmlFor="ev-dateStart" className={styles.fieldLabel}>
+                Data e ora inizio
+              </label>
+              <input
+                id="ev-dateStart"
+                type="datetime-local"
+                value={dateStart}
+                onChange={(e) => setDateStart(e.target.value)}
+                className={styles.fieldInput}
+                required
+              />
+            </div>
+            <div className={styles.field}>
+              <label htmlFor="ev-dateEnd" className={styles.fieldLabel}>
+                Data e ora fine
+              </label>
+              <input
+                id="ev-dateEnd"
+                type="datetime-local"
+                value={dateEnd}
+                onChange={(e) => setDateEnd(e.target.value)}
+                className={styles.fieldInput}
+                required
+              />
+            </div>
+            <div className={styles.field}>
+              <label htmlFor="ev-location" className={styles.fieldLabel}>
+                Sede / Location
+              </label>
+              <select
+                id="ev-location"
+                value={locationId}
+                onChange={(e) => setLocationId(e.target.value)}
+                className={styles.fieldSelect}
+                required
+              >
+                <option value="">Seleziona sede...</option>
+                {locations.map((loc) => (
+                  <option key={loc.id} value={loc.id}>
+                    {loc.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className={styles.field}>
+              <label htmlFor="ev-format" className={styles.fieldLabel}>
+                Format (opzionale)
+              </label>
+              <select
+                id="ev-format"
+                value={formatId}
+                onChange={(e) => setFormatId(e.target.value)}
+                className={styles.fieldSelect}
+              >
+                <option value="">Nessun format</option>
+                {formats.map((f) => (
+                  <option key={f.id} value={f.id}>
+                    {f.name}
+                  </option>
+                ))}
+              </select>
+              {!showNewFormat ? (
+                <div style={{ marginTop: "var(--space-2)" }}>
+                  <button
+                    type="button"
+                    className={`btn small ${dash.actNeutral}`}
+                    onClick={() => {
+                      setShowNewFormat(true);
+                      setFormatError(null);
+                    }}
+                  >
+                    Aggiungi format
+                  </button>
+                </div>
+              ) : (
+                <div
+                  style={{
+                    marginTop: "var(--space-3)",
+                    padding: "var(--space-3)",
+                    border: "1px solid var(--line)",
+                    borderRadius: "var(--r-m)",
+                  }}
+                >
+                  {formatError && (
+                    <p style={{ color: "var(--error, #ef4444)", fontSize: 14, marginBottom: "var(--space-2)" }}>{formatError}</p>
+                  )}
+                  <input
+                    type="text"
+                    value={newFormatName}
+                    onChange={(e) => setNewFormatName(e.target.value)}
+                    className={styles.fieldInput}
+                    placeholder="Nome format"
+                    style={{ marginBottom: "var(--space-2)" }}
+                  />
+                  <input
+                    type="text"
+                    value={newFormatDescription}
+                    onChange={(e) => setNewFormatDescription(e.target.value)}
+                    className={styles.fieldInput}
+                    placeholder="Descrizione (opzionale)"
+                    style={{ marginBottom: "var(--space-2)" }}
+                  />
+                  <span className={dash.cellActions}>
+                    <button
+                      type="button"
+                      className={`btn small ${dash.actPrimary}`}
+                      disabled={creatingFormat || !newFormatName.trim()}
+                      onClick={handleAddFormat}
+                    >
+                      {creatingFormat ? "..." : "Crea format"}
+                    </button>
+                    <button
+                      type="button"
+                      className={`btn small ${dash.actNeutral}`}
+                      onClick={() => {
+                        setShowNewFormat(false);
+                        setNewFormatName("");
+                        setNewFormatDescription("");
+                      }}
+                    >
+                      Annulla
+                    </button>
+                  </span>
+                </div>
+              )}
+            </div>
+            <div className={styles.field}>
+              <label htmlFor="ev-visibility" className={styles.fieldLabel}>
+                Visibilità
+              </label>
+              <select
+                id="ev-visibility"
+                value={visibility}
+                onChange={(e) => setVisibility(e.target.value as "PUBLIC" | "UNLISTED" | "PRIVATE")}
+                className={styles.fieldSelect}
+              >
+                <option value="PUBLIC">Pubblica</option>
+                <option value="UNLISTED">Non in elenco</option>
+                <option value="PRIVATE">Privata</option>
+              </select>
+            </div>
+            <div className={styles.field}>
+              <label htmlFor="ev-currency" className={styles.fieldLabel}>
+                Valuta
+              </label>
+              <input
+                id="ev-currency"
+                type="text"
+                value={currency}
+                onChange={(e) => setCurrency(e.target.value)}
+                className={styles.fieldInput}
+                placeholder="EUR"
+              />
+            </div>
+            {error ? (
+              <p style={{ color: "var(--error, #ef4444)", fontSize: 14, margin: 0 }}>{error}</p>
+            ) : null}
+            <div className={dash.cellActions} style={{ marginTop: "var(--space-4)", justifyContent: "flex-start", gap: "var(--space-3)" }}>
+              <button type="submit" className={`btn small ${dash.actPrimary}`} disabled={loading}>
+                {loading ? "Creazione..." : "Crea serata"}
+              </button>
+              <button type="button" className={`btn small ${dash.actNeutral}`} onClick={onCancel}>
+                Annulla
+              </button>
+            </div>
+          </>
         )}
-        <div style={{ display: "flex", gap: "var(--space-3)", marginTop: "var(--space-2)" }}>
-          <button type="submit" className="btn btn-primary" disabled={loading}>
-            {loading ? "Creazione..." : "Crea serata"}
-          </button>
-          <button type="button" className="btn small" onClick={onCancel}>
-            Annulla
-          </button>
-        </div>
       </form>
     </div>
   );

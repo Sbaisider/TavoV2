@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import styles from "../../../club.module.css";
+import serateDash from "../SerateList.module.css";
 
 type EventDetail = {
   id: string;
@@ -138,26 +139,28 @@ export function EventDetailClient({ event, format, locationName, clubSlug, canMa
           <div className={styles.serataHeroCtaColumn}>
             {canManage && (
               <div className={styles.serataEventActions}>
-                {event.status === "scheduled" && (
-                  <button
-                    type="button"
-                    className="btn btn-primary"
-                    disabled={transitioning}
-                    onClick={() => handleTransition("open")}
-                  >
-                    {transitioning ? "..." : "Apri serata"}
-                  </button>
-                )}
-                {event.status === "open" && (
-                  <button
-                    type="button"
-                    className="btn btn-primary"
-                    disabled={transitioning}
-                    onClick={() => handleTransition("closed")}
-                  >
-                    {transitioning ? "..." : "Chiudi serata"}
-                  </button>
-                )}
+                <span className={serateDash.cellActions}>
+                  {event.status === "scheduled" && (
+                    <button
+                      type="button"
+                      className={`btn small ${serateDash.actPrimary}`}
+                      disabled={transitioning}
+                      onClick={() => handleTransition("open")}
+                    >
+                      {transitioning ? "..." : "Apri serata"}
+                    </button>
+                  )}
+                  {event.status === "open" && (
+                    <button
+                      type="button"
+                      className={`btn small ${serateDash.actPrimary}`}
+                      disabled={transitioning}
+                      onClick={() => handleTransition("closed")}
+                    >
+                      {transitioning ? "..." : "Chiudi serata"}
+                    </button>
+                  )}
+                </span>
               </div>
             )}
           </div>

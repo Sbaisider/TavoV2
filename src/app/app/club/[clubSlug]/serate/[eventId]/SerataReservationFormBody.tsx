@@ -2,6 +2,7 @@
 
 import type { Dispatch, FormEvent, ReactNode, SetStateAction } from "react";
 import styles from "../../../club.module.css";
+import serateDash from "../SerateList.module.css";
 import { buildZoneSelectRows, zoneSelectShouldDisable } from "@/lib/location-zones-ui";
 import { paxPayToggleStyle, type PaxPaymentMethod } from "./serataReservationFormShared";
 
@@ -241,15 +242,16 @@ export function SerataReservationFormBody({
             autoComplete="off"
             style={{ maxWidth: "7.5rem", fontSize: 13, padding: "6px 10px", minHeight: 36 }}
           />
-          <button
-            type="button"
-            className="btn"
-            style={{ height: 36, minHeight: 36, fontSize: 12, padding: "0 14px" }}
-            onClick={applyBulkPriceToAllPax}
-            disabled={submitting || paxNumForForm <= 0}
-          >
-            Applica a tutti
-          </button>
+          <span className={serateDash.cellActions}>
+            <button
+              type="button"
+              className={`btn small ${serateDash.actNeutral}`}
+              onClick={applyBulkPriceToAllPax}
+              disabled={submitting || paxNumForForm <= 0}
+            >
+              Applica a tutti
+            </button>
+          </span>
         </div>
         <div
           style={{
@@ -536,23 +538,17 @@ export function SerataReservationFormBody({
         />
       </div>
       {error && <p style={{ color: "var(--error, #ef4444)", fontSize: 14 }}>{error}</p>}
-      <div
-        style={{
-          display: "flex",
-          gap: "var(--space-2)",
-          flexWrap: "wrap",
-          paddingTop: modalLayout ? "var(--space-1)" : undefined,
-          borderTop: modalLayout ? "1px solid color-mix(in srgb, var(--line) 70%, transparent)" : undefined,
-        }}
-      >
-        <button
-          type="submit"
-          className="btn btn-primary"
-          disabled={submitting || primarySubmitDisabled}
-        >
-          {submitting ? "Salvataggio…" : submitLabel}
-        </button>
-        {extraActions}
+      <div>
+        <span className={`${serateDash.cellActions} ${serateDash.cellActionsInlineStart}`}>
+          <button
+            type="submit"
+            className={`btn small ${serateDash.actPrimary}`}
+            disabled={submitting || primarySubmitDisabled}
+          >
+            {submitting ? "Salvataggio…" : submitLabel}
+          </button>
+          {extraActions}
+        </span>
       </div>
     </form>
   );

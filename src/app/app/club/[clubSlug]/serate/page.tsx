@@ -6,7 +6,7 @@ import * as tenantsRepo from "@/repos/tenants.repo";
 import * as eventsRepo from "@/repos/events.repo";
 import * as formatsRepo from "@/repos/formats.repo";
 import { SerateListClient } from "./SerateListClient";
-import styles from "../../club.module.css";
+import serateDash from "./SerateList.module.css";
 
 type Props = { params: Promise<{ clubSlug: string }> };
 
@@ -26,8 +26,7 @@ export default async function SeratePage({ params }: Props) {
   const canManage = SERATA_OPERATIONAL_ROLES.includes(ctx.membership.role as (typeof SERATA_OPERATIONAL_ROLES)[number]);
 
   return (
-    <>
-      <h1 className={`h1 ${styles.pageTitle}`}>Serate</h1>
+    <div className={serateDash.page}>
       <SerateListClient
         clubSlug={clubSlug}
         tenantId={tenant.id}
@@ -35,6 +34,6 @@ export default async function SeratePage({ params }: Props) {
         initialFormats={formats}
         canManage={canManage}
       />
-    </>
+    </div>
   );
 }

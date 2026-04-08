@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import clubStyles from "@/app/app/club/club.module.css";
+import serateDash from "@/app/app/club/[clubSlug]/serate/SerateList.module.css";
 import { SerataReservationFormBody } from "@/app/app/club/[clubSlug]/serate/[eventId]/SerataReservationFormBody";
 import type { SerataReservationFormTableOption } from "@/app/app/club/[clubSlug]/serate/[eventId]/SerataReservationFormBody";
 import { liveRowPropsSyncKey, type LiveRow } from "@/lib/live-row";
@@ -763,13 +764,7 @@ export function UnifiedVenueTableModal(props: UnifiedVenueTableModalProps) {
               {props.reservation ? (
                 <button
                   type="button"
-                  className="btn"
-                  style={{
-                    height: 46,
-                    fontSize: "0.95rem",
-                    color: "var(--error, #f87171)",
-                    borderColor: "color-mix(in srgb, var(--error, #f87171) 35%, var(--line))",
-                  }}
+                  className={`btn small ${serateDash.actDanger}`}
                   disabled={submitting || deletingReservation}
                   onClick={() => void handleDeleteReservation()}
                 >
@@ -778,8 +773,7 @@ export function UnifiedVenueTableModal(props: UnifiedVenueTableModalProps) {
               ) : null}
               <button
                 type="button"
-                className="btn"
-                style={{ height: 46, fontSize: "0.95rem" }}
+                className={`btn small ${serateDash.actNeutral}`}
                 disabled={submitting || deletingReservation}
                 onClick={props.onClose}
               >

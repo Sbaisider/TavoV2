@@ -1,5 +1,5 @@
 import { db } from "@/db";
-import { tableReservations } from "@/db/schema";
+import { events, tableReservations } from "@/db/schema";
 import { eq, and, asc, count, inArray, ne } from "drizzle-orm";
 import type { TableReservation } from "@/db/schema";
 
@@ -22,8 +22,9 @@ export type InsertTableReservation = Pick<
 >;
 
 /**
- * Conteggio prenotazioni ancora rilevanti per tavolo (tutti gli eventi).
- * Le righe con status CANCELLED non bloccano l’eliminazione del tavolo.
+ * Conteggio per UI Tavoli e guard `DELETE /api/tables/:id`:
+ * prenotazioni non `CANCELLED` solo su serate `open` o `scheduled`.
+ * Prenotazioni legate a serate `closed` / `cancelled` / `draft` non contano (niente blocco/elenco “attive” in Tavoli).
  */
 export async function countByVenueTableIds(venueTableIds: string[]): Promise<Map<string, number>> {
   if (venueTableIds.length === 0) return new Map();
@@ -33,10 +34,12 @@ export async function countByVenueTableIds(venueTableIds: string[]): Promise<Map
       n: count(),
     })
     .from(tableReservations)
+    .innerJoin(events, eq(tableReservations.eventId, events.id))
     .where(
       and(
         inArray(tableReservations.venueTableId, venueTableIds),
-        ne(tableReservations.status, "CANCELLED")
+        ne(tableReservations.status, "CANCELLED"),
+        inArray(events.status, ["open", "scheduled"])
       )
     )
     .groupBy(tableReservations.venueTableId);

@@ -830,6 +830,10 @@ export function EventTavoliSection({
               padding: "var(--space-4)",
               background: "rgba(0, 0, 0, 0.55)",
               boxSizing: "border-box",
+              overscrollBehavior: "contain",
+            }}
+            onWheel={(ev) => {
+              if (ev.target === ev.currentTarget) ev.preventDefault();
             }}
             onMouseDown={(ev) => {
               if (ev.target === ev.currentTarget && !submitting) closeCreateModal();
@@ -845,6 +849,7 @@ export function EventTavoliSection({
                 maxWidth: "min(52rem, 100%)",
                 maxHeight: "min(90vh, 720px)",
                 overflowY: "auto",
+                overscrollBehavior: "contain",
                 position: "relative",
                 margin: "auto",
               }}

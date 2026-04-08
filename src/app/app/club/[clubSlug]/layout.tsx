@@ -42,7 +42,9 @@ export default async function ClubSlugLayout({ children, params }: Props) {
       </header>
       <div className={styles.clubBody}>
         <ClubNav />
-        <div className={styles.main}>{children}</div>
+        <div id="club-app-main" className={styles.main}>
+          {children}
+        </div>
       </div>
     </div>
   );

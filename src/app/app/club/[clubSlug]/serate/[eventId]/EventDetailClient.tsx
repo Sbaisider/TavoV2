@@ -80,66 +80,59 @@ export function EventDetailClient({ event, format, locationName, clubSlug, canMa
 
           <div className={styles.serataHeroMetaColumn}>
             <div className={styles.serataEventInfoBlock}>
-              <dl className={styles.serataEventMeta}>
-                <div className={styles.serataEventInfoItem}>
-                  <dt className={styles.serataEventMetaLabel}>Nome</dt>
-                  <dd className={styles.serataEventMetaValue}>{event.name}</dd>
-                </div>
-                {format && (
+              <div className={styles.serataEventInfoMain}>
+                <dl className={styles.serataEventMeta}>
                   <div className={styles.serataEventInfoItem}>
-                    <dt className={styles.serataEventMetaLabel}>Format</dt>
+                    <dt className={styles.serataEventMetaLabel}>Nome</dt>
+                    <dd className={styles.serataEventMetaValue}>{event.name}</dd>
+                  </div>
+                  {format && (
+                    <div className={styles.serataEventInfoItem}>
+                      <dt className={styles.serataEventMetaLabel}>Format</dt>
+                      <dd className={styles.serataEventMetaValueMuted}>
+                        {format.name}
+                        {format.description ? ` — ${format.description}` : ""}
+                      </dd>
+                    </div>
+                  )}
+                  {locationName && (
+                    <div className={styles.serataEventInfoItem}>
+                      <dt className={styles.serataEventMetaLabel}>Sede</dt>
+                      <dd className={styles.serataEventMetaValueMuted}>{locationName}</dd>
+                    </div>
+                  )}
+                  <div className={styles.serataEventInfoItem}>
+                    <dt className={styles.serataEventMetaLabel}>Data e ora inizio</dt>
                     <dd className={styles.serataEventMetaValueMuted}>
-                      {format.name}
-                      {format.description ? ` — ${format.description}` : ""}
+                      {new Date(event.dateStart).toLocaleString("it-IT", { dateStyle: "medium", timeStyle: "short" })}
                     </dd>
                   </div>
-                )}
-                {locationName && (
                   <div className={styles.serataEventInfoItem}>
-                    <dt className={styles.serataEventMetaLabel}>Sede</dt>
-                    <dd className={styles.serataEventMetaValueMuted}>{locationName}</dd>
+                    <dt className={styles.serataEventMetaLabel}>Data e ora fine</dt>
+                    <dd className={styles.serataEventMetaValueMuted}>
+                      {new Date(event.dateEnd).toLocaleString("it-IT", { dateStyle: "medium", timeStyle: "short" })}
+                    </dd>
                   </div>
-                )}
-                <div className={styles.serataEventInfoItem}>
-                  <dt className={styles.serataEventMetaLabel}>Data e ora inizio</dt>
-                  <dd className={styles.serataEventMetaValueMuted}>
-                    {new Date(event.dateStart).toLocaleString("it-IT", { dateStyle: "medium", timeStyle: "short" })}
-                  </dd>
-                </div>
-                <div className={styles.serataEventInfoItem}>
-                  <dt className={styles.serataEventMetaLabel}>Data e ora fine</dt>
-                  <dd className={styles.serataEventMetaValueMuted}>
-                    {new Date(event.dateEnd).toLocaleString("it-IT", { dateStyle: "medium", timeStyle: "short" })}
-                  </dd>
-                </div>
-                <div className={styles.serataEventInfoItem}>
-                  <dt className={styles.serataEventMetaLabel}>Stato</dt>
-                  <dd className={`${styles.serataEventMetaValue} ${styles.serataEventMetaValueCap}`}>{event.status}</dd>
-                </div>
-                <div className={styles.serataEventInfoItem}>
-                  <dt className={styles.serataEventMetaLabel}>Visibilità</dt>
-                  <dd className={styles.serataEventMetaValue}>{event.visibility}</dd>
-                </div>
-                <div className={styles.serataEventInfoItem}>
-                  <dt className={styles.serataEventMetaLabel}>Valuta</dt>
-                  <dd className={styles.serataEventMetaValue}>{event.currency}</dd>
-                </div>
-              </dl>
+                  <div className={styles.serataEventInfoItem}>
+                    <dt className={styles.serataEventMetaLabel}>Stato</dt>
+                    <dd className={`${styles.serataEventMetaValue} ${styles.serataEventMetaValueCap}`}>{event.status}</dd>
+                  </div>
+                  <div className={styles.serataEventInfoItem}>
+                    <dt className={styles.serataEventMetaLabel}>Visibilità</dt>
+                    <dd className={styles.serataEventMetaValue}>{event.visibility}</dd>
+                  </div>
+                  <div className={styles.serataEventInfoItem}>
+                    <dt className={styles.serataEventMetaLabel}>Valuta</dt>
+                    <dd className={styles.serataEventMetaValue}>{event.currency}</dd>
+                  </div>
+                </dl>
 
-              {error && (
-                <p style={{ color: "var(--error, #ef4444)", fontSize: 14, marginTop: "var(--space-4)" }}>{error}</p>
-              )}
+                {error && (
+                  <p style={{ color: "var(--error, #ef4444)", fontSize: 14, marginTop: "var(--space-4)" }}>{error}</p>
+                )}
+              </div>
               {event.status === "closed" && (
-                <p
-                  className={styles.pageDesc}
-                  style={{
-                    marginTop: "var(--space-4)",
-                    padding: "var(--space-3)",
-                    borderRadius: "var(--r-m)",
-                    background: "color-mix(in srgb, var(--muted) 14%, transparent)",
-                    border: "1px solid color-mix(in srgb, var(--line) 80%, transparent)",
-                  }}
-                >
+                <p className={`${styles.pageDesc} ${styles.serataClosedNotice}`}>
                   <strong>Serata chiusa.</strong> Puoi consultare dati e prenotazioni; non è possibile aggiungere o
                   modificare prenotazioni né lo stato live sui tavoli.
                 </p>

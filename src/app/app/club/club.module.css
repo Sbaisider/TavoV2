@@ -715,11 +715,44 @@
   color: color-mix(in srgb, var(--muted) 94%, var(--text));
 }
 
-/* Riepilogo serata: solo testo, senza card né box per campo */
+/* Riepilogo serata: info + card “serata chiusa” affiancate da ≥640px */
 .serataEventInfoBlock {
   width: 100%;
   min-width: 0;
   max-width: none;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-4);
+}
+
+@media (min-width: 640px) {
+  .serataEventInfoBlock {
+    flex-direction: row;
+    align-items: flex-start;
+    gap: var(--space-5);
+  }
+}
+
+.serataEventInfoMain {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.serataClosedNotice {
+  margin: 0;
+  padding: var(--space-3);
+  border-radius: var(--r-m);
+  background: color-mix(in srgb, var(--muted) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
+}
+
+@media (min-width: 640px) {
+  .serataClosedNotice {
+    flex: 0 1 min(22rem, 38vw);
+    max-width: min(22rem, 38vw);
+    align-self: flex-start;
+  }
 }
 
 .serataEventMeta {

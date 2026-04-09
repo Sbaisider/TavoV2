@@ -1,47 +1,15 @@
+/**
+ * Read-only API for `event_table_live`.
+ *
+ * Tutte le mutazioni (insert/update/delete/upsert) vivono in
+ * `event-table-live-writes.internal.ts` e sono invocabili solo da
+ * `live-table.service.ts` (enforcement: ESLint `no-restricted-imports` sul file `.internal`).
+ */
+
 import { db } from "@/db";
 import { eventTableLive } from "@/db/schema";
 import { eq, and } from "drizzle-orm";
 import type { EventTableLive } from "@/db/schema";
-
-export type InsertEventTableLiveVenue = {
-  id: string;
-  tenantId: string;
-  eventId: string;
-  venueTableId: string;
-  liveStatus: "FREE" | "RESERVED" | "ACTIVE";
-  peopleCount: number;
-  payersCount: number;
-  paymentSummary: string | null;
-  prName: string | null;
-  notes: string | null;
-  guestName: string | null;
-  mapCanvasX?: number | null;
-  mapCanvasY?: number | null;
-  mapCanvasW?: number | null;
-  mapCanvasH?: number | null;
-  mapCanvasRotation?: number | null;
-  createdAt: string;
-  updatedAt: string;
-};
-
-export type UpdateEventTableLive = Partial<
-  Pick<
-    EventTableLive,
-    | "liveStatus"
-    | "peopleCount"
-    | "payersCount"
-    | "paymentSummary"
-    | "prName"
-    | "notes"
-    | "guestName"
-    | "mapCanvasX"
-    | "mapCanvasY"
-    | "mapCanvasW"
-    | "mapCanvasH"
-    | "mapCanvasRotation"
-    | "updatedAt"
-  >
->;
 
 /** List all live rows for an event. */
 export async function listByEventId(eventId: string): Promise<EventTableLive[]> {
@@ -67,68 +35,4 @@ export async function getById(id: string): Promise<EventTableLive | null> {
     where: eq(eventTableLive.id, id),
   });
   return row ?? null;
-}
-
-/** Insert a live row (internal — prefer upsertVenueLive). */
-export async function createVenueRow(data: InsertEventTableLiveVenue): Promise<void> {
-  await db.insert(eventTableLive).values({
-    id: data.id,
-    tenantId: data.tenantId,
-    eventId: data.eventId,
-    venueTableId: data.venueTableId,
-    liveStatus: data.liveStatus,
-    peopleCount: data.peopleCount,
-    payersCount: data.payersCount,
-    paymentSummary: data.paymentSummary,
-    prName: data.prName,
-    notes: data.notes,
-    guestName: data.guestName,
-    mapCanvasX: data.mapCanvasX ?? null,
-    mapCanvasY: data.mapCanvasY ?? null,
-    mapCanvasW: data.mapCanvasW ?? null,
-    mapCanvasH: data.mapCanvasH ?? null,
-    mapCanvasRotation: data.mapCanvasRotation ?? 0,
-    createdAt: data.createdAt,
-    updatedAt: data.updatedAt,
-  });
-}
-
-export async function update(id: string, data: UpdateEventTableLive): Promise<void> {
-  await db.update(eventTableLive).set(data).where(eq(eventTableLive.id, id));
-}
-
-export async function removeById(id: string): Promise<void> {
-  await db.delete(eventTableLive).where(eq(eventTableLive.id, id));
-}
-
-/** Rimuove tutte le righe live legate a un tavolo sede (prima di eliminare venue_tables). */
-export async function deleteAllByVenueTableForTenant(tenantId: string, venueTableId: string): Promise<void> {
-  await db
-    .delete(eventTableLive)
-    .where(
-      and(eq(eventTableLive.tenantId, tenantId), eq(eventTableLive.venueTableId, venueTableId))
-    );
-}
-
-export async function upsertVenueLive(data: InsertEventTableLiveVenue): Promise<void> {
-  const existing = await getByEventAndVenueTable(data.eventId, data.venueTableId);
-  if (existing) {
-    await update(existing.id, {
-      liveStatus: data.liveStatus,
-      peopleCount: data.peopleCount,
-      payersCount: data.payersCount,
-      paymentSummary: data.paymentSummary,
-      prName: data.prName,
-      notes: data.notes,
-      guestName: data.guestName,
-      ...(data.mapCanvasX !== undefined ? { mapCanvasX: data.mapCanvasX } : {}),
-      ...(data.mapCanvasY !== undefined ? { mapCanvasY: data.mapCanvasY } : {}),
-      ...(data.mapCanvasW !== undefined ? { mapCanvasW: data.mapCanvasW } : {}),
-      ...(data.mapCanvasH !== undefined ? { mapCanvasH: data.mapCanvasH } : {}),
-      ...(data.mapCanvasRotation !== undefined ? { mapCanvasRotation: data.mapCanvasRotation } : {}),
-      updatedAt: data.updatedAt,
-    });
-    return;
-  }
-  await createVenueRow(data);
 }

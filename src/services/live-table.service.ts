@@ -7,6 +7,10 @@
  * sono `venue_tables` con `table_kind = live_event`.
  *
  * Nome prenotazione/ospite in sala: solo `event_table_live.guest_name` (tabella, mappa, pannello).
+ *
+ * --- Enforcement scritture `event_table_live` (Task 1 / 4) ---
+ * Unica orchestrazione mutazioni: questo file + `event-table-live-writes.internal.ts` + purge SQL qui.
+ * Repo pubblico read-only. Dettaglio enforcement, lint, test: `docs/event-table-live-exceptions-policy.md` §K; remediation batch legacy §L.
  */
 
 import type { LiveRow } from "@/lib/live-row";
@@ -16,6 +20,9 @@ import * as liveContext from "@/services/events/live-context.service";
 import * as eventsRepo from "@/repos/events.repo";
 import * as venueTablesRepo from "@/repos/venue-tables.repo";
 import * as eventTableLiveRepo from "@/repos/event-table-live.repo";
+import * as eventTableLiveWrites from "@/repos/event-table-live-writes.internal";
+import type { UpdateEventTableLive } from "@/repos/event-table-live-writes.internal";
+import { sqliteDb } from "@/db";
 import { VENUE_TABLE_LOCATION_MISMATCH_CODE } from "@/services/club-tables-audit.service";
 import {
   reservationParticipatesInOperationalLogic,
@@ -268,6 +275,266 @@ export type CreateLiveEventVenueTableInput = {
   zone?: string | null;
 };
 
+/** Codice log strutturato Task 4B.1 — `venue_tables` live_event senza `event_table_live`. */
+const LIVE_EVENT_ORPHAN_LOG_CODE = "LIVE_EVENT_VENUE_WITHOUT_LIVE_ROW" as const;
+
+function logLiveEventOrphanStructured(payload: {
+  tenantId: string;
+  eventId: string;
+  orphanVenueTableIds: string[];
+  context: string;
+  note?: string;
+}): void {
+  console.error(
+    JSON.stringify({
+      level: "ERROR",
+      code: LIVE_EVENT_ORPHAN_LOG_CODE,
+      tenantId: payload.tenantId,
+      eventId: payload.eventId,
+      orphanVenueTableIds: payload.orphanVenueTableIds,
+      context: payload.context,
+      note:
+        payload.note ??
+        "TODO(4B.2): solo osservabilità; nessun insert live né delete venue automatici al di fuori dei flussi canonici.",
+      timestamp: new Date().toISOString(),
+    })
+  );
+}
+
+/**
+ * Rileva `venue_tables` con `table_kind = live_event` per la serata senza riga corrispondente in `event_table_live`.
+ * Nessuna mutazione DB.
+ */
+export async function detectOrphanLiveEventTables(
+  tenantId: string,
+  eventId: string
+): Promise<VenueTable[]> {
+  const liveVenues = await venueTablesRepo.listLiveEventByCreatedForEventId(tenantId, eventId);
+  const orphans: VenueTable[] = [];
+  for (const v of liveVenues) {
+    const live = await eventTableLiveRepo.getByEventAndVenueTable(eventId, v.id);
+    if (!live) orphans.push(v);
+  }
+  return orphans;
+}
+
+export type LegacyOrphanLiveRemediationReport = {
+  scanned: number;
+  eligible: number;
+  repaired: number;
+  skipped: number;
+};
+
+const LIVE_EVENT_LEGACY_ORPHAN_REPAIRED_CODE = "LIVE_EVENT_LEGACY_ORPHAN_REPAIRED" as const;
+const LIVE_EVENT_LEGACY_ORPHAN_SKIPPED_CODE = "LIVE_EVENT_LEGACY_ORPHAN_SKIPPED" as const;
+const LIVE_EVENT_LEGACY_REMEDIATION_COMPLETED_CODE = "LIVE_EVENT_LEGACY_REMEDIATION_COMPLETED" as const;
+const LEGACY_ORPHAN_REMEDIATION_CONTEXT = "remediateLegacyOrphanLiveEventTables" as const;
+
+type LegacyEligibilityFail = { ok: false; reason: string; eventId: string | null };
+type LegacyEligibilityOk = { ok: true; eventId: string };
+
+async function evaluateLegacyOrphanEligibilityForRepair(
+  tenantId: string,
+  vt: VenueTable
+): Promise<LegacyEligibilityFail | LegacyEligibilityOk> {
+  if (vt.tableKind !== "live_event") {
+    return { ok: false, reason: "NOT_LIVE_EVENT", eventId: vt.createdForEventId ?? null };
+  }
+  const eventId = (vt.createdForEventId ?? "").trim();
+  if (!eventId) {
+    return { ok: false, reason: "MISSING_CREATED_FOR_EVENT_ID", eventId: null };
+  }
+  const liveRow = await eventTableLiveRepo.getByEventAndVenueTable(eventId, vt.id);
+  if (liveRow) {
+    return { ok: false, reason: "LIVE_ROW_ALREADY_EXISTS", eventId };
+  }
+  const event = await eventsRepo.getById(eventId);
+  if (!event) {
+    return { ok: false, reason: "EVENT_NOT_FOUND", eventId };
+  }
+  if (event.tenantId !== tenantId) {
+    return { ok: false, reason: "EVENT_TENANT_MISMATCH", eventId };
+  }
+  const evLoc = (event.locationId ?? "").trim();
+  if (!evLoc) {
+    return { ok: false, reason: "EVENT_LOCATION_EMPTY", eventId };
+  }
+  const vtLoc = (vt.locationId ?? "").trim();
+  if (vtLoc !== evLoc) {
+    return { ok: false, reason: "LOCATION_MISMATCH", eventId };
+  }
+  return { ok: true, eventId };
+}
+
+/** Stessi default di `createLiveEventVenueTable` → `eventTableLiveWrites.createVenueRow` (Task 3). */
+async function createMinimalLiveRowForLiveEventVenueTable(
+  tenantId: string,
+  eventId: string,
+  venueTableId: string
+): Promise<void> {
+  const now = new Date().toISOString();
+  await eventTableLiveWrites.createVenueRow({
+    id: crypto.randomUUID(),
+    tenantId,
+    eventId,
+    venueTableId,
+    liveStatus: "FREE",
+    peopleCount: 0,
+    payersCount: 0,
+    paymentSummary: null,
+    prName: null,
+    notes: null,
+    guestName: null,
+    mapCanvasX: null,
+    mapCanvasY: null,
+    mapCanvasW: null,
+    mapCanvasH: null,
+    mapCanvasRotation: 0,
+    createdAt: now,
+    updatedAt: now,
+  });
+}
+
+async function collectLegacyOrphanLiveEventVenues(
+  tenantId: string,
+  scopeEventId: string | undefined
+): Promise<VenueTable[]> {
+  if (scopeEventId != null && scopeEventId.trim() !== "") {
+    return detectOrphanLiveEventTables(tenantId, scopeEventId.trim());
+  }
+  const all = await venueTablesRepo.listLiveEventVenuesWithCreatedForEventByTenant(tenantId);
+  const orphans: VenueTable[] = [];
+  for (const vt of all) {
+    const cid = (vt.createdForEventId ?? "").trim();
+    if (!cid) continue;
+    const live = await eventTableLiveRepo.getByEventAndVenueTable(cid, vt.id);
+    if (!live) orphans.push(vt);
+  }
+  return orphans;
+}
+
+/**
+ * Remediation batch esplicita (non runtime): crea `event_table_live` per `venue_tables` live_event legacy
+ * senza riga live, solo se rigidi criteri di eligibility (vedi `docs/event-table-live-exceptions-policy.md` §L).
+ * Idempotente. `eventId` opzionale: se assente, perimetro = tutti gli orphan del tenant.
+ */
+export async function remediateLegacyOrphanLiveEventTables(
+  tenantId: string,
+  eventId?: string | null
+): Promise<LegacyOrphanLiveRemediationReport> {
+  const orphans = await collectLegacyOrphanLiveEventVenues(tenantId, eventId ?? undefined);
+  orphans.sort((a, b) => a.id.localeCompare(b.id));
+
+  let scanned = 0;
+  let eligible = 0;
+  let repaired = 0;
+  let skipped = 0;
+
+  for (const vt of orphans) {
+    scanned++;
+    const ev = await evaluateLegacyOrphanEligibilityForRepair(tenantId, vt);
+    if (!ev.ok) {
+      skipped++;
+      console.warn(
+        JSON.stringify({
+          level: "WARN",
+          code: LIVE_EVENT_LEGACY_ORPHAN_SKIPPED_CODE,
+          tenantId,
+          eventId: ev.eventId,
+          venueTableId: vt.id,
+          reason: ev.reason,
+          context: LEGACY_ORPHAN_REMEDIATION_CONTEXT,
+          timestamp: new Date().toISOString(),
+        })
+      );
+      continue;
+    }
+    const eid = ev.eventId;
+    const recheck = await eventTableLiveRepo.getByEventAndVenueTable(eid, vt.id);
+    if (recheck) {
+      skipped++;
+      console.warn(
+        JSON.stringify({
+          level: "WARN",
+          code: LIVE_EVENT_LEGACY_ORPHAN_SKIPPED_CODE,
+          tenantId,
+          eventId: eid,
+          venueTableId: vt.id,
+          reason: "LIVE_ROW_ALREADY_EXISTS",
+          context: LEGACY_ORPHAN_REMEDIATION_CONTEXT,
+          timestamp: new Date().toISOString(),
+        })
+      );
+      continue;
+    }
+    eligible++;
+    try {
+      await createMinimalLiveRowForLiveEventVenueTable(tenantId, eid, vt.id);
+      repaired++;
+      console.info(
+        JSON.stringify({
+          level: "INFO",
+          code: LIVE_EVENT_LEGACY_ORPHAN_REPAIRED_CODE,
+          tenantId,
+          eventId: eid,
+          venueTableId: vt.id,
+          context: LEGACY_ORPHAN_REMEDIATION_CONTEXT,
+          timestamp: new Date().toISOString(),
+        })
+      );
+    } catch {
+      skipped++;
+      console.warn(
+        JSON.stringify({
+          level: "WARN",
+          code: LIVE_EVENT_LEGACY_ORPHAN_SKIPPED_CODE,
+          tenantId,
+          eventId: eid,
+          venueTableId: vt.id,
+          reason: "INSERT_FAILED",
+          context: LEGACY_ORPHAN_REMEDIATION_CONTEXT,
+          timestamp: new Date().toISOString(),
+        })
+      );
+    }
+  }
+
+  const scopedEventId = eventId != null && eventId.trim() !== "" ? eventId.trim() : null;
+  console.info(
+    JSON.stringify({
+      level: "INFO",
+      code: LIVE_EVENT_LEGACY_REMEDIATION_COMPLETED_CODE,
+      tenantId,
+      eventId: scopedEventId,
+      scanned,
+      eligible,
+      repaired,
+      skipped,
+      context: LEGACY_ORPHAN_REMEDIATION_CONTEXT,
+      timestamp: new Date().toISOString(),
+    })
+  );
+
+  return { scanned, eligible, repaired, skipped };
+}
+
+async function logOrphanLiveEventTablesIfAny(
+  tenantId: string,
+  eventId: string,
+  context: string,
+  note?: string
+): Promise<void> {
+  const orphans = await detectOrphanLiveEventTables(tenantId, eventId);
+  if (orphans.length === 0) return;
+  logLiveEventOrphanStructured({
+    tenantId,
+    eventId,
+    orphanVenueTableIds: orphans.map((o) => o.id),
+    context,
+    note,
+  });
+}
+
 async function allocateUniqueLiveEventCode(
   tenantId: string,
   locationId: string
@@ -282,7 +549,13 @@ async function allocateUniqueLiveEventCode(
 }
 
 /**
- * Crea un tavolo canonico `venue_tables` per la serata (`live_event`) e ritorna il record.
+ * Crea un tavolo canonico `venue_tables` (`live_event`) per la serata e la riga `event_table_live`
+ * accoppiata (stesso boundary, writer interno). Default live: tavolo libero in sala, non posizionato in mappa.
+ *
+ * Indivisibilità logica vs DB: il successo richiede entrambe le righe; **non** è una singola transazione SQL.
+ * Si usa **compensazione applicativa** (insert venue → insert live; se live fallisce → `removeById` venue).
+ * Se anche il rollback venue fallisce → `LIVE_ROW_BOOTSTRAP_FAILED` (stato anomalo, richiede repair operativo; vedi
+ * `docs/event-table-live-exceptions-policy.md` §H).
  */
 export async function createLiveEventVenueTable(
   tenantId: string,
@@ -320,11 +593,12 @@ export async function createLiveEventVenueTable(
       : 4;
 
   const now = new Date().toISOString();
-  const id = crypto.randomUUID();
+  const venueTableId = crypto.randomUUID();
+  const liveRowId = crypto.randomUUID();
   const code = await allocateUniqueLiveEventCode(tenantId, locationId);
 
   await venueTablesRepo.create({
-    id,
+    id: venueTableId,
     tenantId,
     locationId,
     floorplanId: null,
@@ -341,7 +615,65 @@ export async function createLiveEventVenueTable(
     updatedAt: now,
   });
 
-  const venueTable = await venueTablesRepo.getById(id);
+  try {
+    await eventTableLiveWrites.createVenueRow({
+      id: liveRowId,
+      tenantId,
+      eventId,
+      venueTableId,
+      liveStatus: "FREE",
+      peopleCount: 0,
+      payersCount: 0,
+      paymentSummary: null,
+      prName: null,
+      notes: null,
+      guestName: null,
+      mapCanvasX: null,
+      mapCanvasY: null,
+      mapCanvasW: null,
+      mapCanvasH: null,
+      mapCanvasRotation: 0,
+      createdAt: now,
+      updatedAt: now,
+    });
+  } catch (err) {
+    try {
+      await venueTablesRepo.removeById(venueTableId);
+      await logOrphanLiveEventTablesIfAny(
+        tenantId,
+        eventId,
+        "createLiveEventVenueTable.LIVE_ROW_BOOTSTRAP_FAILED_after_venue_compensated",
+        "Bootstrap live fallito; venue compensato (rimosso). Log eventuali altri orfani sulla stessa serata."
+      );
+    } catch (rollbackErr) {
+      // Compensazione incompleta: non è uno stato accettabile; solo esplicito + log per repair.
+      console.error(
+        "[createLiveEventVenueTable] live row bootstrap failed and venue rollback failed:",
+        err,
+        rollbackErr
+      );
+      await logOrphanLiveEventTablesIfAny(
+        tenantId,
+        eventId,
+        "createLiveEventVenueTable.LIVE_ROW_BOOTSTRAP_FAILED_venue_stuck",
+        "Bootstrap live fallito e rollback venue fallito — venue live_event senza riga live (policy §H)."
+      );
+      return {
+        ok: false,
+        code: "LIVE_ROW_BOOTSTRAP_FAILED",
+        message:
+          "Impossibile creare lo stato live per il tavolo; ripristino parziale. Contatta il supporto se persiste.",
+      };
+    }
+    console.error("[createLiveEventVenueTable] live row bootstrap failed, venue compensated (removed):", err);
+    return {
+      ok: false,
+      code: "LIVE_ROW_BOOTSTRAP_FAILED",
+      message: "Impossibile creare lo stato live per il tavolo. Riprova.",
+    };
+  }
+
+  const venueTable = await venueTablesRepo.getById(venueTableId);
   if (!venueTable) {
     return { ok: false, code: "CREATE_FAILED", message: "Creazione non riuscita" };
   }
@@ -454,6 +786,8 @@ export async function updateLiveState(
       payload.prName !== undefined ||
       payload.notes !== undefined ||
       payload.guestName !== undefined;
+    // LIVE_ROW_MISSING: tipico tavolo sede senza riga finché non c’è reconcile; può anche indicare legacy
+    // pre-Task-3 (§I policy). Non sanare implicitamente da UI — remediation esplicita o percorsi canonici.
     if (touchesMapGeometry && !touchesCoreState && !isLiveEventForThisSerata) {
       return {
         ok: false,
@@ -464,8 +798,8 @@ export async function updateLiveState(
     }
   }
 
-  const applyPayload = (): eventTableLiveRepo.UpdateEventTableLive => {
-    const updates: eventTableLiveRepo.UpdateEventTableLive = { updatedAt: now };
+  const applyPayload = (): UpdateEventTableLive => {
+    const updates: UpdateEventTableLive = { updatedAt: now };
     if (payload.liveStatus !== undefined) updates.liveStatus = payload.liveStatus;
     if (payload.peopleCount !== undefined)
       updates.peopleCount =
@@ -491,13 +825,24 @@ export async function updateLiveState(
   };
 
   if (existing) {
-    await eventTableLiveRepo.update(existing.id, applyPayload());
+    await eventTableLiveWrites.update(existing.id, applyPayload());
     const updated = await eventTableLiveRepo.getByEventAndVenueTable(resolvedEventId, venueTableId);
     return {
       ok: true,
       row: await toLiveRowVenue(tenantId, venueTableId, updated!),
       eventId: resolvedEventId,
     };
+  }
+
+  if (isLiveEventForThisSerata) {
+    logLiveEventOrphanStructured({
+      tenantId,
+      eventId: resolvedEventId,
+      orphanVenueTableIds: [venueTableId],
+      context: "updateLiveState.before_implicit_upsert",
+      note:
+        "Tavolo live_event senza riga live: il flusso esistente esegue upsert (nessuna nuova automazione 4B.1).",
+    });
   }
 
   const peopleCount =
@@ -509,7 +854,7 @@ export async function updateLiveState(
       ? Math.round(Number(payload.payersCount))
       : 0;
 
-  await eventTableLiveRepo.upsertVenueLive({
+  await eventTableLiveWrites.upsertVenueLive({
     id: crypto.randomUUID(),
     tenantId,
     eventId: resolvedEventId,
@@ -584,7 +929,7 @@ export async function setReservedFromReservation(
   const peopleCount = opts.peopleCount ?? 0;
 
   if (existing) {
-    await eventTableLiveRepo.update(existing.id, {
+    await eventTableLiveWrites.update(existing.id, {
       liveStatus: "RESERVED",
       peopleCount,
       prName:
@@ -602,7 +947,7 @@ export async function setReservedFromReservation(
     return true;
   }
 
-  await eventTableLiveRepo.upsertVenueLive({
+  await eventTableLiveWrites.upsertVenueLive({
     id: crypto.randomUUID(),
     tenantId,
     eventId,
@@ -666,7 +1011,7 @@ export async function setActiveFromReservation(
   const peopleCount = opts.peopleCount ?? 0;
 
   if (existing) {
-    await eventTableLiveRepo.update(existing.id, {
+    await eventTableLiveWrites.update(existing.id, {
       liveStatus: "ACTIVE",
       peopleCount,
       prName:
@@ -684,7 +1029,7 @@ export async function setActiveFromReservation(
     return true;
   }
 
-  await eventTableLiveRepo.upsertVenueLive({
+  await eventTableLiveWrites.upsertVenueLive({
     id: crypto.randomUUID(),
     tenantId,
     eventId,
@@ -712,7 +1057,7 @@ export async function clearLiveHoldForVenueTable(
     return true;
   }
   const now = new Date().toISOString();
-  await eventTableLiveRepo.update(existing.id, {
+  await eventTableLiveWrites.update(existing.id, {
     liveStatus: "FREE",
     peopleCount: 0,
     payersCount: 0,
@@ -734,6 +1079,12 @@ export async function reconcileLiveRowForReservation(
   tenantId: string,
   reservation: TableReservation
 ): Promise<boolean> {
+  await logOrphanLiveEventTablesIfAny(
+    tenantId,
+    reservation.eventId,
+    "reconcileLiveRowForReservation",
+    "Prima di riconciliare la prenotazione: eventuali orfani live_event sulla serata (solo log)."
+  );
   const matter = await deriveOperationalMatterForReservationRow(tenantId, reservation);
   const holds = venueTableIdHeldByOperationalReservation(matter, reservation.status);
   if (!holds) {
@@ -764,4 +1115,215 @@ export async function reconcileLiveRowForReservation(
     });
   }
   return clearLiveHoldForVenueTable(tenantId, reservation.eventId, reservation.venueTableId);
+}
+
+/**
+ * [ALLOWED_EXCEPTION · lifecycle] `docs/event-table-live-exceptions-policy.md`
+ * Consentito: DELETE di tutte le righe live per `(tenant_id, venue_table_id)` prima di drop `venue_tables`.
+ * Limiti: solo quel tavolo; ingresso atteso `DELETE /api/tables/:id` (dopo controlli prenotazioni sulla route).
+ */
+export async function deleteAllLiveRowsForVenueTable(tenantId: string, venueTableId: string): Promise<void> {
+  await eventTableLiveWrites.deleteAllByVenueTableForTenant(tenantId, venueTableId);
+}
+
+/**
+ * [ALLOWED_EXCEPTION · lifecycle / materializzazione] `docs/event-table-live-exceptions-policy.md`
+ * Consentito: DELETE live per ogni id elencato prima di rimuovere `venue_tables` materializzati.
+ * Limiti: solo tenant + id passati; chiamato da `clearMaterializedOperationalTablesForLocation` (hook Step 3, vedi policy).
+ */
+export async function deleteLiveRowsForTenantAndVenueTableIds(
+  tenantId: string,
+  venueTableIds: readonly string[]
+): Promise<void> {
+  for (const id of venueTableIds) {
+    await eventTableLiveWrites.deleteAllByVenueTableForTenant(tenantId, id);
+  }
+}
+
+export type PurgeStaleEventTableLiveResult = {
+  /** Rows removed: venue_table_id not found in venue_tables (e.g. after materialized tables deleted on unassign). */
+  deletedOrphanVenueReferences: number;
+  /** Rows removed: table exists but event.location_id missing or !== table.location_id. */
+  deletedLocationDrift: number;
+};
+
+const LIVE_EVENT_PURGE_EXECUTED_CODE = "LIVE_EVENT_PURGE_EXECUTED" as const;
+const LIVE_EVENT_PURGE_INCONSISTENT_CODE = "LIVE_EVENT_PURGE_INCONSISTENT_RESULT" as const;
+const PURGE_STALE_LIVE_CONTEXT = "purgeStaleEventTableLiveRowsForTenant" as const;
+
+type PurgeCandidateSqlRow = { id: string; event_id: string; venue_table_id: string };
+
+function listOrphanPurgeCandidateRowsForTenant(tenantId: string): PurgeCandidateSqlRow[] {
+  return sqliteDb
+    .prepare(
+      `SELECT id, event_id, venue_table_id
+       FROM event_table_live
+       WHERE tenant_id = ?
+         AND venue_table_id IS NOT NULL
+         AND venue_table_id NOT IN (SELECT id FROM venue_tables)`
+    )
+    .all(tenantId) as PurgeCandidateSqlRow[];
+}
+
+function listDriftPurgeCandidateRowsForTenant(tenantId: string): PurgeCandidateSqlRow[] {
+  return sqliteDb
+    .prepare(
+      `SELECT etl.id, etl.event_id, etl.venue_table_id
+       FROM event_table_live etl
+       WHERE etl.tenant_id = ?
+         AND EXISTS (
+           SELECT 1
+           FROM events e
+           INNER JOIN venue_tables vt ON vt.id = etl.venue_table_id
+           WHERE e.id = etl.event_id
+             AND (
+               TRIM(COALESCE(e.location_id, '')) = ''
+               OR vt.location_id != e.location_id
+             )
+         )`
+    )
+    .all(tenantId) as PurgeCandidateSqlRow[];
+}
+
+/** Venue_table_id ancora “stale” per (tenant, event) dopo purge — stessi predicati DELETE orfano + drift. */
+function listStaleLiveVenueTableIdsForEvent(tenantId: string, eventId: string): string[] {
+  const rows = sqliteDb
+    .prepare(
+      `SELECT DISTINCT etl.venue_table_id AS venue_table_id
+       FROM event_table_live etl
+       WHERE etl.tenant_id = ? AND etl.event_id = ?
+         AND (
+           (etl.venue_table_id IS NOT NULL AND etl.venue_table_id NOT IN (SELECT id FROM venue_tables))
+           OR EXISTS (
+             SELECT 1
+             FROM events e
+             INNER JOIN venue_tables vt ON vt.id = etl.venue_table_id
+             WHERE e.id = etl.event_id
+               AND (
+                 TRIM(COALESCE(e.location_id, '')) = ''
+                 OR vt.location_id != e.location_id
+               )
+           )
+         )`
+    )
+    .all(tenantId, eventId) as Array<{ venue_table_id: string | null }>;
+  return [...new Set(rows.map((r) => r.venue_table_id).filter((v): v is string => v != null && v !== ""))].sort(
+    (a, b) => a.localeCompare(b)
+  );
+}
+
+function groupPurgeCandidatesByEventId(rows: PurgeCandidateSqlRow[]): Map<string, { rowIds: Set<string>; venueIds: Set<string> }> {
+  const map = new Map<string, { rowIds: Set<string>; venueIds: Set<string> }>();
+  for (const r of rows) {
+    let g = map.get(r.event_id);
+    if (!g) {
+      g = { rowIds: new Set(), venueIds: new Set() };
+      map.set(r.event_id, g);
+    }
+    g.rowIds.add(r.id);
+    g.venueIds.add(r.venue_table_id);
+  }
+  return map;
+}
+
+/**
+ * [ALLOWED_EXCEPTION · purge / recovery] `docs/event-table-live-exceptions-policy.md` (Step 5B)
+ * Consentito: unico SQL DML raw su `event_table_live` — DELETE orfani + drift `location_id`, idempotente.
+ * Limiti: per `tenant_id`; non sostituisce `requireEventOperableForSerata`; tipico dopo sync admin piantina.
+ *
+ * Osservabilità: per ogni `event_id` con almeno una riga candidata al purge, `console.info` JSON (`LIVE_EVENT_PURGE_EXECUTED`);
+ * se dopo i DELETE restano righe che matchano ancora i predicati stale, `console.error` (`LIVE_EVENT_PURGE_INCONSISTENT_RESULT`).
+ * Nessun cambio ai predicati DELETE rispetto alla versione precedente.
+ */
+export async function purgeStaleEventTableLiveRowsForTenant(
+  tenantId: string
+): Promise<PurgeStaleEventTableLiveResult> {
+  const orphanCandidates = listOrphanPurgeCandidateRowsForTenant(tenantId);
+  const driftCandidates = listDriftPurgeCandidateRowsForTenant(tenantId);
+  const mergedRows = [...orphanCandidates, ...driftCandidates];
+  const byEvent = groupPurgeCandidatesByEventId(mergedRows);
+  const sortedEventIds = [...byEvent.keys()].sort((a, b) => a.localeCompare(b));
+
+  const orphansBeforeByEvent = new Map<string, string[]>();
+  for (const eventId of sortedEventIds) {
+    const ids = (await detectOrphanLiveEventTables(tenantId, eventId)).map((v) => v.id);
+    ids.sort((a, b) => a.localeCompare(b));
+    orphansBeforeByEvent.set(eventId, ids);
+  }
+
+  const orphanResult = sqliteDb
+    .prepare(
+      `DELETE FROM event_table_live
+       WHERE tenant_id = ?
+         AND venue_table_id IS NOT NULL
+         AND venue_table_id NOT IN (SELECT id FROM venue_tables)`
+    )
+    .run(tenantId);
+
+  const driftResult = sqliteDb
+    .prepare(
+      `DELETE FROM event_table_live
+       WHERE tenant_id = ?
+         AND EXISTS (
+           SELECT 1
+           FROM events e
+           INNER JOIN venue_tables vt ON vt.id = event_table_live.venue_table_id
+           WHERE e.id = event_table_live.event_id
+             AND (
+               TRIM(COALESCE(e.location_id, '')) = ''
+               OR vt.location_id != e.location_id
+             )
+         )`
+    )
+    .run(tenantId);
+
+  for (const eventId of sortedEventIds) {
+    const g = byEvent.get(eventId)!;
+    const beforeCount = g.rowIds.size;
+    const deletedCount = beforeCount;
+    const purgeVenueTableIds = [...g.venueIds].sort((a, b) => a.localeCompare(b));
+    const afterRows = await eventTableLiveRepo.listByEventId(eventId);
+    const afterLiveRowCount = afterRows.length;
+    const orphanVenueTableIdsAfter = (await detectOrphanLiveEventTables(tenantId, eventId)).map((v) => v.id);
+    orphanVenueTableIdsAfter.sort((a, b) => a.localeCompare(b));
+
+    console.info(
+      JSON.stringify({
+        level: "INFO",
+        code: LIVE_EVENT_PURGE_EXECUTED_CODE,
+        tenantId,
+        eventId,
+        beforeCount,
+        deletedCount,
+        afterLiveRowCount,
+        purgeVenueTableIds,
+        orphanVenueTableIdsBefore: orphansBeforeByEvent.get(eventId) ?? [],
+        orphanVenueTableIdsAfter,
+        context: PURGE_STALE_LIVE_CONTEXT,
+        timestamp: new Date().toISOString(),
+      })
+    );
+
+    const remainingVenueTableIds = listStaleLiveVenueTableIdsForEvent(tenantId, eventId);
+    if (remainingVenueTableIds.length > 0) {
+      console.error(
+        JSON.stringify({
+          level: "ERROR",
+          code: LIVE_EVENT_PURGE_INCONSISTENT_CODE,
+          tenantId,
+          eventId,
+          remainingStaleCount: remainingVenueTableIds.length,
+          remainingVenueTableIds,
+          note: "POST_PURGE_STALE_PREDICATES_STILL_MATCH",
+          context: PURGE_STALE_LIVE_CONTEXT,
+          timestamp: new Date().toISOString(),
+        })
+      );
+    }
+  }
+
+  return {
+    deletedOrphanVenueReferences: orphanResult.changes,
+    deletedLocationDrift: driftResult.changes,
+  };
 }

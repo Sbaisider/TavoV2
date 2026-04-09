@@ -1,4 +1,5 @@
 import { sqliteDb } from "@/db";
+import * as liveTableService from "@/services/live-table.service";
 
 type FloorplanTableObjectRow = {
   id: string;
@@ -277,16 +278,17 @@ export function syncOperationalTablesFromAssignedLayout(input: {
 }
 
 /**
- * Unassign behavior for Step 3:
- * remove materialized (layout-derived) tables for the location.
+ * Step 3 — unassign sede: rimuove tavoli materializzati (derivati layout) per location.
  *
- * Deletes `event_table_live` rows for those venue_table ids first so SQLite FKs allow
- * `DELETE FROM venue_tables` (child live rows reference venue_tables).
+ * [LIFECYCLE_HOOK_UNWIRED — non dead code]
+ * Stato: nessun caller nel repo; hook previsto per il flusso unassign/clear materializzati quando sarà cablato.
+ * Policy: `docs/event-table-live-exceptions-policy.md` (matrice “bulk delete pre venue_tables”).
+ * Non rimuovere senza sostituire il wiring o aggiornare la policy.
  */
-export function clearMaterializedOperationalTablesForLocation(input: {
+export async function clearMaterializedOperationalTablesForLocation(input: {
   tenantId: string;
   locationId: string;
-}): { removedCount: number } {
+}): Promise<{ removedCount: number }> {
   const rows = sqliteDb
     .prepare(
       `SELECT id
@@ -295,12 +297,10 @@ export function clearMaterializedOperationalTablesForLocation(input: {
     )
     .all(input.tenantId, input.locationId) as Array<{ id: string }>;
 
-  const delLive = sqliteDb.prepare(
-    `DELETE FROM event_table_live WHERE tenant_id = ? AND venue_table_id = ?`
+  await liveTableService.deleteLiveRowsForTenantAndVenueTableIds(
+    input.tenantId,
+    rows.map((r) => r.id)
   );
-  for (const row of rows) {
-    delLive.run(input.tenantId, row.id);
-  }
 
   const del = sqliteDb.prepare(`DELETE FROM venue_tables WHERE id = ?`);
   for (const row of rows) {

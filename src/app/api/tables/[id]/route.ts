@@ -6,7 +6,7 @@ import { requireMembership, requireTenantRole } from "@/lib/rbac";
 import * as venueTablesRepo from "@/repos/venue-tables.repo";
 import * as floorplansRepo from "@/repos/floorplans.repo";
 import * as tableReservationsRepo from "@/repos/table-reservations.repo";
-import * as eventTableLiveRepo from "@/repos/event-table-live.repo";
+import * as liveTableService from "@/services/live-table.service";
 import { FLOORPLAN_CONFIG_ROLES } from "@/lib/session";
 
 /** Club roles allowed to update tables (owner/manager only). */
@@ -204,7 +204,9 @@ export async function DELETE(request: NextRequest, { params }: Params) {
   }
 
   await tableReservationsRepo.deleteAllByVenueTableId(id);
-  await eventTableLiveRepo.deleteAllByVenueTableForTenant(row.tenantId, id);
+  /* [ALLOWED_EXCEPTION · lifecycle] docs/event-table-live-exceptions-policy.md
+   * Consentito: delete live prima di `venue_tables` delete. Limiti: stesso tenant/id dopo check prenotazioni. */
+  await liveTableService.deleteAllLiveRowsForVenueTable(row.tenantId, id);
   await venueTablesRepo.removeById(id);
   return NextResponse.json(jsonSuccess({ deleted: true }, requestId));
 }

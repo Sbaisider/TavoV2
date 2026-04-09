@@ -161,6 +161,13 @@ export async function POST(
     return NextResponse.json(jsonSuccess({ venueTable: result.venueTable }, requestId));
   }
 
+  if (result.code === "LIVE_ROW_BOOTSTRAP_FAILED") {
+    return NextResponse.json(
+      jsonErrorStructured(result.code, result.message, requestId),
+      { status: 500 }
+    );
+  }
+
   if (
     result.code === LIVE_CONTEXT_CODES.EVENT_NOT_OPEN ||
     result.code === LIVE_CONTEXT_CODES.EVENT_CLOSED ||

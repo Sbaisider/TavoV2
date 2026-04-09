@@ -137,7 +137,10 @@ export async function PUT(request: NextRequest, { params }: Params) {
       locationId: floorplan.locationId,
       layoutId: floorplan.id,
     });
-    purgeStaleEventTableLiveRowsForTenant(floorplan.tenantId);
+    /* [ALLOWED_EXCEPTION · admin+recovery] docs/event-table-live-exceptions-policy.md
+     * Consentito: purge post-sync su tenant della piantina. Limiti: solo admin platform + isActive.
+     * [SUSPECT_EXCEPTION → Task 4] esito purge non in risposta JSON (osservabilità / audit). */
+    await purgeStaleEventTableLiveRowsForTenant(floorplan.tenantId);
   }
   const list = await floorplanObjectsRepo.listByFloorplanId(floorplanId);
   return NextResponse.json(jsonSuccess(list, requestId));

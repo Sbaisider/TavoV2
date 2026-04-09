@@ -1,6 +1,6 @@
 import { db } from "@/db";
 import { venueTables } from "@/db/schema";
-import { eq, asc, and, isNull } from "drizzle-orm";
+import { eq, asc, and, isNull, isNotNull } from "drizzle-orm";
 import type { VenueTable } from "@/db/schema";
 
 export type InsertVenueTable = Pick<
@@ -95,6 +95,23 @@ export async function listLiveEventByCreatedForEventId(
       )
     )
     .orderBy(asc(venueTables.sortOrder), asc(venueTables.name), asc(venueTables.code));
+}
+
+/** Tutti i `live_event` del tenant con `created_for_event_id` valorizzato (per scan orphan cross-serata). */
+export async function listLiveEventVenuesWithCreatedForEventByTenant(
+  tenantId: string
+): Promise<VenueTable[]> {
+  return db
+    .select()
+    .from(venueTables)
+    .where(
+      and(
+        eq(venueTables.tenantId, tenantId),
+        eq(venueTables.tableKind, "live_event"),
+        isNotNull(venueTables.createdForEventId)
+      )
+    )
+    .orderBy(asc(venueTables.createdForEventId), asc(venueTables.sortOrder), asc(venueTables.code));
 }
 
 /** Get table by id. Returns null if not found. */

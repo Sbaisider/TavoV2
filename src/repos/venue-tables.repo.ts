@@ -18,7 +18,10 @@ export type InsertVenueTable = Pick<
   | "isActive"
   | "createdAt"
   | "updatedAt"
->;
+> & {
+  tableKind?: VenueTable["tableKind"];
+  createdForEventId?: string | null;
+};
 
 export type UpdateVenueTable = Partial<
   Pick<
@@ -31,6 +34,8 @@ export type UpdateVenueTable = Partial<
     | "zone"
     | "sortOrder"
     | "isActive"
+    | "tableKind"
+    | "createdForEventId"
     | "updatedAt"
   >
 >;
@@ -72,6 +77,24 @@ export async function listByFloorplanId(floorplanId: string): Promise<VenueTable
     .from(venueTables)
     .where(eq(venueTables.floorplanId, floorplanId))
     .orderBy(asc(venueTables.sortOrder), asc(venueTables.code));
+}
+
+/** Tavoli creati live per una serata (`table_kind = live_event`). */
+export async function listLiveEventByCreatedForEventId(
+  tenantId: string,
+  eventId: string
+): Promise<VenueTable[]> {
+  return db
+    .select()
+    .from(venueTables)
+    .where(
+      and(
+        eq(venueTables.tenantId, tenantId),
+        eq(venueTables.tableKind, "live_event"),
+        eq(venueTables.createdForEventId, eventId)
+      )
+    )
+    .orderBy(asc(venueTables.sortOrder), asc(venueTables.name), asc(venueTables.code));
 }
 
 /** Get table by id. Returns null if not found. */
@@ -137,7 +160,11 @@ export async function findByFloorplanIdAndCode(
 
 /** Create a table. */
 export async function create(data: InsertVenueTable): Promise<void> {
-  await db.insert(venueTables).values(data);
+  await db.insert(venueTables).values({
+    ...data,
+    tableKind: data.tableKind ?? "structural",
+    createdForEventId: data.createdForEventId ?? null,
+  });
 }
 
 /** Update a table by id. */

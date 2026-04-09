@@ -3,7 +3,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import type { CSSProperties } from "react";
 import { liveRowPropsSyncKey, type LiveRow } from "@/lib/live-row";
-import type { EventExtraTable } from "@/db/schema";
 import { buildPaymentSummaryForLiveFromReservation } from "@/lib/reservation-live-display";
 import { parsePaxPaymentMethodsFromJson, type PaxPaymentMethod } from "@/lib/pax-payment";
 import { countPaxPaidInFlags, parsePaxPaidFromJson } from "@/lib/pax-paid";
@@ -79,7 +78,6 @@ type Props = {
   clubSlug: string;
   eventId: string;
   live: LiveRow;
-  extraTableForMap?: EventExtraTable | null;
   /** Ruoli che possono creare prenotazioni (form tabellare); usato per «nuova prenotazione» su tavolo libero. */
   canManageReservations?: boolean;
   onExtraMapChanged?: () => void;
@@ -135,11 +133,8 @@ async function fetchLiveRowAfterSave(
   const liveData = await liveRes.json();
   const rows = liveData?.data?.liveRows as LiveRow[] | undefined;
   if (!rows) return null;
-  if (live.kind === "venue" && live.venueTableId) {
-    return rows.find((r) => r.kind === "venue" && r.venueTableId === live.venueTableId) ?? null;
-  }
-  if (live.kind === "extra" && live.eventExtraTableId) {
-    return rows.find((r) => r.kind === "extra" && r.eventExtraTableId === live.eventExtraTableId) ?? null;
+  if (live.venueTableId) {
+    return rows.find((r) => r.venueTableId === live.venueTableId) ?? null;
   }
   return null;
 }
@@ -148,7 +143,6 @@ export function LiveTableEditPanel({
   clubSlug,
   eventId,
   live,
-  extraTableForMap,
   canManageReservations = false,
   onExtraMapChanged,
   onClose,
@@ -181,7 +175,7 @@ export function LiveTableEditPanel({
   }, [peopleCount]);
 
   const createVenueReservationMode =
-    live.kind === "venue" &&
+    live.tableKind === "structural" &&
     Boolean(live.venueTableId) &&
     !live.reservationId &&
     live.liveStatus === "FREE" &&
@@ -192,8 +186,8 @@ export function LiveTableEditPanel({
 
   useEffect(() => {
     setLiveStatus(live.liveStatus);
-    const suggestDefaultPax =
-      live.kind === "venue" &&
+     const suggestDefaultPax =
+      live.tableKind === "structural" &&
       !live.reservationId &&
       live.liveStatus === "FREE" &&
       live.peopleCount === 0 &&
@@ -205,11 +199,11 @@ export function LiveTableEditPanel({
     setGuestName(live.guestName ?? "");
     setZone(live.zone ?? "");
     const p = effectivePax;
-    if (live.kind === "venue" && live.reservationId) {
+    if (live.tableKind === "structural" && live.reservationId) {
       setPaxPaymentMethods(parsePaxPaymentMethodsFromJson(live.paxPaymentJson ?? null, p));
       setPaxPrices(parsePaxPricesFromJson(live.paxPricesJson ?? null, p));
       setPaxPaid(parsePaxPaidFromJson(live.paxPaidJson ?? null, p));
-    } else if (live.kind === "venue") {
+    } else if (live.tableKind === "structural") {
       setPaxPaymentMethods(parsePaxPaymentMethodsFromJson(null, p));
       setPaxPrices(parsePaxPricesFromJson(null, p));
       setPaxPaid(parsePaxPaidFromJson(null, p));
@@ -267,7 +261,7 @@ export function LiveTableEditPanel({
   }
 
   useEffect(() => {
-    if (!extraTableForMap) {
+    if (live.tableKind !== "live_event") {
       setMapX("");
       setMapY("");
       setMapW("");
@@ -275,19 +269,24 @@ export function LiveTableEditPanel({
       setMapRot("");
       return;
     }
-    setMapX(strOrEmpty(extraTableForMap.mapCanvasX));
-    setMapY(strOrEmpty(extraTableForMap.mapCanvasY));
-    setMapW(strOrEmpty(extraTableForMap.mapCanvasW));
-    setMapH(strOrEmpty(extraTableForMap.mapCanvasH));
-    setMapRot(strOrEmpty(extraTableForMap.mapCanvasRotation ?? 0));
-  }, [extraTableForMap]);
+    setMapX(strOrEmpty(live.mapCanvasX));
+    setMapY(strOrEmpty(live.mapCanvasY));
+    setMapW(strOrEmpty(live.mapCanvasW));
+    setMapH(strOrEmpty(live.mapCanvasH));
+    setMapRot(strOrEmpty(live.mapCanvasRotation ?? 0));
+  }, [
+    live.tableKind,
+    live.mapCanvasX,
+    live.mapCanvasY,
+    live.mapCanvasW,
+    live.mapCanvasH,
+    live.mapCanvasRotation,
+  ]);
 
   const patchUrl =
-    live.kind === "venue" && live.venueTableId
+    live.venueTableId != null
       ? `/api/club/${encodeURIComponent(clubSlug)}/live-tables/${encodeURIComponent(live.venueTableId)}`
-      : live.kind === "extra" && live.eventExtraTableId
-        ? `/api/club/${encodeURIComponent(clubSlug)}/live-tables/extra/${encodeURIComponent(live.eventExtraTableId)}`
-        : null;
+      : null;
 
   const parseOptInt = (s: string): number | null => {
     const t = s.trim();
@@ -367,7 +366,7 @@ export function LiveTableEditPanel({
 
     setSaving(true);
     try {
-      if (live.kind === "venue" && live.venueTableId && live.reservationId) {
+      if (live.tableKind === "structural" && live.venueTableId && live.reservationId) {
         const resPatch = await fetch(
           `/api/club/${encodeURIComponent(clubSlug)}/reservations/${encodeURIComponent(live.reservationId)}`,
           {
@@ -439,78 +438,6 @@ export function LiveTableEditPanel({
         return;
       }
 
-      if (live.kind === "extra") {
-        const res = await fetch(patchUrl, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            eventId,
-            liveStatus,
-            peopleCount: paxNum,
-            payersCount: payers,
-            paymentSummary,
-            prName: prName.trim() || null,
-            notes: notes.trim() || null,
-            guestName: guestName.trim() || null,
-          }),
-          credentials: "same-origin",
-        });
-        const data = await res.json();
-        if (!data?.ok || !data?.data) {
-          const err = data?.error;
-          setError(
-            typeof err === "object" && err?.message
-              ? err.message
-              : typeof err === "string"
-                ? err
-                : "Errore salvataggio"
-          );
-          return;
-        }
-
-        if (live.eventExtraTableId && extraTableForMap) {
-          const mx = parseOptInt(mapX);
-          const my = parseOptInt(mapY);
-          const mw = parseOptInt(mapW);
-          const mh = parseOptInt(mapH);
-          const mrot = parseOptInt(mapRot);
-          const mapBody: Record<string, number | null> =
-            mx != null && my != null
-              ? {
-                  mapCanvasX: mx,
-                  mapCanvasY: my,
-                  mapCanvasW: mw ?? 48,
-                  mapCanvasH: mh ?? 36,
-                  mapCanvasRotation: mrot ?? 0,
-                }
-              : {
-                  mapCanvasX: null,
-                  mapCanvasY: null,
-                  mapCanvasW: null,
-                  mapCanvasH: null,
-                  mapCanvasRotation: null,
-                };
-          const res2 = await fetch(
-            `/api/club/${encodeURIComponent(clubSlug)}/event-extra-tables/${encodeURIComponent(live.eventExtraTableId)}`,
-            {
-              method: "PATCH",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify(mapBody),
-              credentials: "same-origin",
-            }
-          );
-          if (!res2.ok) {
-            setError("Stato live salvato; aggiornamento posizione mappa non riuscito.");
-            onSaved(data.data as LiveRow);
-            return;
-          }
-          onExtraMapChanged?.();
-        }
-
-        onSaved(data.data as LiveRow);
-        return;
-      }
-
       const res = await fetch(patchUrl, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
@@ -538,6 +465,50 @@ export function LiveTableEditPanel({
         );
         return;
       }
+
+      if (live.tableKind === "live_event") {
+        const mx = parseOptInt(mapX);
+        const my = parseOptInt(mapY);
+        const mw = parseOptInt(mapW);
+        const mh = parseOptInt(mapH);
+        const mrot = parseOptInt(mapRot);
+        const mapBody =
+          mx != null && my != null
+            ? {
+                eventId,
+                mapCanvasX: mx,
+                mapCanvasY: my,
+                mapCanvasW: mw ?? 48,
+                mapCanvasH: mh ?? 36,
+                mapCanvasRotation: mrot ?? 0,
+              }
+            : {
+                eventId,
+                mapCanvasX: null,
+                mapCanvasY: null,
+                mapCanvasW: null,
+                mapCanvasH: null,
+                mapCanvasRotation: null,
+              };
+        const res2 = await fetch(patchUrl, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(mapBody),
+          credentials: "same-origin",
+        });
+        if (!res2.ok) {
+          setError("Stato live salvato; aggiornamento posizione mappa non riuscito.");
+          onSaved(data.data as LiveRow);
+          return;
+        }
+        const mapData = await res2.json();
+        onExtraMapChanged?.();
+        if (mapData?.ok && mapData?.data) {
+          onSaved(mapData.data as LiveRow);
+          return;
+        }
+      }
+
       onSaved(data.data as LiveRow);
     } finally {
       setSaving(false);
@@ -545,21 +516,22 @@ export function LiveTableEditPanel({
   };
 
   const title =
-    live.kind === "extra"
+    live.tableKind === "live_event"
       ? `Tavolo extra · ${live.displayCode}`
       : createVenueReservationMode
         ? `Nuova prenotazione · ${live.displayCode}`
         : `Tavolo ${live.displayCode}`;
 
-  const showStructuredPayments = live.kind === "venue" || live.kind === "extra";
+  const showStructuredPayments =
+    live.tableKind === "structural" || live.tableKind === "live_event";
 
   const venueZoneRows =
-    live.kind === "venue" ? buildZoneSelectRows(locationZoneNames, zone) : [];
+    live.tableKind === "structural" ? buildZoneSelectRows(locationZoneNames, zone) : [];
   const venueZoneSelectDisabled =
-    live.kind === "venue" &&
+    live.tableKind === "structural" &&
     (zoneConfigHint != null || zoneSelectShouldDisable(locationZoneNames, zone));
   const venueZoneHelp =
-    live.kind === "venue"
+    live.tableKind === "structural"
       ? (zoneConfigHint ??
         (venueZoneSelectDisabled
           ? "Nessuna zona configurata per questa sede. Aggiungile da Sedi → seleziona la sede."
@@ -640,7 +612,7 @@ export function LiveTableEditPanel({
           <label className="small" style={{ display: "block", marginBottom: 4, color: "var(--muted)" }}>
             Zona
           </label>
-          {live.kind === "venue" ? (
+          {live.tableKind === "structural" ? (
             <>
               <select
                 value={zone}
@@ -976,7 +948,7 @@ export function LiveTableEditPanel({
           />
         </div>
 
-        {live.kind === "extra" && extraTableForMap && (
+        {live.tableKind === "live_event" && (
           <div
             style={{
               paddingTop: "var(--space-2)",

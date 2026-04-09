@@ -9,7 +9,7 @@ import type { UnifiedVenueReservationPayload } from "@/components/floor-plan/Uni
 import type { LiveRow } from "@/lib/live-row";
 import { SERATA_LIVE_SYNC, SERATA_RESERVATIONS_SYNC, type SerataSyncDetail } from "@/lib/serata-sync-events";
 import type { FloorplanObject } from "@/db/schema";
-import type { VenueTable, EventExtraTable } from "@/db/schema";
+import type { VenueTable } from "@/db/schema";
 
 type Props = {
   clubSlug: string;
@@ -19,7 +19,7 @@ type Props = {
   floorplanObjects: FloorplanObject[];
   floorplanTables: VenueTable[];
   initialLiveRows: LiveRow[];
-  eventExtraTables: EventExtraTable[];
+  liveEventVenueTables: VenueTable[];
   unplacedVenueTables: VenueTable[];
   canEditLive: boolean;
   canManageReservations?: boolean;
@@ -59,7 +59,7 @@ export function SerataLiveMap({
   floorplanObjects,
   floorplanTables,
   initialLiveRows,
-  eventExtraTables,
+  liveEventVenueTables,
   unplacedVenueTables,
   canEditLive,
   canManageReservations = false,
@@ -88,17 +88,16 @@ export function SerataLiveMap({
     setVenueReservationsFull(initialVenueReservationsFull);
   }, [initialVenueReservationsFull]);
 
-  const sortedExtraTables = [...eventExtraTables].sort(
-    (a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name)
+  const sortedLiveEventVenueTables = [...liveEventVenueTables].sort(
+    (a, b) =>
+      a.sortOrder - b.sortOrder ||
+      (a.name ?? "").localeCompare(b.name ?? "", "it") ||
+      a.code.localeCompare(b.code, "it")
   );
 
   const handleLiveUpdated = (row: LiveRow) => {
     setLiveRows((prev) => {
-      const idx = prev.findIndex((r) =>
-        row.kind === "venue"
-          ? r.kind === "venue" && r.venueTableId === row.venueTableId
-          : r.kind === "extra" && r.eventExtraTableId === row.eventExtraTableId
-      );
+      const idx = prev.findIndex((r) => r.venueTableId === row.venueTableId);
       if (idx >= 0) {
         const next = [...prev];
         next[idx] = row;
@@ -221,7 +220,7 @@ export function SerataLiveMap({
           objects={floorplanObjects}
           tables={floorplanTables}
           liveRows={liveRows}
-          eventExtras={sortedExtraTables}
+          liveEventVenueTables={sortedLiveEventVenueTables}
           unplacedVenueTables={unplacedVenueTables}
           canEditLive={canEditLive}
           canManageReservations={canManageReservations}

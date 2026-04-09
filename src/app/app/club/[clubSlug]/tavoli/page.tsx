@@ -54,8 +54,10 @@ export default async function TavoliPage({ params }: Props) {
     ctx.membership.role as (typeof FLOORPLAN_CONFIG_ROLES)[number]
   );
 
-  /** Tutti i `venue_tables` del tenant (ogni sede + senza sede), così l’elenco non resta vuoto se la sede non è risolta. */
-  const tables = await venueTablesRepo.listByTenantId(tenant.id);
+  /** Tavoli strutturali (esclude `live_event` creati in serata). */
+  const tables = (await venueTablesRepo.listByTenantId(tenant.id)).filter(
+    (t) => t.tableKind !== "live_event"
+  );
   const reservationCountByTableId: Record<string, number> = {};
   if (tables.length > 0) {
     const counts = await tableReservationsRepo.countByVenueTableIds(tables.map((t) => t.id));

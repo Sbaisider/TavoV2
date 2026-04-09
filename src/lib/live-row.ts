@@ -1,17 +1,14 @@
 /**
- * Client / API shape for serata live state: standard venue table or event-only extra table.
- * Single `event_table_live` source; `kind` discriminates routing (PATCH path).
- *
- * Modello v1 (serata): al più uno stato live corrente per tavolo (standard o extra) per evento.
- * Non supportato: split/merge tavolo, più prenotazioni operative simultanee sullo stesso tavolo.
+ * Client / API shape for serata live state. Single `event_table_live` row per
+ * `venue_table_id` nell’evento. `tableKind` distingue tavolo strutturale da tavolo creato in serata.
  */
 export type LiveRow = {
   id: string;
-  kind: "venue" | "extra";
-  venueTableId: string | null;
-  eventExtraTableId: string | null;
+  venueTableId: string;
+  tableKind: "structural" | "live_event";
+  createdForEventId: string | null;
   /**
-   * Etichetta solo per UI (codice venue o nome extra), derivata da `venue_tables` / `event_extra_tables`.
+   * Etichetta solo per UI (codice venue o nome tavolo live), derivata da `venue_tables`.
    * Non è chiave di business, non usare per matching, update o collegamenti logici.
    */
   displayCode: string;
@@ -33,7 +30,7 @@ export type LiveRow = {
   paxPaymentJson?: string | null;
   paxPricesJson?: string | null;
   paxPaidJson?: string | null;
-  /** Solo kind `venue`: posizione runtime mappa serata (`event_table_live.map_canvas_*`). */
+  /** Posizione runtime mappa serata (`event_table_live.map_canvas_*`). */
   mapCanvasX?: number | null;
   mapCanvasY?: number | null;
   mapCanvasW?: number | null;
@@ -47,10 +44,10 @@ export type LiveRow = {
  */
 export function liveRowPropsSyncKey(live: LiveRow): string {
   return [
-    live.kind,
     live.id,
-    live.venueTableId ?? "",
-    live.eventExtraTableId ?? "",
+    live.venueTableId,
+    live.tableKind,
+    live.createdForEventId ?? "",
     live.displayCode,
     live.liveStatus,
     live.peopleCount,

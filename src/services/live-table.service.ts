@@ -3,11 +3,10 @@
  * for the active event floorplan. Single source of truth: `event_table_live`.
  * Mutations guarded by requireEventOperableForSerata (scheduled + open).
  *
- * Modello v1 — serata: un solo stato live corrente per (evento, tavolo standard o extra).
- * Non supportato: split/merge tavolo, più prenotazioni operative simultanee sullo stesso tavolo.
+ * Modello: un solo stato live per (evento, venue_table_id). Tavoli creati in serata
+ * sono `venue_tables` con `table_kind = live_event`.
  *
  * Nome prenotazione/ospite in sala: solo `event_table_live.guest_name` (tabella, mappa, pannello).
- * Non sincronizzare da `table_reservations.guest_name` verso il live (evita doppia fonte operativa).
  */
 
 import type { LiveRow } from "@/lib/live-row";
@@ -17,7 +16,6 @@ import * as liveContext from "@/services/events/live-context.service";
 import * as eventsRepo from "@/repos/events.repo";
 import * as venueTablesRepo from "@/repos/venue-tables.repo";
 import * as eventTableLiveRepo from "@/repos/event-table-live.repo";
-import * as eventExtraTablesRepo from "@/repos/event-extra-tables.repo";
 import { VENUE_TABLE_LOCATION_MISMATCH_CODE } from "@/services/club-tables-audit.service";
 import {
   reservationParticipatesInOperationalLogic,
@@ -28,7 +26,7 @@ import {
   enrichReservationsForEvent,
 } from "@/services/reservation-integrity-enrichment.service";
 import * as tableReservationsRepo from "@/repos/table-reservations.repo";
-import type { EventTableLive, TableReservation } from "@/db/schema";
+import type { EventTableLive, TableReservation, VenueTable } from "@/db/schema";
 
 export const NO_ACTIVE_EVENT_CODE = liveContext.LIVE_CONTEXT_CODES.NO_ACTIVE_EVENT;
 
@@ -44,16 +42,18 @@ export type GetLiveStateResult =
   | { ok: true; eventId: string; liveRows: LiveRow[]; locationAudit: LiveStateLocationAudit }
   | { ok: false; code: string; message: string };
 
-/** `tableUiLabel` = etichetta UI (codice venue o nome extra); non usare per matching o update. */
-function mapDbRowToLiveRow(row: EventTableLive, tableUiLabel: string): LiveRow {
-  const vid = row.venueTableId;
-  const eid = row.eventExtraTableId;
+function mapDbRowToLiveRow(
+  row: EventTableLive,
+  vt: Pick<VenueTable, "code" | "name" | "tableKind" | "createdForEventId">
+): LiveRow {
+  const displayCode =
+    vt.tableKind === "live_event" ? (vt.name?.trim() || vt.code) : vt.code;
   return {
     id: row.id,
-    kind: vid ? "venue" : "extra",
-    venueTableId: vid,
-    eventExtraTableId: eid,
-    displayCode: tableUiLabel,
+    venueTableId: row.venueTableId,
+    tableKind: vt.tableKind,
+    createdForEventId: vt.createdForEventId ?? null,
+    displayCode,
     liveStatus: row.liveStatus,
     peopleCount: row.peopleCount,
     payersCount: row.payersCount,
@@ -102,7 +102,7 @@ async function attachReservationMetaToVenueLiveRows(
     }
   }
   return liveRows.map((lr) => {
-    if (lr.kind !== "venue" || !lr.venueTableId) return lr;
+    if (!lr.venueTableId) return lr;
     const meta = byVenue.get(lr.venueTableId);
     if (!meta) {
       return {
@@ -160,41 +160,9 @@ export async function getLiveStateForEvent(
   }
 
   const rawRows = await eventTableLiveRepo.listByEventId(resolvedEventId);
-  const extraTables = await eventExtraTablesRepo.listByEventId(resolvedEventId);
-  const extraById = new Map(extraTables.map((e) => [e.id, e]));
 
-  const buildExtraLiveRows = (): LiveRow[] => {
-    const out: LiveRow[] = [];
-    for (const r of rawRows) {
-      if (!r.eventExtraTableId) continue;
-      const ex = extraById.get(r.eventExtraTableId);
-      if (ex && ex.tenantId === tenantId) {
-        out.push(mapDbRowToLiveRow(r, ex.name));
-      }
-    }
-    return out;
-  };
-
-  if (!eventLocationId) {
-    const liveRows = buildExtraLiveRows();
-    return {
-      ok: true,
-      eventId: resolvedEventId,
-      liveRows,
-      locationAudit: {
-        eventLocationId: null,
-        includedRowCount: liveRows.length,
-        excludedCrossLocationRowCount: rawRows.length - liveRows.length,
-      },
-    };
-  }
-
-  const venueIds = [
-    ...new Set(
-      rawRows.filter((r) => r.venueTableId != null).map((r) => r.venueTableId as string)
-    ),
-  ];
-  const tableMap = new Map<string, Awaited<ReturnType<typeof venueTablesRepo.getById>>>();
+  const venueIds = [...new Set(rawRows.map((r) => r.venueTableId))];
+  const tableMap = new Map<string, VenueTable>();
   await Promise.all(
     venueIds.map(async (vid) => {
       const t = await venueTablesRepo.getById(vid);
@@ -205,23 +173,54 @@ export async function getLiveStateForEvent(
   const liveRows: LiveRow[] = [];
   let excludedVenue = 0;
 
-  for (const r of rawRows) {
-    if (r.venueTableId) {
+  if (!eventLocationId) {
+    for (const r of rawRows) {
       const t = tableMap.get(r.venueTableId);
-      const tLoc = t?.locationId?.trim() || null;
-      const evLoc = eventLocationId?.trim() || null;
-      const venueMatches =
-        t != null && evLoc != null && (tLoc === null || tLoc === evLoc);
-      if (venueMatches) {
-        liveRows.push(mapDbRowToLiveRow(r, t.code));
-      } else {
+      if (!t) {
         excludedVenue += 1;
+        continue;
       }
-    } else if (r.eventExtraTableId) {
-      const ex = extraById.get(r.eventExtraTableId);
-      if (ex && ex.tenantId === tenantId) {
-        liveRows.push(mapDbRowToLiveRow(r, ex.name));
-      }
+      liveRows.push(mapDbRowToLiveRow(r, t));
+    }
+    const eventForEnrich = await eventsRepo.getById(resolvedEventId);
+    let outRows = liveRows;
+    if (eventForEnrich && eventForEnrich.tenantId === tenantId) {
+      outRows = await attachReservationMetaToVenueLiveRows(tenantId, eventForEnrich, liveRows);
+    }
+    return {
+      ok: true,
+      eventId: resolvedEventId,
+      liveRows: outRows,
+      locationAudit: {
+        eventLocationId: null,
+        includedRowCount: outRows.length,
+        excludedCrossLocationRowCount: excludedVenue,
+      },
+    };
+  }
+
+  const evLoc = eventLocationId;
+  for (const r of rawRows) {
+    const t = tableMap.get(r.venueTableId);
+    if (!t) {
+      excludedVenue += 1;
+      continue;
+    }
+
+    const isLiveEventForThisSerata =
+      t.tableKind === "live_event" && t.createdForEventId === resolvedEventId;
+
+    if (isLiveEventForThisSerata) {
+      liveRows.push(mapDbRowToLiveRow(r, t));
+      continue;
+    }
+
+    const tLoc = t.locationId?.trim() || null;
+    const venueMatches = evLoc != null && (tLoc === null || tLoc === evLoc);
+    if (venueMatches) {
+      liveRows.push(mapDbRowToLiveRow(r, t));
+    } else {
+      excludedVenue += 1;
     }
   }
 
@@ -251,7 +250,7 @@ export type UpdateLiveStatePayload = {
   prName?: string | null;
   notes?: string | null;
   guestName?: string | null;
-  /** Solo tavoli sede: overlay mappa serata (`event_table_live`), non floorplan strutturale. */
+  /** Overlay mappa serata (`event_table_live`), non floorplan strutturale. */
   mapCanvasX?: number | null;
   mapCanvasY?: number | null;
   mapCanvasW?: number | null;
@@ -263,28 +262,107 @@ export type UpdateLiveStateResult =
   | { ok: true; row: LiveRow; eventId: string }
   | { ok: false; code: string; message: string };
 
-async function toLiveRowVenue(
-  tenantId: string,
-  venueTableId: string,
-  dbRow: EventTableLive
-): Promise<LiveRow> {
-  const t = await venueTablesRepo.getByIdAndTenantId(venueTableId, tenantId);
-  const code = t?.code ?? venueTableId;
-  return mapDbRowToLiveRow(dbRow, code);
-}
+export type CreateLiveEventVenueTableInput = {
+  name: string;
+  capacity?: number;
+  zone?: string | null;
+};
 
-async function toLiveRowExtra(
+async function allocateUniqueLiveEventCode(
   tenantId: string,
-  eventExtraTableId: string,
-  dbRow: EventTableLive
-): Promise<LiveRow> {
-  const ex = await eventExtraTablesRepo.getByIdAndTenantId(eventExtraTableId, tenantId);
-  const name = ex?.name ?? eventExtraTableId;
-  return mapDbRowToLiveRow(dbRow, name);
+  locationId: string
+): Promise<string> {
+  for (let i = 0; i < 32; i++) {
+    const suffix = crypto.randomUUID().replace(/-/g, "").slice(0, 10).toUpperCase();
+    const code = `L${suffix}`;
+    const clash = await venueTablesRepo.findByTenantIdLocationIdAndCode(tenantId, locationId, code);
+    if (!clash) return code;
+  }
+  return `L${crypto.randomUUID().replace(/-/g, "")}`;
 }
 
 /**
- * Update (or create) live state for one standard venue table in an event.
+ * Crea un tavolo canonico `venue_tables` per la serata (`live_event`) e ritorna il record.
+ */
+export async function createLiveEventVenueTable(
+  tenantId: string,
+  eventId: string,
+  input: CreateLiveEventVenueTableInput
+): Promise<
+  | { ok: true; venueTable: VenueTable }
+  | { ok: false; code: string; message: string }
+> {
+  const name = input.name.trim();
+  if (!name) {
+    return { ok: false, code: "VALIDATION_ERROR", message: "Il nome è obbligatorio" };
+  }
+
+  const gate = await liveContext.requireEventOperableForSerata(tenantId, eventId);
+  if (!gate.ok) {
+    return { ok: false, code: gate.code, message: gate.message };
+  }
+
+  const event = gate.event;
+  const locationId = (event.locationId || "").trim();
+  if (!locationId) {
+    return {
+      ok: false,
+      code: "EVENT_LOCATION_REQUIRED",
+      message: "La serata deve avere una sede per creare tavoli live",
+    };
+  }
+
+  const existing = await venueTablesRepo.listLiveEventByCreatedForEventId(tenantId, eventId);
+  const maxSort = existing.reduce((m, r) => Math.max(m, r.sortOrder), -1);
+  const cap =
+    input.capacity !== undefined && Number.isFinite(input.capacity) && input.capacity >= 0
+      ? Math.round(input.capacity)
+      : 4;
+
+  const now = new Date().toISOString();
+  const id = crypto.randomUUID();
+  const code = await allocateUniqueLiveEventCode(tenantId, locationId);
+
+  await venueTablesRepo.create({
+    id,
+    tenantId,
+    locationId,
+    floorplanId: null,
+    floorplanObjectId: null,
+    code,
+    name,
+    capacity: cap,
+    zone: input.zone?.trim() || null,
+    sortOrder: maxSort + 1,
+    isActive: true,
+    tableKind: "live_event",
+    createdForEventId: eventId,
+    createdAt: now,
+    updatedAt: now,
+  });
+
+  const venueTable = await venueTablesRepo.getById(id);
+  if (!venueTable) {
+    return { ok: false, code: "CREATE_FAILED", message: "Creazione non riuscita" };
+  }
+  return { ok: true, venueTable };
+}
+
+async function toLiveRowVenue(tenantId: string, venueTableId: string, dbRow: EventTableLive): Promise<LiveRow> {
+  const t = await venueTablesRepo.getByIdAndTenantId(venueTableId, tenantId);
+  if (!t) {
+    return mapDbRowToLiveRow(dbRow, {
+      code: venueTableId,
+      name: null,
+      tableKind: "structural",
+      createdForEventId: null,
+    });
+  }
+  return mapDbRowToLiveRow(dbRow, t);
+}
+
+/**
+ * Update (or create) live state for one venue table in an event.
  */
 export async function updateLiveState(
   tenantId: string,
@@ -328,21 +406,33 @@ export async function updateLiveState(
       message: "Tavolo non trovato o non appartiene a questo club",
     };
   }
-  const evLoc = (eventLocationId || "").trim() || null;
-  const vtLoc = venueTable.locationId?.trim() || null;
-  if (vtLoc != null && evLoc != null && vtLoc !== evLoc) {
+
+  const isLiveEventForThisSerata =
+    venueTable.tableKind === "live_event" && venueTable.createdForEventId === resolvedEventId;
+
+  if (!isLiveEventForThisSerata) {
+    const evLoc = (eventLocationId || "").trim() || null;
+    const vtLoc = venueTable.locationId?.trim() || null;
+    if (vtLoc != null && evLoc != null && vtLoc !== evLoc) {
+      return {
+        ok: false,
+        code: VENUE_TABLE_LOCATION_MISMATCH_CODE,
+        message:
+          "Il tavolo non appartiene alla stessa sede dell'evento (venue_table.location_id !== event.location_id).",
+      };
+    }
+    if (vtLoc != null && !evLoc) {
+      return {
+        ok: false,
+        code: VENUE_TABLE_LOCATION_MISMATCH_CODE,
+        message: "L'evento non ha una sede ma il tavolo è legato a una sede.",
+      };
+    }
+  } else if (venueTable.createdForEventId !== resolvedEventId) {
     return {
       ok: false,
-      code: VENUE_TABLE_LOCATION_MISMATCH_CODE,
-      message:
-        "Il tavolo non appartiene alla stessa sede dell'evento (venue_table.location_id !== event.location_id).",
-    };
-  }
-  if (vtLoc != null && !evLoc) {
-    return {
-      ok: false,
-      code: VENUE_TABLE_LOCATION_MISMATCH_CODE,
-      message: "L'evento non ha una sede ma il tavolo è legato a una sede.",
+      code: "VENUE_TABLE_EVENT_MISMATCH",
+      message: "Il tavolo live non appartiene a questa serata",
     };
   }
 
@@ -364,7 +454,7 @@ export async function updateLiveState(
       payload.prName !== undefined ||
       payload.notes !== undefined ||
       payload.guestName !== undefined;
-    if (touchesMapGeometry && !touchesCoreState) {
+    if (touchesMapGeometry && !touchesCoreState && !isLiveEventForThisSerata) {
       return {
         ok: false,
         code: "LIVE_ROW_MISSING",
@@ -448,116 +538,6 @@ export async function updateLiveState(
   };
 }
 
-/**
- * Update (or create) live state for one event-only extra table.
- */
-export async function updateLiveStateForExtraTable(
-  tenantId: string,
-  eventId: string | null | undefined,
-  eventExtraTableId: string,
-  payload: UpdateLiveStatePayload
-): Promise<UpdateLiveStateResult> {
-  let resolvedEventId: string;
-
-  if (eventId) {
-    const required = await liveContext.requireEventOperableForSerata(tenantId, eventId);
-    if (!required.ok) {
-      return { ok: false, code: required.code, message: required.message };
-    }
-    resolvedEventId = required.event.id;
-  } else {
-    const ev = await getWorkingEventForTenant(tenantId);
-    if (!ev) {
-      return {
-        ok: false,
-        code: liveContext.LIVE_CONTEXT_CODES.NO_ACTIVE_EVENT,
-        message:
-          "Nessuna serata aperta o programmata per questo club. Crea o programma una serata da Serate.",
-      };
-    }
-    const required = await liveContext.requireEventOperableForSerata(tenantId, ev.id);
-    if (!required.ok) {
-      return { ok: false, code: required.code, message: required.message };
-    }
-    resolvedEventId = required.event.id;
-  }
-
-  const extra = await eventExtraTablesRepo.getByIdAndTenantId(eventExtraTableId, tenantId);
-  if (!extra || extra.eventId !== resolvedEventId) {
-    return {
-      ok: false,
-      code: "EVENT_EXTRA_TABLE_NOT_FOUND",
-      message: "Tavolo extra non trovato o non appartiene a questa serata",
-    };
-  }
-
-  const existing = await eventTableLiveRepo.getByEventAndExtraTable(resolvedEventId, eventExtraTableId);
-  const now = new Date().toISOString();
-
-  const applyPayload = (): eventTableLiveRepo.UpdateEventTableLive => {
-    const updates: eventTableLiveRepo.UpdateEventTableLive = { updatedAt: now };
-    if (payload.liveStatus !== undefined) updates.liveStatus = payload.liveStatus;
-    if (payload.peopleCount !== undefined)
-      updates.peopleCount =
-        Number.isFinite(Number(payload.peopleCount)) && Number(payload.peopleCount) >= 0
-          ? Math.round(Number(payload.peopleCount))
-          : 0;
-    if (payload.payersCount !== undefined)
-      updates.payersCount =
-        Number.isFinite(Number(payload.payersCount)) && Number(payload.payersCount) >= 0
-          ? Math.round(Number(payload.payersCount))
-          : 0;
-    if (payload.paymentSummary !== undefined)
-      updates.paymentSummary = payload.paymentSummary?.trim() || null;
-    if (payload.prName !== undefined) updates.prName = payload.prName?.trim() || null;
-    if (payload.notes !== undefined) updates.notes = payload.notes?.trim() || null;
-    if (payload.guestName !== undefined) updates.guestName = payload.guestName?.trim() || null;
-    return updates;
-  };
-
-  if (existing) {
-    await eventTableLiveRepo.update(existing.id, applyPayload());
-    const updated = await eventTableLiveRepo.getByEventAndExtraTable(resolvedEventId, eventExtraTableId);
-    return {
-      ok: true,
-      row: await toLiveRowExtra(tenantId, eventExtraTableId, updated!),
-      eventId: resolvedEventId,
-    };
-  }
-
-  const peopleCount =
-    payload.peopleCount !== undefined && Number.isFinite(Number(payload.peopleCount)) && Number(payload.peopleCount) >= 0
-      ? Math.round(Number(payload.peopleCount))
-      : 0;
-  const payersCount =
-    payload.payersCount !== undefined && Number.isFinite(Number(payload.payersCount)) && Number(payload.payersCount) >= 0
-      ? Math.round(Number(payload.payersCount))
-      : 0;
-
-  await eventTableLiveRepo.upsertExtraLive({
-    id: crypto.randomUUID(),
-    tenantId,
-    eventId: resolvedEventId,
-    eventExtraTableId,
-    liveStatus: payload.liveStatus ?? "FREE",
-    peopleCount,
-    payersCount,
-    paymentSummary: payload.paymentSummary?.trim() || null,
-    prName: payload.prName?.trim() || null,
-    notes: payload.notes?.trim() || null,
-    guestName: payload.guestName?.trim() || null,
-    createdAt: now,
-    updatedAt: now,
-  });
-
-  const row = await eventTableLiveRepo.getByEventAndExtraTable(resolvedEventId, eventExtraTableId);
-  return {
-    ok: true,
-    row: await toLiveRowExtra(tenantId, eventExtraTableId, row!),
-    eventId: resolvedEventId,
-  };
-}
-
 export async function setReservedFromReservation(
   tenantId: string,
   reservationId: string,
@@ -565,7 +545,6 @@ export async function setReservedFromReservation(
     prName?: string | null;
     peopleCount?: number;
     notes?: string | null;
-    /** Imposta `event_table_live.guest_name` (unica fonte operativa). Non leggere da `table_reservations`. */
     guestName?: string | null;
     paymentSummary?: string | null;
   }
@@ -589,9 +568,15 @@ export async function setReservedFromReservation(
   if (!event || event.tenantId !== tenantId || !venueTable || !eventLoc) {
     return false;
   }
-  const vtLoc = venueTable.locationId?.trim() || null;
-  if (vtLoc != null && vtLoc !== eventLoc) {
-    return false;
+
+  const isLiveEventForSerata =
+    venueTable.tableKind === "live_event" && venueTable.createdForEventId === eventId;
+
+  if (!isLiveEventForSerata) {
+    const vtLoc = venueTable.locationId?.trim() || null;
+    if (vtLoc != null && vtLoc !== eventLoc) {
+      return false;
+    }
   }
 
   const existing = await eventTableLiveRepo.getByEventAndVenueTable(eventId, venueTableId);
@@ -665,9 +650,15 @@ export async function setActiveFromReservation(
   if (!event || event.tenantId !== tenantId || !venueTable || !eventLoc) {
     return false;
   }
-  const vtLoc = venueTable.locationId?.trim() || null;
-  if (vtLoc != null && vtLoc !== eventLoc) {
-    return false;
+
+  const isLiveEventForSerata =
+    venueTable.tableKind === "live_event" && venueTable.createdForEventId === eventId;
+
+  if (!isLiveEventForSerata) {
+    const vtLoc = venueTable.locationId?.trim() || null;
+    if (vtLoc != null && vtLoc !== eventLoc) {
+      return false;
+    }
   }
 
   const existing = await eventTableLiveRepo.getByEventAndVenueTable(eventId, venueTableId);

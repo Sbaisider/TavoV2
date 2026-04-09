@@ -1,6 +1,14 @@
 import type { FloorplanObject } from "@/db/schema";
-import type { EventExtraTable } from "@/db/schema";
 import { parseObjectMeta } from "./floorplanSvgUtils";
+
+/** Geometria overlay mappa serata (da `event_table_live` o equivalente). */
+export type CanvasMapPlacementFields = {
+  mapCanvasX: number | null;
+  mapCanvasY: number | null;
+  mapCanvasW: number | null;
+  mapCanvasH: number | null;
+  mapCanvasRotation: number | null;
+};
 
 /**
  * Bounding box assi-allineato in coordinate utente del floorplan (stesso sistema di `x`/`y` sui `floorplan_objects`).
@@ -182,10 +190,7 @@ export function computeLiveFloorplanViewBoxWithDiagnostics(params: {
   docHeight: number;
   otherObjects: FloorplanObject[];
   tableObjects: FloorplanObject[];
-  extrasOnMap: Pick<
-    EventExtraTable,
-    "mapCanvasX" | "mapCanvasY" | "mapCanvasW" | "mapCanvasH" | "mapCanvasRotation"
-  >[];
+  extrasOnMap: CanvasMapPlacementFields[];
   /**
    * Estensione sotto il rect del tavolo in coordinate locali (come `o.height` aggiuntivo sotto),
    * es. overlay runtime prenotazioni. Solo valori ≥ 0.
@@ -283,10 +288,7 @@ export function computeLiveFloorplanViewBox(params: {
   docHeight: number;
   otherObjects: FloorplanObject[];
   tableObjects: FloorplanObject[];
-  extrasOnMap: Pick<
-    EventExtraTable,
-    "mapCanvasX" | "mapCanvasY" | "mapCanvasW" | "mapCanvasH" | "mapCanvasRotation"
-  >[];
+  extrasOnMap: CanvasMapPlacementFields[];
 }): LiveFloorplanViewBox {
   return computeLiveFloorplanViewBoxWithDiagnostics(params).viewBox;
 }

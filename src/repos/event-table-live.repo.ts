@@ -1,6 +1,6 @@
 import { db } from "@/db";
 import { eventTableLive } from "@/db/schema";
-import { eq, and, isNotNull } from "drizzle-orm";
+import { eq, and } from "drizzle-orm";
 import type { EventTableLive } from "@/db/schema";
 
 export type InsertEventTableLiveVenue = {
@@ -24,22 +24,6 @@ export type InsertEventTableLiveVenue = {
   updatedAt: string;
 };
 
-export type InsertEventTableLiveExtra = {
-  id: string;
-  tenantId: string;
-  eventId: string;
-  eventExtraTableId: string;
-  liveStatus: "FREE" | "RESERVED" | "ACTIVE";
-  peopleCount: number;
-  payersCount: number;
-  paymentSummary: string | null;
-  prName: string | null;
-  notes: string | null;
-  guestName: string | null;
-  createdAt: string;
-  updatedAt: string;
-};
-
 export type UpdateEventTableLive = Partial<
   Pick<
     EventTableLive,
@@ -59,7 +43,7 @@ export type UpdateEventTableLive = Partial<
   >
 >;
 
-/** List all live rows for an event (venue + extra). */
+/** List all live rows for an event. */
 export async function listByEventId(eventId: string): Promise<EventTableLive[]> {
   return db
     .select()
@@ -73,25 +57,7 @@ export async function getByEventAndVenueTable(
   venueTableId: string
 ): Promise<EventTableLive | null> {
   const row = await db.query.eventTableLive.findFirst({
-    where: and(
-      eq(eventTableLive.eventId, eventId),
-      eq(eventTableLive.venueTableId, venueTableId),
-      isNotNull(eventTableLive.venueTableId)
-    ),
-  });
-  return row ?? null;
-}
-
-export async function getByEventAndExtraTable(
-  eventId: string,
-  eventExtraTableId: string
-): Promise<EventTableLive | null> {
-  const row = await db.query.eventTableLive.findFirst({
-    where: and(
-      eq(eventTableLive.eventId, eventId),
-      eq(eventTableLive.eventExtraTableId, eventExtraTableId),
-      isNotNull(eventTableLive.eventExtraTableId)
-    ),
+    where: and(eq(eventTableLive.eventId, eventId), eq(eventTableLive.venueTableId, venueTableId)),
   });
   return row ?? null;
 }
@@ -103,14 +69,13 @@ export async function getById(id: string): Promise<EventTableLive | null> {
   return row ?? null;
 }
 
-/** Insert a live row (internal — prefer upsertVenueLive / upsertExtraLive). */
+/** Insert a live row (internal — prefer upsertVenueLive). */
 export async function createVenueRow(data: InsertEventTableLiveVenue): Promise<void> {
   await db.insert(eventTableLive).values({
     id: data.id,
     tenantId: data.tenantId,
     eventId: data.eventId,
     venueTableId: data.venueTableId,
-    eventExtraTableId: null,
     liveStatus: data.liveStatus,
     peopleCount: data.peopleCount,
     payersCount: data.payersCount,
@@ -123,30 +88,6 @@ export async function createVenueRow(data: InsertEventTableLiveVenue): Promise<v
     mapCanvasW: data.mapCanvasW ?? null,
     mapCanvasH: data.mapCanvasH ?? null,
     mapCanvasRotation: data.mapCanvasRotation ?? 0,
-    createdAt: data.createdAt,
-    updatedAt: data.updatedAt,
-  });
-}
-
-export async function createExtraRow(data: InsertEventTableLiveExtra): Promise<void> {
-  await db.insert(eventTableLive).values({
-    id: data.id,
-    tenantId: data.tenantId,
-    eventId: data.eventId,
-    venueTableId: null,
-    eventExtraTableId: data.eventExtraTableId,
-    liveStatus: data.liveStatus,
-    peopleCount: data.peopleCount,
-    payersCount: data.payersCount,
-    paymentSummary: data.paymentSummary,
-    prName: data.prName,
-    notes: data.notes,
-    guestName: data.guestName,
-    mapCanvasX: null,
-    mapCanvasY: null,
-    mapCanvasW: null,
-    mapCanvasH: null,
-    mapCanvasRotation: 0,
     createdAt: data.createdAt,
     updatedAt: data.updatedAt,
   });
@@ -165,11 +106,7 @@ export async function deleteAllByVenueTableForTenant(tenantId: string, venueTabl
   await db
     .delete(eventTableLive)
     .where(
-      and(
-        eq(eventTableLive.tenantId, tenantId),
-        eq(eventTableLive.venueTableId, venueTableId),
-        isNotNull(eventTableLive.venueTableId)
-      )
+      and(eq(eventTableLive.tenantId, tenantId), eq(eventTableLive.venueTableId, venueTableId))
     );
 }
 
@@ -194,22 +131,4 @@ export async function upsertVenueLive(data: InsertEventTableLiveVenue): Promise<
     return;
   }
   await createVenueRow(data);
-}
-
-export async function upsertExtraLive(data: InsertEventTableLiveExtra): Promise<void> {
-  const existing = await getByEventAndExtraTable(data.eventId, data.eventExtraTableId);
-  if (existing) {
-    await update(existing.id, {
-      liveStatus: data.liveStatus,
-      peopleCount: data.peopleCount,
-      payersCount: data.payersCount,
-      paymentSummary: data.paymentSummary,
-      prName: data.prName,
-      notes: data.notes,
-      guestName: data.guestName,
-      updatedAt: data.updatedAt,
-    });
-    return;
-  }
-  await createExtraRow(data);
 }

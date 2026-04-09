@@ -114,8 +114,8 @@ async function fetchLiveRowAfterSave(
   const liveData = await liveRes.json();
   const rows = liveData?.data?.liveRows as LiveRow[] | undefined;
   if (!rows) return null;
-  if (live.kind === "venue" && live.venueTableId) {
-    return rows.find((r) => r.kind === "venue" && r.venueTableId === live.venueTableId) ?? null;
+  if (live.venueTableId) {
+    return rows.find((r) => r.venueTableId === live.venueTableId) ?? null;
   }
   return null;
 }
@@ -208,9 +208,10 @@ export function UnifiedVenueTableModal(props: UnifiedVenueTableModalProps) {
   const reservationCreateMode =
     !props.reservation &&
     reservationCreateFromLiveRow != null &&
-    reservationCreateFromLiveRow.kind === "venue";
+    reservationCreateFromLiveRow.tableKind === "structural";
 
-  const venueWalkInMode = venueLiveWalkInRow != null && venueLiveWalkInRow.kind === "venue";
+  const venueWalkInMode =
+    venueLiveWalkInRow != null && venueLiveWalkInRow.tableKind === "structural";
   const canEditLiveWalkIn = props.canEditLiveWalkIn ?? true;
 
   useEffect(() => {
@@ -234,7 +235,7 @@ export function UnifiedVenueTableModal(props: UnifiedVenueTableModalProps) {
       setReservationListStatus(normalizeListReservationStatus(r.status));
       return;
     }
-    if (reservationCreateFromLiveRow?.kind === "venue") {
+    if (reservationCreateFromLiveRow?.tableKind === "structural") {
       const live = reservationCreateFromLiveRow;
       setLiveStatus(live.liveStatus);
       const suggestDefaultPax =
@@ -252,7 +253,7 @@ export function UnifiedVenueTableModal(props: UnifiedVenueTableModalProps) {
       setPaxPaid(parsePaxPaidFromJson(null, effectivePax));
       return;
     }
-    if (venueLiveWalkInRow?.kind === "venue") {
+    if (venueLiveWalkInRow?.tableKind === "structural") {
       const live = venueLiveWalkInRow;
       setLiveStatus(live.liveStatus);
       const suggestDefaultPax =
@@ -382,7 +383,10 @@ export function UnifiedVenueTableModal(props: UnifiedVenueTableModalProps) {
           return;
       }
 
-      if (reservationCreateFromLiveRow?.kind === "venue" && reservationCreateFromLiveRow.venueTableId) {
+      if (
+        reservationCreateFromLiveRow?.tableKind === "structural" &&
+        reservationCreateFromLiveRow.venueTableId
+      ) {
           const live = reservationCreateFromLiveRow;
           if (!guestName.trim()) {
             setError("Indica il nome cliente per creare la prenotazione.");
@@ -435,7 +439,7 @@ export function UnifiedVenueTableModal(props: UnifiedVenueTableModalProps) {
           return;
       }
 
-      if (venueLiveWalkInRow?.kind === "venue") {
+      if (venueLiveWalkInRow?.tableKind === "structural") {
         const live = venueLiveWalkInRow;
         const venueId = live.venueTableId;
         if (!venueId) return;

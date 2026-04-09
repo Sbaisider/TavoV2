@@ -15,7 +15,6 @@ import * as venueTablesRepo from "@/repos/venue-tables.repo";
 import * as floorplansRepo from "@/repos/floorplans.repo";
 import * as floorplanObjectsRepo from "@/repos/floorplan-objects.repo";
 import * as liveTableService from "@/services/live-table.service";
-import * as eventExtraTablesService from "@/services/event-extra-tables.service";
 import * as locationZonesRepo from "@/repos/location-zones.repo";
 import {
   canUseFloorplanFeaturesForLocation,
@@ -90,7 +89,8 @@ export default async function SerateDetailPage({ params }: Props) {
     status: r.status,
     operationalMatter: r.operationalMatter,
   }));
-  const tables = await venueTablesRepo.listByTenantId(tenant.id);
+  const allVenueTables = await venueTablesRepo.listByTenantId(tenant.id);
+  const tables = allVenueTables.filter((t) => t.tableKind !== "live_event");
 
   const eventLocationId = (event.locationId || "").trim() || null;
   const locationZoneRows = eventLocationId ? await locationZonesRepo.listByLocationId(eventLocationId) : [];
@@ -117,16 +117,18 @@ export default async function SerateDetailPage({ params }: Props) {
 
   /** Stessa logica delle prenotazioni: tavoli della sede dell'evento + tavoli «senza sede» (location null), senza oggetto piantina. */
   const unplacedVenueTables = tables.filter((t) => {
+    if (t.tableKind === "live_event") return false;
     if (t.floorplanObjectId != null) return false;
     if (!eventLocationId) return t.locationId == null;
     return t.locationId == null || t.locationId === eventLocationId;
   });
 
+  const liveEventVenueTables = allVenueTables.filter(
+    (t) => t.tableKind === "live_event" && t.createdForEventId === event.id
+  );
+
   const liveResult = await liveTableService.getLiveStateForEvent(tenant.id, event.id);
   const initialLiveRows = liveResult?.ok ? liveResult.liveRows : [];
-
-  const extraList = await eventExtraTablesService.listEventExtraTablesForEvent(tenant.id, event.id);
-  const eventExtraTables = extraList?.ok ? extraList.tables : [];
 
   const canManage = SERATA_OPERATIONAL_ROLES.includes(ctx.membership.role as (typeof SERATA_OPERATIONAL_ROLES)[number]);
   const canManageTavoli = RESERVATION_CREATE_ROLES.includes(ctx.membership.role as (typeof RESERVATION_CREATE_ROLES)[number]);
@@ -195,7 +197,7 @@ export default async function SerateDetailPage({ params }: Props) {
               floorplanObjects={floorplanObjects}
               floorplanTables={floorplanTables}
               initialLiveRows={initialLiveRows}
-              eventExtraTables={eventExtraTables}
+              liveEventVenueTables={liveEventVenueTables}
               unplacedVenueTables={unplacedVenueTables}
               canEditLive={canEditLiveUi}
               canManageReservations={canManageReservationsUi}

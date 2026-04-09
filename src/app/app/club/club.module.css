@@ -11,19 +11,34 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: var(--space-3);
   padding: var(--space-4) var(--space-6);
   border-bottom: 1px solid var(--line);
   background: rgba(10, 12, 20, 0.6);
   flex-shrink: 0;
+  min-width: 0;
 }
 
 .clubHeaderLeft {
   display: flex;
   align-items: center;
   gap: var(--space-6);
+  min-width: 0;
+  flex: 1 1 auto;
 }
 
-/* Pill header: switcher locale + «Torna all'area personale» — stesso linguaggio visivo */
+/* Pill header: switcher locale + menu Account — stesso linguaggio visivo */
+.clubAccountMenuRoot {
+  position: relative;
+  flex-shrink: 0;
+}
+
+.clubAccountTriggerLabel {
+  max-width: 10rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .clubHeaderPill {
   display: inline-flex;
   align-items: center;
@@ -115,6 +130,29 @@
   z-index: 100;
 }
 
+/*
+ * Menu Account: deve vincere su .clubSpaceMenu (stesso elemento, due classi).
+ * Senza questo, `left: 0` del menu club si applica dopo e con `right: 0` il pannello
+ * si stirava sul trigger + min-width 288px → overflow orizzontale della pagina.
+ */
+.clubSpaceMenu.clubAccountMenuPanel {
+  left: auto;
+  right: 0;
+  width: min(288px, calc(100vw - 2 * var(--space-6)));
+  min-width: 0;
+  max-width: calc(100vw - 2 * var(--space-6));
+  box-sizing: border-box;
+}
+
+.clubSpaceMenu.clubAccountMenuPanel .clubSpaceMenuItem {
+  min-width: 0;
+}
+
+.clubSpaceMenu.clubAccountMenuPanel .clubSpaceMenuItem > span:last-child {
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+
 .clubSpaceMenuSection {
   padding: var(--space-2) var(--space-3) var(--space-1);
   font-size: 10px;
@@ -153,6 +191,11 @@
 .clubSpaceMenuItem:focus-visible {
   outline: 2px solid color-mix(in srgb, var(--accent) 50%, transparent);
   outline-offset: -2px;
+}
+
+.clubSpaceMenuItemActive {
+  background: rgba(212, 175, 55, 0.12);
+  color: var(--text);
 }
 
 .clubSpaceMenuItemIcon {

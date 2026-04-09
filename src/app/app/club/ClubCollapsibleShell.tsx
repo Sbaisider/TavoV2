@@ -1,7 +1,7 @@
 "use client";
 
-import Link from "next/link";
 import { useCallback, useEffect, useId, useState } from "react";
+import { ClubAccountMenu } from "./ClubAccountMenu";
 import { ClubNav } from "./ClubNav";
 import { ClubSpaceSwitcher } from "./ClubSpaceSwitcher";
 import styles from "./club.module.css";
@@ -43,9 +43,6 @@ export function ClubCollapsibleShell({ clubSlug, clubName, children }: Props) {
     <div className={styles.clubShell}>
       <header className={styles.clubHeader}>
         <div className={styles.clubHeaderLeft}>
-          <Link href="/app" className="nav-link" style={{ fontWeight: 700, fontSize: "1.1rem" }}>
-            Tavò
-          </Link>
           <ClubSpaceSwitcher clubSlug={clubSlug} clubName={clubName} />
           <button
             type="button"
@@ -72,9 +69,7 @@ export function ClubCollapsibleShell({ clubSlug, clubName, children }: Props) {
             </span>
           </button>
         </div>
-        <Link href="/app" className={styles.clubHeaderPill}>
-          Torna all&apos;area personale
-        </Link>
+        <ClubAccountMenu />
       </header>
       <div className={styles.clubBody}>
         <div

@@ -180,7 +180,7 @@ export function ClubSpaceSwitcher({ clubSlug, clubName }: Props) {
             <span className={styles.clubSpaceMenuItemIcon}>
               <IconAccount />
             </span>
-            <span>Spazio personale</span>
+            <span>Customer Area</span>
           </Link>
 
           {loading ? (

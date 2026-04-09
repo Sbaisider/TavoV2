@@ -1,0 +1,21 @@
+/* Top bar hub / personal / notifiche — allineato allo shell club */
+
+.appHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-6);
+  border-bottom: 1px solid var(--line);
+  background: rgba(10, 12, 20, 0.6);
+  flex-shrink: 0;
+  min-width: 0;
+}
+
+.appHeaderLeft {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  min-width: 0;
+  flex: 1 1 auto;
+}

@@ -7,7 +7,12 @@ import { requireTenantRole } from "@/lib/rbac";
 import { RESERVATION_CREATE_ROLES } from "@/lib/session";
 import * as tenantsRepo from "@/repos/tenants.repo";
 import * as reservationsService from "@/services/reservations.service";
-import type { PaxPaymentMethod } from "@/services/reservations.service";
+import {
+  UPDATE_RESERVATION_PATCH_DETAIL_KEYS,
+  type PaxPaymentMethod,
+  type UpdateReservationPatchDetailKey,
+  type UpdateReservationPayload,
+} from "@/services/reservations.service";
 import { LIVE_CONTEXT_CODES } from "@/services/events/live-context.service";
 import {
   VENUE_TABLE_LOCATION_MISMATCH_CODE,
@@ -17,15 +22,21 @@ import {
   RESERVATION_NOT_OPERABLE_CODE,
   RESERVATION_STATUS_TRANSITION_INVALID_CODE,
 } from "@/services/reservation-status-machine";
+import {
+  RESERVATION_EXPECTED_UPDATED_AT_REQUIRED_CODE,
+  RESERVATION_STALE_WRITE_CODE,
+} from "@/lib/optimistic-write-codes";
 
 const patchStatusSchema = z
   .object({
     status: z.enum(["RESERVED", "SEATED", "CANCELLED"]),
+    expectedUpdatedAt: z.string().min(1),
   })
   .strict();
 
 const patchDetailsSchema = z.object({
   venueTableId: z.string().min(1),
+  expectedUpdatedAt: z.string().min(1),
   guestName: z.string().nullable().optional(),
   pax: z.number().int().min(0).optional(),
   notes: z.string().nullable().optional(),
@@ -37,10 +48,21 @@ const patchDetailsSchema = z.object({
 });
 
 function mapUpdateErrorToResponse(
-  result: { ok: false; code: string; message: string },
+  result: { ok: false; code: string; message: string; currentUpdatedAt?: string },
   requestId: string
 ) {
   const { code, message } = result;
+  if (code === RESERVATION_STALE_WRITE_CODE) {
+    return NextResponse.json(
+      jsonErrorStructured(code, message, requestId, {
+        currentUpdatedAt: result.currentUpdatedAt ?? "",
+      }),
+      { status: 409 }
+    );
+  }
+  if (code === RESERVATION_EXPECTED_UPDATED_AT_REQUIRED_CODE) {
+    return NextResponse.json(jsonErrorStructured(code, message, requestId), { status: 400 });
+  }
   if (code === reservationsService.RESERVATION_NOT_FOUND_CODE) {
     return NextResponse.json(jsonErrorStructured(code, message, requestId), { status: 404 });
   }
@@ -72,8 +94,8 @@ function mapUpdateErrorToResponse(
 
 /**
  * PATCH /api/club/[clubSlug]/reservations/[reservationId]
- * - Body `{ status }` (solo): transizione stato — `transitionReservationStatus`.
- * - Body con `venueTableId` e campi prenotazione: aggiornamento dettagli — `updateReservation`.
+ * - Body `{ status, expectedUpdatedAt }`: transizione stato — `transitionReservationStatus`.
+ * - Body con `venueTableId`, `expectedUpdatedAt` e campi prenotazione: `updateReservation` (PATCH non distruttiva + guard ottimistica Task 5.4).
  */
 export async function PATCH(
   request: NextRequest,
@@ -120,7 +142,8 @@ export async function PATCH(
     const result = await reservationsService.transitionReservationStatus(
       tenant.id,
       reservationId,
-      statusParsed.data.status
+      statusParsed.data.status,
+      statusParsed.data.expectedUpdatedAt
     );
 
     if (result.ok) {
@@ -181,10 +204,7 @@ export async function PATCH(
       );
     }
 
-    return NextResponse.json(
-      jsonErrorStructured(result.code, result.message, requestId),
-      { status: 400 }
-    );
+    return mapUpdateErrorToResponse(result, requestId);
   }
 
   const detailsParsed = patchDetailsSchema.safeParse(body);
@@ -192,7 +212,7 @@ export async function PATCH(
     return NextResponse.json(
       jsonErrorStructured(
         "BAD_REQUEST",
-        "Body non valido: usa { status } oppure { venueTableId, guestName?, pax?, ... }",
+        "Body non valido: usa { status, expectedUpdatedAt } oppure { venueTableId, expectedUpdatedAt, ... }",
         requestId
       ),
       { status: 400 }
@@ -200,29 +220,38 @@ export async function PATCH(
   }
 
   const d = detailsParsed.data;
-  let paxPaymentMethods: PaxPaymentMethod[] | null | undefined = d.paxPaymentMethods ?? undefined;
-  if (d.paxPaymentMethods === null) {
-    paxPaymentMethods = null;
+
+  const detailKeys = new Set<UpdateReservationPatchDetailKey>();
+  if (body !== null && typeof body === "object" && !Array.isArray(body)) {
+    const raw = body as Record<string, unknown>;
+    for (const k of UPDATE_RESERVATION_PATCH_DETAIL_KEYS) {
+      if (Object.prototype.hasOwnProperty.call(raw, k)) {
+        detailKeys.add(k);
+      }
+    }
   }
-  let paxPrices: number[] | null | undefined = d.paxPrices ?? undefined;
-  if (d.paxPrices === null) {
-    paxPrices = null;
+
+  const details: UpdateReservationPayload["details"] = {};
+  if (detailKeys.has("guestName")) details.guestName = d.guestName ?? null;
+  if (detailKeys.has("pax")) details.pax = d.pax;
+  if (detailKeys.has("notes")) details.notes = d.notes ?? null;
+  if (detailKeys.has("prName")) details.prName = d.prName ?? null;
+  if (detailKeys.has("zone")) details.zone = d.zone ?? null;
+  if (detailKeys.has("paxPaymentMethods")) {
+    details.paxPaymentMethods = (d.paxPaymentMethods ?? null) as PaxPaymentMethod[] | null;
   }
-  let paxPaid: boolean[] | null | undefined = d.paxPaid ?? undefined;
-  if (d.paxPaid === null) {
-    paxPaid = null;
+  if (detailKeys.has("paxPrices")) {
+    details.paxPrices = d.paxPrices ?? null;
+  }
+  if (detailKeys.has("paxPaid")) {
+    details.paxPaid = d.paxPaid ?? null;
   }
 
   const result = await reservationsService.updateReservation(tenant.id, reservationId, {
     venueTableId: d.venueTableId.trim(),
-    guestName: d.guestName,
-    pax: d.pax,
-    notes: d.notes,
-    prName: d.prName,
-    zone: d.zone,
-    paxPaymentMethods,
-    paxPrices,
-    paxPaid,
+    expectedUpdatedAt: d.expectedUpdatedAt,
+    detailKeys,
+    details,
   });
 
   if (result.ok) {

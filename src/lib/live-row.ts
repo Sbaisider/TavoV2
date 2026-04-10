@@ -26,6 +26,8 @@ export type LiveRow = {
   zone?: string | null;
   /** Da `table_reservations.status` quando `reservationId` è valorizzato (sincronizza stato con UI live). */
   reservationStatus?: "RESERVED" | "SEATED" | "CANCELLED" | null;
+  /** Da `table_reservations.updated_at` per PATCH prenotazione con guard ottimistica (Task 5.4). */
+  reservationUpdatedAt?: string | null;
   /** Da `table_reservations` quando la prenotazione operativa esiste (pannello piantina / pagamenti per pax). */
   paxPaymentJson?: string | null;
   paxPricesJson?: string | null;
@@ -36,6 +38,13 @@ export type LiveRow = {
   mapCanvasW?: number | null;
   mapCanvasH?: number | null;
   mapCanvasRotation?: number | null;
+  /** Da `event_table_live.updated_at` — richiesto per PATCH con guard ottimistica (Task 5.4). */
+  updatedAt?: string;
+  /**
+   * Solo risposta HTTP PATCH `/live-tables/...` quando il server ha applicato un no-op (Task 5.5/5.8).
+   * Omesso se la write ha mutato la riga.
+   */
+  noOp?: boolean;
 };
 
 /**
@@ -62,10 +71,12 @@ export function liveRowPropsSyncKey(live: LiveRow): string {
     live.paxPaymentJson ?? "",
     live.paxPricesJson ?? "",
     live.paxPaidJson ?? "",
+    live.reservationUpdatedAt ?? "",
     live.mapCanvasX ?? "",
     live.mapCanvasY ?? "",
     live.mapCanvasW ?? "",
     live.mapCanvasH ?? "",
     live.mapCanvasRotation ?? "",
+    live.updatedAt ?? "",
   ].join("\u0001");
 }

@@ -4,6 +4,9 @@
  * Tutte le mutazioni (insert/update/delete/upsert) vivono in
  * `event-table-live-writes.internal.ts` e sono invocabili solo da
  * `live-table.service.ts` (enforcement: ESLint `no-restricted-imports` sul file `.internal`).
+ *
+ * Task 5.5: `update` / `updateIfExpectedUpdatedAt` nel modulo `.internal` omettono l’UPDATE
+ * quando i campi mutabili non cambiano (no-op), mantenendo l’ottimistic lock (Task 5.4).
  */
 
 import { db } from "@/db";

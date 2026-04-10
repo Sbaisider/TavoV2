@@ -1,13 +1,20 @@
 import path from "path";
 import { fileURLToPath } from "url";
 import { defineConfig } from "vitest/config";
+import react from "@vitejs/plugin-react";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 export default defineConfig({
+  plugins: [react()],
   test: {
     environment: "node",
-    include: ["src/test/integration/**/*.integration.test.ts"],
+    environmentMatchGlobs: [["src/test/component/**", "jsdom"]],
+    include: [
+      "src/test/integration/**/*.integration.test.ts",
+      "src/test/unit/**/*.test.ts",
+      "src/test/component/**/*.test.tsx",
+    ],
     fileParallelism: false,
     pool: "forks",
     maxForks: 1,

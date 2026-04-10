@@ -51,6 +51,7 @@ function reservationToModalPayload(r: TableReservationWithIntegrity): UnifiedVen
     status: r.status,
     integrityState: r.integrityState,
     integrityIssues: r.integrityIssues,
+    updatedAt: r.updatedAt,
   };
 }
 

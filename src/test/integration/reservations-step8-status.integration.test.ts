@@ -16,6 +16,7 @@ import {
   seedTenantLocationsOpenEventAndVenueTables,
   insertRawReservation,
 } from "./reservations-domain.fixtures";
+import * as tableReservationsRepo from "@/repos/table-reservations.repo";
 
 describe("Step 8 — reservation status transitions (integration)", () => {
   beforeAll(() => {
@@ -42,7 +43,8 @@ describe("Step 8 — reservation status transitions (integration)", () => {
     const seated = await reservationsService.transitionReservationStatus(
       fx.tenantId,
       created.reservation.id,
-      "SEATED"
+      "SEATED",
+      created.reservation.updatedAt
     );
     expect(seated.ok).toBe(true);
     if (!seated.ok) return;
@@ -77,7 +79,8 @@ describe("Step 8 — reservation status transitions (integration)", () => {
     const cancelled = await reservationsService.transitionReservationStatus(
       fx.tenantId,
       first.reservation.id,
-      "CANCELLED"
+      "CANCELLED",
+      first.reservation.updatedAt
     );
     expect(cancelled.ok).toBe(true);
     if (!cancelled.ok) return;
@@ -118,13 +121,22 @@ describe("Step 8 — reservation status transitions (integration)", () => {
     await reservationsService.transitionReservationStatus(
       fx.tenantId,
       created.reservation.id,
-      "CANCELLED"
+      "CANCELLED",
+      created.reservation.updatedAt
     );
+
+    const afterCancel = await tableReservationsRepo.getByIdAndTenantId(
+      created.reservation.id,
+      fx.tenantId
+    );
+    expect(afterCancel).toBeDefined();
+    if (!afterCancel) return;
 
     const toSeated = await reservationsService.transitionReservationStatus(
       fx.tenantId,
       created.reservation.id,
-      "SEATED"
+      "SEATED",
+      afterCancel.updatedAt
     );
     expect(toSeated.ok).toBe(false);
     if (toSeated.ok) return;
@@ -133,7 +145,8 @@ describe("Step 8 — reservation status transitions (integration)", () => {
     const toReserved = await reservationsService.transitionReservationStatus(
       fx.tenantId,
       created.reservation.id,
-      "RESERVED"
+      "RESERVED",
+      afterCancel.updatedAt
     );
     expect(toReserved.ok).toBe(false);
     if (toReserved.ok) return;
@@ -161,7 +174,8 @@ describe("Step 8 — reservation status transitions (integration)", () => {
     const seated = await reservationsService.transitionReservationStatus(
       fx.tenantId,
       active.reservation.id,
-      "SEATED"
+      "SEATED",
+      active.reservation.updatedAt
     );
     expect(seated.ok).toBe(true);
     if (!seated.ok) return;

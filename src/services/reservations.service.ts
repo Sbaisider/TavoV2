@@ -19,6 +19,11 @@ import * as eventsRepo from "@/repos/events.repo";
 import * as venueTablesRepo from "@/repos/venue-tables.repo";
 import * as tableReservationsRepo from "@/repos/table-reservations.repo";
 import { parsePaxPaidFromJson } from "@/lib/pax-paid";
+import { parsePaxPaymentMethodsFromJson } from "@/lib/pax-payment";
+import {
+  RESERVATION_EXPECTED_UPDATED_AT_REQUIRED_CODE,
+  RESERVATION_STALE_WRITE_CODE,
+} from "@/lib/optimistic-write-codes";
 import * as liveTableService from "@/services/live-table.service";
 import {
   VENUE_TABLE_LOCATION_MISMATCH_CODE,
@@ -305,6 +310,109 @@ function normalizePaxPaidJson(
   return { ok: true, value: JSON.stringify(out) };
 }
 
+function parsePaxPricesArrayFromStoredJson(
+  json: string | null | undefined,
+  pax: number
+): number[] {
+  if (pax <= 0) return [];
+  if (!json?.trim()) return Array.from({ length: pax }, () => 0);
+  try {
+    const arr = JSON.parse(json) as unknown;
+    if (!Array.isArray(arr)) return Array.from({ length: pax }, () => 0);
+    const out: number[] = [];
+    for (let i = 0; i < pax; i++) {
+      const v = arr[i];
+      const n = typeof v === "number" && !Number.isNaN(v) ? v : Number(v);
+      out.push(Number.isFinite(n) && n >= 0 ? roundMoney(n) : 0);
+    }
+    return out;
+  } catch {
+    return Array.from({ length: pax }, () => 0);
+  }
+}
+
+/** After `pax` changes without a new payment breakdown: trim/pad from existing JSON. */
+function coalescePaxPaymentJsonAfterPaxChange(
+  oldPax: number,
+  oldJson: string | null | undefined,
+  newPax: number
+): { ok: true; value: string | null } | { ok: false; message: string } {
+  if (newPax <= 0) {
+    return { ok: true, value: null };
+  }
+  const prev = parsePaxPaymentMethodsFromJson(oldJson, Math.max(0, oldPax));
+  const resized: PaxPaymentMethod[] = [];
+  for (let i = 0; i < newPax; i++) {
+    resized.push(i < prev.length ? prev[i]! : "contanti");
+  }
+  return normalizePaxPaymentJson(newPax, resized);
+}
+
+function coalescePaxPricesJsonAfterPaxChange(
+  oldPax: number,
+  oldJson: string | null | undefined,
+  newPax: number
+): { ok: true; value: string | null } | { ok: false; message: string } {
+  if (newPax <= 0) {
+    return { ok: true, value: null };
+  }
+  const prev = parsePaxPricesArrayFromStoredJson(oldJson, Math.max(0, oldPax));
+  const resized: number[] = [];
+  for (let i = 0; i < newPax; i++) {
+    resized.push(i < prev.length ? prev[i]! : 0);
+  }
+  return normalizePaxPricesJson(newPax, resized);
+}
+
+function coalescePaxPaidJsonAfterPaxChange(
+  oldPax: number,
+  oldJson: string | null | undefined,
+  newPax: number
+): { ok: true; value: string | null } | { ok: false; message: string } {
+  if (newPax <= 0) {
+    return { ok: true, value: null };
+  }
+  const prev = parsePaxPaidFromJson(oldJson, Math.max(0, oldPax));
+  const resized: boolean[] = [];
+  for (let i = 0; i < newPax; i++) {
+    resized.push(i < prev.length ? prev[i]! : false);
+  }
+  return normalizePaxPaidJson(newPax, resized);
+}
+
+function trimDetailString(value: string | null | undefined): string | null {
+  if (value == null) return null;
+  const t = String(value).trim();
+  return t === "" ? null : t;
+}
+
+function reservationDetailSnapshotEqual(
+  row: TableReservation,
+  next: {
+    venueTableId: string;
+    guestName: string | null;
+    pax: number;
+    notes: string | null;
+    prName: string | null;
+    zone: string | null;
+    paxPaymentJson: string | null;
+    paxPricesJson: string | null;
+    paxPaidJson: string | null;
+  }
+): boolean {
+  return (
+    row.venueTableId === next.venueTableId &&
+    row.guestName === next.guestName &&
+    row.pax === next.pax &&
+    row.notes === next.notes &&
+    row.prName === next.prName &&
+    row.zone === next.zone &&
+    (row.paxPaymentJson ?? null) === (next.paxPaymentJson ?? null) &&
+    (row.paxPricesJson ?? null) === (next.paxPricesJson ?? null) &&
+    (row.paxPaidJson ?? null) === (next.paxPaidJson ?? null)
+  );
+}
+
 export type CreateReservationPayload = {
   venueTableId: string;
   guestName?: string | null;
@@ -325,7 +433,7 @@ export type CreateReservationPayload = {
 
 export type CreateReservationResult =
   | { ok: true; reservation: TableReservationWithIntegrity }
-  | { ok: false; code: string; message: string };
+  | { ok: false; code: string; message: string; currentUpdatedAt?: string };
 
 /**
  * Create a reservation. If eventId is provided, require that event to be open.
@@ -498,16 +606,39 @@ export async function reconcileLiveForVenueTableInEvent(
   return liveTableService.clearLiveHoldForVenueTable(tenantId, eventId, venueTableId);
 }
 
+/** Chiavi dettaglio il cui invio nel JSON del PATCH definisce l’aggiornamento (Task 5.3). */
+export const UPDATE_RESERVATION_PATCH_DETAIL_KEYS = [
+  "guestName",
+  "pax",
+  "notes",
+  "prName",
+  "zone",
+  "paxPaymentMethods",
+  "paxPrices",
+  "paxPaid",
+] as const;
+
+export type UpdateReservationPatchDetailKey = (typeof UPDATE_RESERVATION_PATCH_DETAIL_KEYS)[number];
+
+/**
+ * PATCH non distruttiva: `detailKeys` deve elencare le chiavi realmente presenti nel body JSON;
+ * campi assenti non modificano il DB. `venueTableId` è sempre richiesto dalla route e viene sempre applicato.
+ */
 export type UpdateReservationPayload = {
   venueTableId: string;
-  guestName?: string | null;
-  pax?: number | null;
-  notes?: string | null;
-  prName?: string | null;
-  zone?: string | null;
-  paxPaymentMethods?: PaxPaymentMethod[] | null;
-  paxPrices?: number[] | null;
-  paxPaid?: boolean[] | null;
+  /** Token ottimistico: deve coincidere con `table_reservations.updated_at` al momento della write (Task 5.4). */
+  expectedUpdatedAt: string;
+  detailKeys: ReadonlySet<UpdateReservationPatchDetailKey>;
+  details: {
+    guestName?: string | null;
+    pax?: number;
+    notes?: string | null;
+    prName?: string | null;
+    zone?: string | null;
+    paxPaymentMethods?: PaxPaymentMethod[] | null;
+    paxPrices?: number[] | null;
+    paxPaid?: boolean[] | null;
+  };
 };
 
 export async function updateReservation(
@@ -532,6 +663,15 @@ export async function updateReservation(
       code: RESERVATION_NOT_OPERABLE_CODE,
       message:
         "Impossibile modificare questa prenotazione (non operativa o annullata).",
+    };
+  }
+
+  const expected = payload.expectedUpdatedAt.trim();
+  if (!expected) {
+    return {
+      ok: false,
+      code: RESERVATION_EXPECTED_UPDATED_AT_REQUIRED_CODE,
+      message: "expectedUpdatedAt è obbligatorio per aggiornare la prenotazione.",
     };
   }
 
@@ -573,31 +713,60 @@ export async function updateReservation(
     };
   }
 
-  const pax = Number.isFinite(Number(payload.pax)) && Number(payload.pax) >= 0
-    ? Math.round(Number(payload.pax))
-    : 0;
+  const { detailKeys, details } = payload;
 
-  const paxPay = normalizePaxPaymentJson(pax, payload.paxPaymentMethods);
+  const effectivePax = detailKeys.has("pax")
+    ? Math.round(Number(details.pax))
+    : row.pax;
+
+  if (detailKeys.has("pax")) {
+    if (!Number.isFinite(details.pax) || details.pax! < 0) {
+      return { ok: false, code: "BAD_REQUEST", message: "pax non valido" };
+    }
+  }
+
+  const guestName = detailKeys.has("guestName")
+    ? trimDetailString(details.guestName ?? null)
+    : row.guestName;
+  const notes = detailKeys.has("notes") ? trimDetailString(details.notes ?? null) : row.notes;
+  const prName = detailKeys.has("prName") ? trimDetailString(details.prName ?? null) : row.prName;
+  const zone = detailKeys.has("zone") ? trimDetailString(details.zone ?? null) : row.zone;
+
+  let paxPay: { ok: true; value: string | null } | { ok: false; message: string };
+  if (detailKeys.has("paxPaymentMethods")) {
+    paxPay = normalizePaxPaymentJson(effectivePax, details.paxPaymentMethods);
+  } else if (detailKeys.has("pax")) {
+    paxPay = coalescePaxPaymentJsonAfterPaxChange(row.pax, row.paxPaymentJson, effectivePax);
+  } else {
+    paxPay = { ok: true, value: row.paxPaymentJson ?? null };
+  }
   if (!paxPay.ok) {
     return { ok: false, code: "BAD_REQUEST", message: paxPay.message };
   }
 
-  const paxPricesNorm = normalizePaxPricesJson(pax, payload.paxPrices);
+  let paxPricesNorm: { ok: true; value: string | null } | { ok: false; message: string };
+  if (detailKeys.has("paxPrices")) {
+    paxPricesNorm = normalizePaxPricesJson(effectivePax, details.paxPrices);
+  } else if (detailKeys.has("pax")) {
+    paxPricesNorm = coalescePaxPricesJsonAfterPaxChange(row.pax, row.paxPricesJson, effectivePax);
+  } else {
+    paxPricesNorm = { ok: true, value: row.paxPricesJson ?? null };
+  }
   if (!paxPricesNorm.ok) {
     return { ok: false, code: "BAD_REQUEST", message: paxPricesNorm.message };
   }
 
-  const paxPaidSource =
-    payload.paxPaid === undefined
-      ? parsePaxPaidFromJson(row.paxPaidJson ?? null, pax)
-      : payload.paxPaid;
-  const paxPaidNorm = normalizePaxPaidJson(pax, paxPaidSource);
+  let paxPaidNorm: { ok: true; value: string | null } | { ok: false; message: string };
+  if (detailKeys.has("paxPaid")) {
+    paxPaidNorm = normalizePaxPaidJson(effectivePax, details.paxPaid);
+  } else if (detailKeys.has("pax")) {
+    paxPaidNorm = coalescePaxPaidJsonAfterPaxChange(row.pax, row.paxPaidJson, effectivePax);
+  } else {
+    paxPaidNorm = { ok: true, value: row.paxPaidJson ?? null };
+  }
   if (!paxPaidNorm.ok) {
     return { ok: false, code: "BAD_REQUEST", message: paxPaidNorm.message };
   }
-
-  const prName = payload.prName?.trim() || null;
-  const zone = payload.zone?.trim() || null;
 
   const oldVenueTableId = row.venueTableId;
   const venueTableChanged = oldVenueTableId !== venueTableId;
@@ -622,21 +791,52 @@ export async function updateReservation(
   const snapshot: TableReservation = { ...row };
   const updatedAt = new Date().toISOString();
 
-  const updatedOk = await tableReservationsRepo.updateDetailsForTenant(reservationId, tenantId, {
+  const nextDetails = {
     venueTableId,
-    guestName: payload.guestName?.trim() || null,
-    pax,
-    notes: payload.notes?.trim() || null,
+    guestName,
+    pax: effectivePax,
+    notes,
     prName,
     zone,
     paxPaymentJson: paxPay.value,
     paxPricesJson: paxPricesNorm.value,
     paxPaidJson: paxPaidNorm.value,
-    updatedAt,
-  });
+  };
 
-  if (!updatedOk) {
-    return { ok: false, code: "INTERNAL", message: "Aggiornamento non applicato" };
+  if (reservationDetailSnapshotEqual(row, nextDetails)) {
+    const fresh = await tableReservationsRepo.getByIdAndTenantId(reservationId, tenantId);
+    if (!fresh) {
+      return { ok: false, code: RESERVATION_NOT_FOUND_CODE, message: "Prenotazione non trovata" };
+    }
+    if (fresh.updatedAt !== expected) {
+      return {
+        ok: false,
+        code: RESERVATION_STALE_WRITE_CODE,
+        message: "Prenotazione modificata da un altro client o processo. Ricarica e riprova.",
+        currentUpdatedAt: fresh.updatedAt,
+      };
+    }
+    return { ok: true, reservation: await enrichSingleReservationForTenant(tenantId, fresh) };
+  }
+
+  const updatedApplied = await tableReservationsRepo.updateDetailsForTenantIfExpectedUpdatedAt(
+    reservationId,
+    tenantId,
+    expected,
+    {
+      ...nextDetails,
+      updatedAt,
+    }
+  );
+
+  if (!updatedApplied) {
+    const fresh = await tableReservationsRepo.getByIdAndTenantId(reservationId, tenantId);
+    return {
+      ok: false,
+      code: RESERVATION_STALE_WRITE_CODE,
+      message: "Prenotazione modificata da un altro client o processo. Ricarica e riprova.",
+      currentUpdatedAt: fresh?.updatedAt ?? "",
+    };
   }
 
   const updated = await tableReservationsRepo.getByIdAndTenantId(reservationId, tenantId);
@@ -788,8 +988,18 @@ export type TransitionReservationStatusResult = CreateReservationResult;
 export async function transitionReservationStatus(
   tenantId: string,
   reservationId: string,
-  targetStatus: TableReservation["status"]
+  targetStatus: TableReservation["status"],
+  expectedUpdatedAt: string
 ): Promise<TransitionReservationStatusResult> {
+  const expected = expectedUpdatedAt.trim();
+  if (!expected) {
+    return {
+      ok: false,
+      code: RESERVATION_EXPECTED_UPDATED_AT_REQUIRED_CODE,
+      message: "expectedUpdatedAt è obbligatorio per cambiare lo stato della prenotazione.",
+    };
+  }
+
   const row = await tableReservationsRepo.getByIdAndTenantId(reservationId, tenantId);
   if (!row) {
     return {
@@ -850,12 +1060,23 @@ export async function transitionReservationStatus(
 
   const previousStatus = row.status;
   const updatedAt = new Date().toISOString();
-  await tableReservationsRepo.updateStatusForTenant(
+  const statusApplied = await tableReservationsRepo.updateStatusForTenantIfExpectedUpdatedAt(
     reservationId,
     tenantId,
+    expected,
     targetStatus,
     updatedAt
   );
+
+  if (!statusApplied) {
+    const fresh = await tableReservationsRepo.getByIdAndTenantId(reservationId, tenantId);
+    return {
+      ok: false,
+      code: RESERVATION_STALE_WRITE_CODE,
+      message: "Prenotazione modificata da un altro client o processo. Ricarica e riprova.",
+      currentUpdatedAt: fresh?.updatedAt ?? "",
+    };
+  }
 
   const updated = await tableReservationsRepo.getByIdAndTenantId(reservationId, tenantId);
   if (!updated || updated.status !== targetStatus) {

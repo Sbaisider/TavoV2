@@ -10,9 +10,16 @@ import * as liveTableService from "@/services/live-table.service";
 import * as reservationsService from "@/services/reservations.service";
 import { LIVE_CONTEXT_CODES } from "@/services/events/live-context.service";
 import { VENUE_TABLE_LOCATION_MISMATCH_CODE } from "@/services/club-tables-audit.service";
+import { livePatchRequestBodyTriggersReservationSync } from "@/lib/live-patch-sync-gate";
+import {
+  LIVE_TABLE_EXPECTED_UPDATED_AT_REQUIRED_CODE,
+  LIVE_TABLE_STALE_WRITE_CODE,
+} from "@/lib/optimistic-write-codes";
+import type { LiveRow } from "@/lib/live-row";
 
 const bodySchema = z.object({
   eventId: z.string().optional().nullable(),
+  expectedUpdatedAt: z.string().min(1).optional().nullable(),
   liveStatus: z.enum(["FREE", "RESERVED", "ACTIVE"]).optional(),
   peopleCount: z.number().int().nonnegative().optional(),
   payersCount: z.number().int().nonnegative().optional(),
@@ -30,8 +37,11 @@ const bodySchema = z.object({
 /**
  * PATCH /api/club/[clubSlug]/live-tables/[venueTableId]
  * Update live status/details for one table. Body: liveStatus?, peopleCount?, payersCount?,
- * paymentSummary?, prName?, notes?, eventId? (optional; default active event).
+ * paymentSummary?, prName?, notes?, eventId?, expectedUpdatedAt? (obbligatorio se esiste già riga live — Task 5.4).
  * Requires owner, manager, or cassa.
+ *
+ * Post-update: `syncOperationalReservationFromVenueLive` runs only if the JSON body includes
+ * at least one operational field (ADR-LIVE-RES-SYNC-001); pure map geometry patches do not sync.
  */
 export async function PATCH(
   request: NextRequest,
@@ -109,15 +119,17 @@ export async function PATCH(
       mapCanvasW: data.mapCanvasW,
       mapCanvasH: data.mapCanvasH,
       mapCanvasRotation: data.mapCanvasRotation,
+      expectedUpdatedAt: data.expectedUpdatedAt,
     }
   );
 
   if (result.ok) {
     const evId = data.eventId ?? result.eventId;
-    if (evId) {
+    if (evId && livePatchRequestBodyTriggersReservationSync(body)) {
       await reservationsService.syncOperationalReservationFromVenueLive(tenant.id, evId, venueTableId);
     }
-    return NextResponse.json(jsonSuccess(result.row, requestId));
+    const rowPayload: LiveRow = result.noOp === true ? { ...result.row, noOp: true } : result.row;
+    return NextResponse.json(jsonSuccess(rowPayload, requestId));
   }
 
   if (result.code === LIVE_CONTEXT_CODES.NO_ACTIVE_EVENT) {
@@ -157,6 +169,19 @@ export async function PATCH(
       jsonErrorStructured(result.code, result.message, requestId),
       { status: 404 }
     );
+  }
+
+  if (result.code === LIVE_TABLE_STALE_WRITE_CODE) {
+    return NextResponse.json(
+      jsonErrorStructured(result.code, result.message, requestId, {
+        currentUpdatedAt: result.currentUpdatedAt ?? "",
+      }),
+      { status: 409 }
+    );
+  }
+
+  if (result.code === LIVE_TABLE_EXPECTED_UPDATED_AT_REQUIRED_CODE) {
+    return NextResponse.json(jsonErrorStructured(result.code, result.message, requestId), { status: 400 });
   }
 
   return NextResponse.json(

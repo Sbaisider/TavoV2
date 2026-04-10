@@ -125,6 +125,28 @@ export async function updateStatusForTenant(
     .where(and(eq(tableReservations.id, id), eq(tableReservations.tenantId, tenantId)));
 }
 
+/** Optimistic guard: update status only if `updated_at` still matches (Task 5.4). */
+export async function updateStatusForTenantIfExpectedUpdatedAt(
+  id: string,
+  tenantId: string,
+  expectedUpdatedAt: string,
+  status: TableReservation["status"],
+  newUpdatedAt: string
+): Promise<boolean> {
+  const updated = await db
+    .update(tableReservations)
+    .set({ status, updatedAt: newUpdatedAt })
+    .where(
+      and(
+        eq(tableReservations.id, id),
+        eq(tableReservations.tenantId, tenantId),
+        eq(tableReservations.updatedAt, expectedUpdatedAt)
+      )
+    )
+    .returning({ id: tableReservations.id });
+  return updated.length > 0;
+}
+
 /** Aggiorna i campi operativi/audit (stesso evento; `venueTableId` può cambiare con riconciliazione live). */
 export async function updateDetailsForTenant(
   id: string,
@@ -146,6 +168,38 @@ export async function updateDetailsForTenant(
     .update(tableReservations)
     .set(values)
     .where(and(eq(tableReservations.id, id), eq(tableReservations.tenantId, tenantId)))
+    .returning({ id: tableReservations.id });
+  return updated.length > 0;
+}
+
+/** Optimistic guard: update details only if `updated_at` still matches (Task 5.4). */
+export async function updateDetailsForTenantIfExpectedUpdatedAt(
+  id: string,
+  tenantId: string,
+  expectedUpdatedAt: string,
+  values: {
+    venueTableId: string;
+    guestName: string | null;
+    pax: number;
+    notes: string | null;
+    prName: string | null;
+    zone: string | null;
+    paxPaymentJson: string | null;
+    paxPricesJson: string | null;
+    paxPaidJson: string | null;
+    updatedAt: string;
+  }
+): Promise<boolean> {
+  const updated = await db
+    .update(tableReservations)
+    .set(values)
+    .where(
+      and(
+        eq(tableReservations.id, id),
+        eq(tableReservations.tenantId, tenantId),
+        eq(tableReservations.updatedAt, expectedUpdatedAt)
+      )
+    )
     .returning({ id: tableReservations.id });
   return updated.length > 0;
 }

@@ -65,6 +65,7 @@ describe("event_table_live — policy / Task 4 reliability (integration)", () =>
     expect(before).not.toBeNull();
 
     const upd = await liveTableService.updateLiveState(fx.tenantId, fx.eventOpenId, fx.venueTableAId, {
+      expectedUpdatedAt: before!.updatedAt,
       peopleCount: 9,
     });
     expect(upd.ok).toBe(true);
@@ -195,7 +196,10 @@ describe("event_table_live — policy / Task 4 reliability (integration)", () =>
     if (!created.ok) return;
 
     const vtId = created.venueTable.id;
+    const liveBeforeMap = await eventTableLiveRepo.getByEventAndVenueTable(fx.eventOpenId, vtId);
+    expect(liveBeforeMap).not.toBeNull();
     const map = await liveTableService.updateLiveState(fx.tenantId, fx.eventOpenId, vtId, {
+      expectedUpdatedAt: liveBeforeMap!.updatedAt,
       mapCanvasX: 10,
       mapCanvasY: 20,
       mapCanvasW: 100,
@@ -293,15 +297,24 @@ describe("event_table_live — policy / Task 4 reliability (integration)", () =>
     expect(created.ok).toBe(true);
     if (!created.ok) return;
 
+    const b0 = await eventTableLiveRepo.getByEventAndVenueTable(fx.eventOpenId, fx.venueTableAId);
+    expect(b0).not.toBeNull();
     const r1 = await liveTableService.updateLiveState(fx.tenantId, fx.eventOpenId, fx.venueTableAId, {
+      expectedUpdatedAt: b0!.updatedAt,
       peopleCount: 5,
     });
+    const b1 = await eventTableLiveRepo.getByEventAndVenueTable(fx.eventOpenId, fx.venueTableAId);
+    expect(b1).not.toBeNull();
     const r2 = await liveTableService.updateLiveState(fx.tenantId, fx.eventOpenId, fx.venueTableAId, {
+      expectedUpdatedAt: b1!.updatedAt,
       peopleCount: 5,
     });
     expect(r1.ok && r2.ok).toBe(true);
+    if (r1.ok) expect(r1.noOp).toBeFalsy();
+    if (r2.ok) expect(r2.noOp).toBe(true);
     const row = await eventTableLiveRepo.getByEventAndVenueTable(fx.eventOpenId, fx.venueTableAId);
     expect(row?.peopleCount).toBe(5);
+    expect(row?.updatedAt).toBe(b1!.updatedAt);
   });
 
   it("Task 4 / 4B.1: compensazione fallita — venue resta senza live row; log strutturato orfano", async () => {

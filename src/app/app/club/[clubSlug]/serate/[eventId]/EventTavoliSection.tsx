@@ -8,7 +8,10 @@ import { SERATA_LIVE_SYNC, SERATA_RESERVATIONS_SYNC, type SerataSyncDetail } fro
 import styles from "../../../club.module.css";
 import serateDash from "../SerateList.module.css";
 import cardStyles from "./SerataReservationRow.module.css";
-import { UnifiedVenueTableModal } from "@/components/floor-plan/UnifiedVenueTableModal";
+import {
+  UnifiedVenueTableModal,
+  type UnifiedVenueReservationPayload,
+} from "@/components/floor-plan/UnifiedVenueTableModal";
 import {
   SerataReservationFormBody,
   SerataReservationModalPaymentAside,
@@ -105,10 +108,31 @@ type Reservation = {
   paxPaymentJson?: string | null;
   paxPricesJson?: string | null;
   paxPaidJson?: string | null;
+  /** `table_reservations.updated_at` — richiesto per PATCH con guard ottimistica (Task 5.4). */
+  updatedAt: string;
   integrityState?: "VALID" | "INVALID";
   integrityIssues?: string[];
   operationalMatter?: "ACTIVE" | "CANCELLED" | "HISTORICAL";
 };
+
+function reservationToUnifiedModalPayload(r: Reservation): UnifiedVenueReservationPayload {
+  return {
+    id: r.id,
+    venueTableId: r.venueTableId,
+    guestName: r.guestName,
+    pax: r.pax,
+    notes: r.notes,
+    prName: r.prName ?? null,
+    zone: r.zone ?? null,
+    paxPaymentJson: r.paxPaymentJson ?? null,
+    paxPricesJson: r.paxPricesJson ?? null,
+    paxPaidJson: r.paxPaidJson ?? null,
+    status: r.status,
+    integrityState: r.integrityState,
+    integrityIssues: r.integrityIssues,
+    updatedAt: r.updatedAt,
+  };
+}
 
 type Table = {
   id: string;
@@ -260,7 +284,9 @@ export function EventTavoliSection({
   const [prName, setPrName] = useState("");
   const [zone, setZone] = useState("");
   const [venueTableId, setVenueTableId] = useState("");
-  const [editingReservation, setEditingReservation] = useState<Reservation | null>(null);
+  const [editingReservation, setEditingReservation] = useState<UnifiedVenueReservationPayload | null>(
+    null
+  );
   const [createModalOpen, setCreateModalOpen] = useState(false);
   const [modalMounted, setModalMounted] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -634,7 +660,7 @@ export function EventTavoliSection({
                     className={`btn small ${serateDash.actPrimary}`}
                     onClick={() => {
                       setActionError(null);
-                      setEditingReservation(r);
+                      setEditingReservation(reservationToUnifiedModalPayload(r));
                     }}
                     disabled={submitting}
                   >
@@ -1007,9 +1033,19 @@ export function EventTavoliSection({
             prev.map((x) =>
               x.id === updated.id
                 ? {
-                    ...(updated as Reservation),
-                    integrityState: updated.integrityState ?? "VALID",
-                    integrityIssues: updated.integrityIssues ?? [],
+                    ...x,
+                    guestName: updated.guestName,
+                    pax: updated.pax,
+                    notes: updated.notes,
+                    prName: updated.prName ?? null,
+                    zone: updated.zone ?? null,
+                    paxPaymentJson: updated.paxPaymentJson ?? null,
+                    paxPricesJson: updated.paxPricesJson ?? null,
+                    paxPaidJson: updated.paxPaidJson ?? null,
+                    status: updated.status ?? x.status,
+                    updatedAt: updated.updatedAt,
+                    integrityState: updated.integrityState ?? x.integrityState ?? "VALID",
+                    integrityIssues: updated.integrityIssues ?? x.integrityIssues ?? [],
                   }
                 : x
             )

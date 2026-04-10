@@ -10,8 +10,32 @@ import styles from "../../app/app/club/club.module.css";
 import serateDash from "@/app/app/club/[clubSlug]/serate/SerateList.module.css";
 import { buildZoneSelectRows, zoneSelectShouldDisable } from "@/lib/location-zones-ui";
 import { PaxPaidCheckbox } from "@/app/app/club/[clubSlug]/serate/[eventId]/SerataReservationFormBody";
+import { clubMutationFailure, clubMutationSuccessNotify } from "@/lib/club-mutation-handlers";
+import type { OptimisticTelemetryContext } from "@/lib/optimistic-write-telemetry";
 
 export type { LiveRow };
+
+const LTP_SOURCE = "LiveTableEditPanel" as const;
+const LTP_CTX_RES_PATCH: OptimisticTelemetryContext = {
+  entityType: "reservation",
+  source: LTP_SOURCE,
+  routePath: "PATCH /api/club/.../reservations/[id] (details)",
+};
+const LTP_CTX_RES_STATUS: OptimisticTelemetryContext = {
+  entityType: "reservation",
+  source: LTP_SOURCE,
+  routePath: "PATCH /api/club/.../reservations/[id] (status)",
+};
+const LTP_CTX_LIVE_PATCH: OptimisticTelemetryContext = {
+  entityType: "live_table",
+  source: LTP_SOURCE,
+  routePath: "PATCH /api/club/.../live-tables/[id] (core)",
+};
+const LTP_CTX_LIVE_MAP: OptimisticTelemetryContext = {
+  entityType: "live_table",
+  source: LTP_SOURCE,
+  routePath: "PATCH /api/club/.../live-tables/[id] (map)",
+};
 
 function paxPayToggleStyle(
   role: "contanti" | "carta",
@@ -367,6 +391,11 @@ export function LiveTableEditPanel({
     setSaving(true);
     try {
       if (live.tableKind === "structural" && live.venueTableId && live.reservationId) {
+        const resExp = live.reservationUpdatedAt?.trim();
+        if (!resExp) {
+          setError("Dati prenotazione non aggiornati: ricarica la serata e riprova.");
+          return;
+        }
         const resPatch = await fetch(
           `/api/club/${encodeURIComponent(clubSlug)}/reservations/${encodeURIComponent(live.reservationId)}`,
           {
@@ -374,6 +403,7 @@ export function LiveTableEditPanel({
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
               venueTableId: live.venueTableId,
+              expectedUpdatedAt: resExp,
               guestName: guestName.trim() || null,
               pax: paxNum,
               notes: notes.trim() || null,
@@ -388,17 +418,19 @@ export function LiveTableEditPanel({
         );
         const dataPatch = await resPatch.json();
         if (!dataPatch?.ok) {
-          const err = dataPatch?.error;
-          setError(
-            typeof err === "object" && err?.message
-              ? err.message
-              : typeof err === "string"
-                ? err
-                : "Aggiornamento prenotazione non riuscito"
+          const failP = clubMutationFailure(
+            dataPatch,
+            eventId,
+            LTP_CTX_RES_PATCH,
+            "Aggiornamento prenotazione non riuscito"
           );
+          setError(failP.message);
           return;
         }
+        clubMutationSuccessNotify(dataPatch, LTP_CTX_RES_PATCH);
 
+        let resTok =
+          (dataPatch.data as { updatedAt?: string } | undefined)?.updatedAt ?? resExp;
         const targetStatus = liveStatusToReservationStatus(liveStatus);
         const curSt = live.reservationStatus ?? "";
         if (targetStatus !== curSt) {
@@ -407,42 +439,68 @@ export function LiveTableEditPanel({
             {
               method: "PATCH",
               headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ status: targetStatus }),
+              body: JSON.stringify({ status: targetStatus, expectedUpdatedAt: resTok }),
               credentials: "same-origin",
             }
           );
           const dataSt = await resSt.json();
           if (!dataSt?.ok) {
-            const err = dataSt?.error;
-            setError(
-              typeof err === "object" && err?.message
-                ? err.message
-                : typeof err === "string"
-                  ? err
-                  : "Aggiornamento stato non riuscito"
+            const failS = clubMutationFailure(
+              dataSt,
+              eventId,
+              LTP_CTX_RES_STATUS,
+              "Aggiornamento stato non riuscito"
             );
+            setError(failS.message);
             return;
           }
+          clubMutationSuccessNotify(dataSt, LTP_CTX_RES_STATUS);
+          const stRow = dataSt.data as { updatedAt?: string } | undefined;
+          if (stRow?.updatedAt) resTok = stRow.updatedAt;
         }
 
-        await fetch(patchUrl, {
+        const rowFresh = await fetchLiveRowAfterSave(clubSlug, eventId, live);
+        const liveTok = rowFresh?.updatedAt ?? live.updatedAt;
+        if (!liveTok?.trim()) {
+          setError("Stato tavolo non aggiornato: ricarica la serata e riprova.");
+          return;
+        }
+        const resLiveP = await fetch(patchUrl, {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ eventId, payersCount: payers }),
+          body: JSON.stringify({ eventId, payersCount: payers, expectedUpdatedAt: liveTok }),
           credentials: "same-origin",
         });
+        const livePJson = await resLiveP.json();
+        if (!livePJson?.ok || !livePJson?.data) {
+          const failL = clubMutationFailure(
+            livePJson,
+            eventId,
+            LTP_CTX_LIVE_PATCH,
+            "Aggiornamento stato tavolo non riuscito."
+          );
+          setError(failL.message);
+          return;
+        }
+        clubMutationSuccessNotify(livePJson, LTP_CTX_LIVE_PATCH);
 
-        const row = await fetchLiveRowAfterSave(clubSlug, eventId, live);
+        const row = (livePJson.data as LiveRow) ?? rowFresh;
         if (row) onSaved(row);
         else onClose();
         return;
       }
 
+      const liveTokOp = live.updatedAt?.trim();
+      if (!liveTokOp) {
+        setError("Stato tavolo non disponibile: ricarica la serata e riprova.");
+        return;
+      }
       const res = await fetch(patchUrl, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           eventId,
+          expectedUpdatedAt: liveTokOp,
           liveStatus,
           peopleCount: paxNum,
           payersCount: payers,
@@ -455,16 +513,11 @@ export function LiveTableEditPanel({
       });
       const data = await res.json();
       if (!data?.ok || !data?.data) {
-        const err = data?.error;
-        setError(
-          typeof err === "object" && err?.message
-            ? err.message
-            : typeof err === "string"
-              ? err
-              : "Errore salvataggio"
-        );
+        const failD = clubMutationFailure(data, eventId, LTP_CTX_LIVE_PATCH, "Errore salvataggio");
+        setError(failD.message);
         return;
       }
+      clubMutationSuccessNotify(data, LTP_CTX_LIVE_PATCH);
 
       if (live.tableKind === "live_event") {
         const mx = parseOptInt(mapX);
@@ -472,10 +525,16 @@ export function LiveTableEditPanel({
         const mw = parseOptInt(mapW);
         const mh = parseOptInt(mapH);
         const mrot = parseOptInt(mapRot);
+        const mapTok = (data.data as LiveRow | undefined)?.updatedAt?.trim();
+        if (!mapTok) {
+          setError("Stato tavolo non disponibile dopo il salvataggio. Ricarica.");
+          return;
+        }
         const mapBody =
           mx != null && my != null
             ? {
                 eventId,
+                expectedUpdatedAt: mapTok,
                 mapCanvasX: mx,
                 mapCanvasY: my,
                 mapCanvasW: mw ?? 48,
@@ -484,6 +543,7 @@ export function LiveTableEditPanel({
               }
             : {
                 eventId,
+                expectedUpdatedAt: mapTok,
                 mapCanvasX: null,
                 mapCanvasY: null,
                 mapCanvasW: null,
@@ -496,17 +556,22 @@ export function LiveTableEditPanel({
           body: JSON.stringify(mapBody),
           credentials: "same-origin",
         });
-        if (!res2.ok) {
-          setError("Stato live salvato; aggiornamento posizione mappa non riuscito.");
+        const mapData = await res2.json();
+        if (!mapData?.ok || !mapData?.data) {
+          const failM = clubMutationFailure(
+            mapData,
+            eventId,
+            LTP_CTX_LIVE_MAP,
+            "Stato live salvato; aggiornamento posizione mappa non riuscito."
+          );
+          setError(failM.message);
           onSaved(data.data as LiveRow);
           return;
         }
-        const mapData = await res2.json();
+        clubMutationSuccessNotify(mapData, LTP_CTX_LIVE_MAP);
         onExtraMapChanged?.();
-        if (mapData?.ok && mapData?.data) {
-          onSaved(mapData.data as LiveRow);
-          return;
-        }
+        onSaved(mapData.data as LiveRow);
+        return;
       }
 
       onSaved(data.data as LiveRow);

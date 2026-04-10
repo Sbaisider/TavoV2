@@ -14,6 +14,10 @@
  */
 
 import type { LiveRow } from "@/lib/live-row";
+import {
+  LIVE_TABLE_EXPECTED_UPDATED_AT_REQUIRED_CODE,
+  LIVE_TABLE_STALE_WRITE_CODE,
+} from "@/lib/optimistic-write-codes";
 import { buildPaymentSummaryForLiveFromReservation } from "@/lib/reservation-live-display";
 import { getWorkingEventForTenant } from "@/lib/active-event";
 import * as liveContext from "@/services/events/live-context.service";
@@ -73,6 +77,7 @@ function mapDbRowToLiveRow(
     mapCanvasW: row.mapCanvasW ?? null,
     mapCanvasH: row.mapCanvasH ?? null,
     mapCanvasRotation: row.mapCanvasRotation ?? 0,
+    updatedAt: row.updatedAt,
   };
 }
 
@@ -92,6 +97,7 @@ async function attachReservationMetaToVenueLiveRows(
       paxPaymentJson: string | null;
       paxPricesJson: string | null;
       paxPaidJson: string | null;
+      reservationUpdatedAt: string;
     }
   >();
   for (const r of reservations) {
@@ -104,6 +110,7 @@ async function attachReservationMetaToVenueLiveRows(
           paxPaymentJson: r.paxPaymentJson ?? null,
           paxPricesJson: r.paxPricesJson ?? null,
           paxPaidJson: r.paxPaidJson ?? null,
+          reservationUpdatedAt: r.updatedAt,
         });
       }
     }
@@ -120,6 +127,7 @@ async function attachReservationMetaToVenueLiveRows(
         paxPaymentJson: null,
         paxPricesJson: null,
         paxPaidJson: null,
+        reservationUpdatedAt: null,
       };
     }
     return {
@@ -130,6 +138,7 @@ async function attachReservationMetaToVenueLiveRows(
       paxPaymentJson: meta.paxPaymentJson,
       paxPricesJson: meta.paxPricesJson,
       paxPaidJson: meta.paxPaidJson,
+      reservationUpdatedAt: meta.reservationUpdatedAt,
     };
   });
 }
@@ -263,11 +272,16 @@ export type UpdateLiveStatePayload = {
   mapCanvasW?: number | null;
   mapCanvasH?: number | null;
   mapCanvasRotation?: number | null;
+  /**
+   * Obbligatorio quando esiste già una riga `event_table_live` per (evento, tavolo).
+   * Deve coincidere con `event_table_live.updated_at` letto dal client (Task 5.4).
+   */
+  expectedUpdatedAt?: string | null;
 };
 
 export type UpdateLiveStateResult =
-  | { ok: true; row: LiveRow; eventId: string }
-  | { ok: false; code: string; message: string };
+  | { ok: true; row: LiveRow; eventId: string; /** Task 5.5: nessun campo mutabile è cambiato. */ noOp?: boolean }
+  | { ok: false; code: string; message: string; currentUpdatedAt?: string };
 
 export type CreateLiveEventVenueTableInput = {
   name: string;
@@ -825,12 +839,39 @@ export async function updateLiveState(
   };
 
   if (existing) {
-    await eventTableLiveWrites.update(existing.id, applyPayload());
+    const exp = payload.expectedUpdatedAt?.trim() ?? "";
+    if (!exp) {
+      return {
+        ok: false,
+        code: LIVE_TABLE_EXPECTED_UPDATED_AT_REQUIRED_CODE,
+        message:
+          "expectedUpdatedAt è obbligatorio quando esiste già uno stato live per questo tavolo. Ricarica la serata.",
+      };
+    }
+    const data = applyPayload();
+    const patchResult = await eventTableLiveWrites.updateIfExpectedUpdatedAt(existing.id, exp, data);
+    if (patchResult.outcome === "stale") {
+      const fresh = await eventTableLiveRepo.getByEventAndVenueTable(resolvedEventId, venueTableId);
+      return {
+        ok: false,
+        code: LIVE_TABLE_STALE_WRITE_CODE,
+        message: "Stato live modificato altrove. Ricarica e riprova.",
+        currentUpdatedAt: fresh?.updatedAt ?? "",
+      };
+    }
     const updated = await eventTableLiveRepo.getByEventAndVenueTable(resolvedEventId, venueTableId);
+    if (!updated) {
+      return {
+        ok: false,
+        code: "INTERNAL",
+        message: "Riga live non recuperata dopo l’aggiornamento.",
+      };
+    }
     return {
       ok: true,
-      row: await toLiveRowVenue(tenantId, venueTableId, updated!),
+      row: await toLiveRowVenue(tenantId, venueTableId, updated),
       eventId: resolvedEventId,
+      ...(patchResult.outcome === "no_op" ? { noOp: true } : {}),
     };
   }
 
@@ -854,26 +895,29 @@ export async function updateLiveState(
       ? Math.round(Number(payload.payersCount))
       : 0;
 
-  await eventTableLiveWrites.upsertVenueLive({
-    id: crypto.randomUUID(),
-    tenantId,
-    eventId: resolvedEventId,
-    venueTableId,
-    liveStatus: payload.liveStatus ?? "FREE",
-    peopleCount,
-    payersCount,
-    paymentSummary: payload.paymentSummary?.trim() || null,
-    prName: payload.prName?.trim() || null,
-    notes: payload.notes?.trim() || null,
-    guestName: payload.guestName?.trim() || null,
-    mapCanvasX: payload.mapCanvasX ?? null,
-    mapCanvasY: payload.mapCanvasY ?? null,
-    mapCanvasW: payload.mapCanvasW ?? null,
-    mapCanvasH: payload.mapCanvasH ?? null,
-    mapCanvasRotation: payload.mapCanvasRotation ?? 0,
-    createdAt: now,
-    updatedAt: now,
-  });
+  await eventTableLiveWrites.upsertVenueLive(
+    {
+      id: crypto.randomUUID(),
+      tenantId,
+      eventId: resolvedEventId,
+      venueTableId,
+      liveStatus: payload.liveStatus ?? "FREE",
+      peopleCount,
+      payersCount,
+      paymentSummary: payload.paymentSummary?.trim() || null,
+      prName: payload.prName?.trim() || null,
+      notes: payload.notes?.trim() || null,
+      guestName: payload.guestName?.trim() || null,
+      mapCanvasX: payload.mapCanvasX ?? null,
+      mapCanvasY: payload.mapCanvasY ?? null,
+      mapCanvasW: payload.mapCanvasW ?? null,
+      mapCanvasH: payload.mapCanvasH ?? null,
+      mapCanvasRotation: payload.mapCanvasRotation ?? 0,
+      createdAt: now,
+      updatedAt: now,
+    },
+    { reconcileCause: "updateLiveState_implicit_upsert" }
+  );
 
   const row = await eventTableLiveRepo.getByEventAndVenueTable(resolvedEventId, venueTableId);
   return {
@@ -929,39 +973,46 @@ export async function setReservedFromReservation(
   const peopleCount = opts.peopleCount ?? 0;
 
   if (existing) {
-    await eventTableLiveWrites.update(existing.id, {
-      liveStatus: "RESERVED",
-      peopleCount,
-      prName:
-        opts.prName !== undefined ? opts.prName?.trim() || null : existing.prName ?? null,
-      notes: opts.notes !== undefined ? opts.notes?.trim() || null : existing.notes ?? null,
-      paymentSummary:
-        opts.paymentSummary !== undefined
-          ? opts.paymentSummary?.trim() || null
-          : existing.paymentSummary ?? null,
-      ...(opts.guestName !== undefined
-        ? { guestName: opts.guestName?.trim() || null }
-        : {}),
-      updatedAt: now,
-    });
+    await eventTableLiveWrites.update(
+      existing.id,
+      {
+        liveStatus: "RESERVED",
+        peopleCount,
+        prName:
+          opts.prName !== undefined ? opts.prName?.trim() || null : existing.prName ?? null,
+        notes: opts.notes !== undefined ? opts.notes?.trim() || null : existing.notes ?? null,
+        paymentSummary:
+          opts.paymentSummary !== undefined
+            ? opts.paymentSummary?.trim() || null
+            : existing.paymentSummary ?? null,
+        ...(opts.guestName !== undefined
+          ? { guestName: opts.guestName?.trim() || null }
+          : {}),
+        updatedAt: now,
+      },
+      { reconcileCause: "set_reserved_from_reservation" }
+    );
     return true;
   }
 
-  await eventTableLiveWrites.upsertVenueLive({
-    id: crypto.randomUUID(),
-    tenantId,
-    eventId,
-    venueTableId,
-    liveStatus: "RESERVED",
-    peopleCount,
-    payersCount: 0,
-    paymentSummary: opts.paymentSummary?.trim() || null,
-    prName: opts.prName?.trim() || null,
-    notes: opts.notes?.trim() || null,
-    guestName: opts.guestName !== undefined ? opts.guestName?.trim() || null : null,
-    createdAt: now,
-    updatedAt: now,
-  });
+  await eventTableLiveWrites.upsertVenueLive(
+    {
+      id: crypto.randomUUID(),
+      tenantId,
+      eventId,
+      venueTableId,
+      liveStatus: "RESERVED",
+      peopleCount,
+      payersCount: 0,
+      paymentSummary: opts.paymentSummary?.trim() || null,
+      prName: opts.prName?.trim() || null,
+      notes: opts.notes?.trim() || null,
+      guestName: opts.guestName !== undefined ? opts.guestName?.trim() || null : null,
+      createdAt: now,
+      updatedAt: now,
+    },
+    { reconcileCause: "set_reserved_from_reservation_upsert" }
+  );
   return true;
 }
 
@@ -1011,39 +1062,46 @@ export async function setActiveFromReservation(
   const peopleCount = opts.peopleCount ?? 0;
 
   if (existing) {
-    await eventTableLiveWrites.update(existing.id, {
-      liveStatus: "ACTIVE",
-      peopleCount,
-      prName:
-        opts.prName !== undefined ? opts.prName?.trim() || null : existing.prName ?? null,
-      notes: opts.notes !== undefined ? opts.notes?.trim() || null : existing.notes ?? null,
-      paymentSummary:
-        opts.paymentSummary !== undefined
-          ? opts.paymentSummary?.trim() || null
-          : existing.paymentSummary ?? null,
-      ...(opts.guestName !== undefined
-        ? { guestName: opts.guestName?.trim() || null }
-        : {}),
-      updatedAt: now,
-    });
+    await eventTableLiveWrites.update(
+      existing.id,
+      {
+        liveStatus: "ACTIVE",
+        peopleCount,
+        prName:
+          opts.prName !== undefined ? opts.prName?.trim() || null : existing.prName ?? null,
+        notes: opts.notes !== undefined ? opts.notes?.trim() || null : existing.notes ?? null,
+        paymentSummary:
+          opts.paymentSummary !== undefined
+            ? opts.paymentSummary?.trim() || null
+            : existing.paymentSummary ?? null,
+        ...(opts.guestName !== undefined
+          ? { guestName: opts.guestName?.trim() || null }
+          : {}),
+        updatedAt: now,
+      },
+      { reconcileCause: "set_active_from_reservation" }
+    );
     return true;
   }
 
-  await eventTableLiveWrites.upsertVenueLive({
-    id: crypto.randomUUID(),
-    tenantId,
-    eventId,
-    venueTableId,
-    liveStatus: "ACTIVE",
-    peopleCount,
-    payersCount: 0,
-    paymentSummary: opts.paymentSummary?.trim() || null,
-    prName: opts.prName?.trim() || null,
-    notes: opts.notes?.trim() || null,
-    guestName: opts.guestName !== undefined ? opts.guestName?.trim() || null : null,
-    createdAt: now,
-    updatedAt: now,
-  });
+  await eventTableLiveWrites.upsertVenueLive(
+    {
+      id: crypto.randomUUID(),
+      tenantId,
+      eventId,
+      venueTableId,
+      liveStatus: "ACTIVE",
+      peopleCount,
+      payersCount: 0,
+      paymentSummary: opts.paymentSummary?.trim() || null,
+      prName: opts.prName?.trim() || null,
+      notes: opts.notes?.trim() || null,
+      guestName: opts.guestName !== undefined ? opts.guestName?.trim() || null : null,
+      createdAt: now,
+      updatedAt: now,
+    },
+    { reconcileCause: "set_active_from_reservation_upsert" }
+  );
   return true;
 }
 
@@ -1057,21 +1115,25 @@ export async function clearLiveHoldForVenueTable(
     return true;
   }
   const now = new Date().toISOString();
-  await eventTableLiveWrites.update(existing.id, {
-    liveStatus: "FREE",
-    peopleCount: 0,
-    payersCount: 0,
-    paymentSummary: null,
-    prName: null,
-    notes: null,
-    guestName: null,
-    mapCanvasX: null,
-    mapCanvasY: null,
-    mapCanvasW: null,
-    mapCanvasH: null,
-    mapCanvasRotation: 0,
-    updatedAt: now,
-  });
+  await eventTableLiveWrites.update(
+    existing.id,
+    {
+      liveStatus: "FREE",
+      peopleCount: 0,
+      payersCount: 0,
+      paymentSummary: null,
+      prName: null,
+      notes: null,
+      guestName: null,
+      mapCanvasX: null,
+      mapCanvasY: null,
+      mapCanvasW: null,
+      mapCanvasH: null,
+      mapCanvasRotation: 0,
+      updatedAt: now,
+    },
+    { reconcileCause: "clear_live_hold_for_venue_table" }
+  );
   return true;
 }
 

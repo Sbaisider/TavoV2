@@ -15,6 +15,25 @@ import { buildPaymentSummaryForLiveFromReservation } from "@/lib/reservation-liv
 import { parsePaxPaymentMethodsFromJson, type PaxPaymentMethod } from "@/lib/pax-payment";
 import { parsePaxPaidFromJson } from "@/lib/pax-paid";
 import { useBodyScrollLock } from "@/lib/body-scroll-lock";
+import { clubMutationFailure, clubMutationSuccessNotify } from "@/lib/club-mutation-handlers";
+import type { OptimisticTelemetryContext } from "@/lib/optimistic-write-telemetry";
+
+const UV_MODAL_SOURCE = "UnifiedVenueTableModal" as const;
+const UV_CTX_RES_PATCH: OptimisticTelemetryContext = {
+  entityType: "reservation",
+  source: UV_MODAL_SOURCE,
+  routePath: "PATCH /api/club/.../reservations/[id] (details)",
+};
+const UV_CTX_RES_STATUS: OptimisticTelemetryContext = {
+  entityType: "reservation",
+  source: UV_MODAL_SOURCE,
+  routePath: "PATCH /api/club/.../reservations/[id] (status)",
+};
+const UV_CTX_LIVE_PATCH: OptimisticTelemetryContext = {
+  entityType: "live_table",
+  source: UV_MODAL_SOURCE,
+  routePath: "PATCH /api/club/.../live-tables/[venueTableId]",
+};
 import {
   parsePaxFromInput,
   parsePaxPaymentsFromReservation,
@@ -36,6 +55,8 @@ export type UnifiedVenueReservationPayload = {
   status?: string;
   integrityState?: "VALID" | "INVALID";
   integrityIssues?: string[];
+  /** `table_reservations.updated_at` — obbligatorio per PATCH con guard ottimistica (Task 5.4). */
+  updatedAt: string;
 };
 
 type BaseProps = {
@@ -99,6 +120,7 @@ export function reservationPayloadFromLiveRow(live: LiveRow): UnifiedVenueReserv
     paxPricesJson: live.paxPricesJson ?? null,
     paxPaidJson: live.paxPaidJson ?? null,
     status: live.reservationStatus === "SEATED" ? "SEATED" : "RESERVED",
+    updatedAt: live.reservationUpdatedAt ?? "",
   };
 }
 
@@ -279,6 +301,7 @@ export function UnifiedVenueTableModal(props: UnifiedVenueTableModalProps) {
   }, [
     props.open,
     props.reservation?.id,
+    props.reservation?.updatedAt,
     props.reservation?.paxPaidJson,
     reservationCreateFromLiveRow ? liveRowPropsSyncKey(reservationCreateFromLiveRow) : "",
     venueLiveWalkInRow ? liveRowPropsSyncKey(venueLiveWalkInRow) : "",
@@ -314,6 +337,7 @@ export function UnifiedVenueTableModal(props: UnifiedVenueTableModalProps) {
         const r = props.reservation;
           const payload = {
             venueTableId: venueTableId.trim(),
+            expectedUpdatedAt: r.updatedAt,
             guestName: guestName.trim() || null,
             pax: paxNumForForm,
             notes: notes.trim() || null,
@@ -334,43 +358,44 @@ export function UnifiedVenueTableModal(props: UnifiedVenueTableModalProps) {
           );
           const data = await res.json();
           if (!data?.ok || !data?.data) {
-            const err = data?.error;
-            setError(
-              typeof err === "object" && err?.message
-                ? err.message
-                : typeof err === "string"
-                  ? err
-                  : "Errore durante il salvataggio"
-            );
+            const fail = clubMutationFailure(data, props.eventId, UV_CTX_RES_PATCH, "Errore durante il salvataggio");
+            setError(fail.message);
             return;
           }
+          clubMutationSuccessNotify(data, UV_CTX_RES_PATCH);
           const initialSt = normalizeListReservationStatus(r.status);
+          let reservationToken = (data.data as UnifiedVenueReservationPayload).updatedAt;
           if (reservationListStatus !== initialSt) {
             const resSt = await fetch(
               `/api/club/${encodeURIComponent(props.clubSlug)}/reservations/${encodeURIComponent(r.id)}`,
               {
                 method: "PATCH",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ status: reservationListStatus }),
+                body: JSON.stringify({
+                  status: reservationListStatus,
+                  expectedUpdatedAt: reservationToken,
+                }),
                 credentials: "same-origin",
               }
             );
             const dataSt = await resSt.json();
             if (!dataSt?.ok) {
-              const err = dataSt?.error;
-              setError(
-                typeof err === "object" && err?.message
-                  ? err.message
-                  : typeof err === "string"
-                    ? err
-                    : "Aggiornamento stato non riuscito"
+              const failSt = clubMutationFailure(
+                dataSt,
+                props.eventId,
+                UV_CTX_RES_STATUS,
+                "Aggiornamento stato non riuscito"
               );
+              setError(failSt.message);
               return;
             }
+            clubMutationSuccessNotify(dataSt, UV_CTX_RES_STATUS);
+            const stData = dataSt.data as UnifiedVenueReservationPayload | undefined;
+            if (stData?.updatedAt) reservationToken = stData.updatedAt;
           }
           let updated = data.data as UnifiedVenueReservationPayload;
           if (reservationListStatus !== initialSt) {
-            updated = { ...updated, status: reservationListStatus };
+            updated = { ...updated, status: reservationListStatus, updatedAt: reservationToken };
           }
           props.onSavedReservation({
             ...updated,
@@ -446,6 +471,11 @@ export function UnifiedVenueTableModal(props: UnifiedVenueTableModalProps) {
         const patchUrl = `/api/club/${encodeURIComponent(props.clubSlug)}/live-tables/${encodeURIComponent(venueId)}`;
 
         if (live.reservationId) {
+          const resExp = live.reservationUpdatedAt?.trim();
+          if (!resExp) {
+            setError("Dati prenotazione non aggiornati: ricarica la serata e riprova.");
+            return;
+          }
           const resPatch = await fetch(
             `/api/club/${encodeURIComponent(props.clubSlug)}/reservations/${encodeURIComponent(live.reservationId)}`,
             {
@@ -453,6 +483,7 @@ export function UnifiedVenueTableModal(props: UnifiedVenueTableModalProps) {
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({
                 venueTableId: live.venueTableId,
+                expectedUpdatedAt: resExp,
                 guestName: guestName.trim() || null,
                 pax: paxNumForForm,
                 notes: notes.trim() || null,
@@ -467,16 +498,17 @@ export function UnifiedVenueTableModal(props: UnifiedVenueTableModalProps) {
           );
           const dataPatch = await resPatch.json();
           if (!dataPatch?.ok) {
-            const err = dataPatch?.error;
-            setError(
-              typeof err === "object" && err?.message
-                ? err.message
-                : typeof err === "string"
-                  ? err
-                  : "Aggiornamento prenotazione non riuscito"
+            const failP = clubMutationFailure(
+              dataPatch,
+              props.eventId,
+              UV_CTX_RES_PATCH,
+              "Aggiornamento prenotazione non riuscito"
             );
+            setError(failP.message);
             return;
           }
+          clubMutationSuccessNotify(dataPatch, UV_CTX_RES_PATCH);
+          let resTok = (dataPatch.data as { updatedAt?: string } | undefined)?.updatedAt ?? resExp;
           const targetStatus = liveStatusToReservationStatus(liveStatus);
           const curSt = live.reservationStatus ?? "";
           if (targetStatus !== curSt) {
@@ -485,30 +517,54 @@ export function UnifiedVenueTableModal(props: UnifiedVenueTableModalProps) {
               {
                 method: "PATCH",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ status: targetStatus }),
+                body: JSON.stringify({ status: targetStatus, expectedUpdatedAt: resTok }),
                 credentials: "same-origin",
               }
             );
             const dataSt = await resSt.json();
             if (!dataSt?.ok) {
-              const err = dataSt?.error;
-              setError(
-                typeof err === "object" && err?.message
-                  ? err.message
-                  : typeof err === "string"
-                    ? err
-                    : "Aggiornamento stato non riuscito"
+              const failWst = clubMutationFailure(
+                dataSt,
+                props.eventId,
+                UV_CTX_RES_STATUS,
+                "Aggiornamento stato non riuscito"
               );
+              setError(failWst.message);
               return;
             }
+            clubMutationSuccessNotify(dataSt, UV_CTX_RES_STATUS);
+            const stRow = dataSt.data as { updatedAt?: string } | undefined;
+            if (stRow?.updatedAt) resTok = stRow.updatedAt;
           }
-          await fetch(patchUrl, {
+          const rowFresh = await fetchLiveRowAfterSave(props.clubSlug, props.eventId, live);
+          const liveTok = rowFresh?.updatedAt ?? live.updatedAt;
+          if (!liveTok?.trim()) {
+            setError("Stato tavolo non aggiornato: ricarica la serata e riprova.");
+            return;
+          }
+          const resLiveWalk = await fetch(patchUrl, {
             method: "PATCH",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ eventId: props.eventId, payersCount: payers }),
+            body: JSON.stringify({
+              eventId: props.eventId,
+              payersCount: payers,
+              expectedUpdatedAt: liveTok,
+            }),
             credentials: "same-origin",
           });
-          const row = await fetchLiveRowAfterSave(props.clubSlug, props.eventId, live);
+          const liveWalkJson = await resLiveWalk.json();
+          if (!liveWalkJson?.ok || !liveWalkJson?.data) {
+            const failLw = clubMutationFailure(
+              liveWalkJson,
+              props.eventId,
+              UV_CTX_LIVE_PATCH,
+              "Aggiornamento stato tavolo non riuscito."
+            );
+            setError(failLw.message);
+            return;
+          }
+          clubMutationSuccessNotify(liveWalkJson, UV_CTX_LIVE_PATCH);
+          const row = (liveWalkJson.data as LiveRow) ?? rowFresh;
           props.notifyLiveSync();
           router.refresh();
           if (row) props.onVenueLiveWalkInSaved?.(row);
@@ -516,11 +572,17 @@ export function UnifiedVenueTableModal(props: UnifiedVenueTableModalProps) {
           return;
         }
 
+        const liveTokWalk = live.updatedAt?.trim();
+        if (!liveTokWalk) {
+          setError("Stato tavolo non disponibile: ricarica la serata e riprova.");
+          return;
+        }
         const res = await fetch(patchUrl, {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             eventId: props.eventId,
+            expectedUpdatedAt: liveTokWalk,
             liveStatus,
             peopleCount: paxNumForForm,
             payersCount: payers,
@@ -533,16 +595,11 @@ export function UnifiedVenueTableModal(props: UnifiedVenueTableModalProps) {
         });
         const data = await res.json();
         if (!data?.ok || !data?.data) {
-          const err = data?.error;
-          setError(
-            typeof err === "object" && err?.message
-              ? err.message
-              : typeof err === "string"
-                ? err
-                : "Errore salvataggio"
-          );
+          const failW = clubMutationFailure(data, props.eventId, UV_CTX_LIVE_PATCH, "Errore salvataggio");
+          setError(failW.message);
           return;
         }
+        clubMutationSuccessNotify(data, UV_CTX_LIVE_PATCH);
         props.onVenueLiveWalkInSaved?.(data.data as LiveRow);
         props.notifyLiveSync();
         router.refresh();

@@ -18,6 +18,16 @@ import {
   type UnifiedVenueReservationPayload,
 } from "./UnifiedVenueTableModal";
 import { SERATA_LIVE_SYNC, SERATA_RESERVATIONS_SYNC, type SerataSyncDetail } from "@/lib/serata-sync-events";
+import { clubMutationFailure, clubMutationSuccessNotify } from "@/lib/club-mutation-handlers";
+import type { ApiResultEnvelope } from "@/lib/structured-api-error";
+import type { OptimisticTelemetryContext } from "@/lib/optimistic-write-telemetry";
+
+const LFV_SOURCE = "LiveFloorplanView" as const;
+const LFV_CTX_LIVE_MAP: OptimisticTelemetryContext = {
+  entityType: "live_table",
+  source: LFV_SOURCE,
+  routePath: "PATCH /api/club/.../live-tables/[id] (map geometry)",
+};
 import { useBodyScrollLock } from "@/lib/body-scroll-lock";
 import { StructuralFloorplanObjectSvg } from "./StructuralFloorplanObjectSvg";
 import {
@@ -347,6 +357,8 @@ export function LiveFloorplanView({
   const [venuePositionOptimistic, setVenuePositionOptimistic] = useState<
     Record<string, { x: number; y: number }>
   >({});
+  /** Task 5.6: conflitto ottimistico su PATCH mappa (nessun toast globale). */
+  const [liveMapStaleMessage, setLiveMapStaleMessage] = useState<string | null>(null);
 
   const dragContextRef = useRef<{
     placementZones: AxisBounds[];
@@ -419,6 +431,12 @@ export function LiveFloorplanView({
   }, []);
 
   useEffect(() => {
+    if (!liveMapStaleMessage) return;
+    const t = window.setTimeout(() => setLiveMapStaleMessage(null), 12_000);
+    return () => window.clearTimeout(t);
+  }, [liveMapStaleMessage]);
+
+  useEffect(() => {
     if (selection) setVenueHover(null);
   }, [selection]);
 
@@ -450,6 +468,11 @@ export function LiveFloorplanView({
     () => new Map(liveRows.filter((r) => r.venueTableId).map((r) => [r.venueTableId!, r])),
     [liveRows]
   );
+
+  const liveByVenueTableIdRef = useRef(liveByVenueTableId);
+  useLayoutEffect(() => {
+    liveByVenueTableIdRef.current = liveByVenueTableId;
+  });
 
   const floorplanTableObjects = useMemo(
     () => objects.filter((o) => tableByObjectId.has(o.id)),
@@ -652,6 +675,7 @@ export function LiveFloorplanView({
       const vid = reservedVenueTableIdsSorted[i]!;
       const live = liveByVenueTableId.get(vid);
       if (!live?.id) continue;
+      if (!live.updatedAt?.trim()) continue;
       if (live.mapCanvasX != null && live.mapCanvasY != null) continue;
       if (venueMapSeedAttemptedRef.current.has(vid)) continue;
       venueMapSeedAttemptedRef.current.add(vid);
@@ -709,6 +733,7 @@ export function LiveFloorplanView({
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({
                 eventId,
+                expectedUpdatedAt: live.updatedAt,
                 mapCanvasX: Math.round(x),
                 mapCanvasY: Math.round(y),
                 mapCanvasW: w,
@@ -718,8 +743,19 @@ export function LiveFloorplanView({
               credentials: "same-origin",
             }
           );
-          const data = (await res.json()) as { ok?: boolean; data?: LiveRow };
-          if (data?.ok && data?.data) onLiveUpdated?.(data.data);
+          const data = (await res.json()) as { ok?: boolean; data?: LiveRow; error?: unknown };
+          if (data?.ok && data?.data) {
+            clubMutationSuccessNotify(data as ApiResultEnvelope, LFV_CTX_LIVE_MAP);
+            onLiveUpdated?.(data.data);
+          } else {
+            const fail = clubMutationFailure(
+              data as ApiResultEnvelope,
+              eventId ?? null,
+              LFV_CTX_LIVE_MAP,
+              "Aggiornamento mappa non riuscito."
+            );
+            if (fail.kind === "stale") setLiveMapStaleMessage(fail.message);
+          }
         } catch {
           venueMapSeedAttemptedRef.current.delete(vid);
         }
@@ -742,6 +778,7 @@ export function LiveFloorplanView({
     liveEventDragObstacles,
     floorplan.width,
     floorplan.height,
+    setLiveMapStaleMessage,
   ]);
 
   const getLiveForVenueTable = useCallback(
@@ -773,6 +810,9 @@ export function LiveFloorplanView({
     if (!cb.interactiveLive || !cb.eventId) return;
     const rect = ctx.committedVenueRects.find((r) => r.vid === vid);
     if (!rect) return;
+    const liveRow = liveByVenueTableIdRef.current.get(vid);
+    if (liveRow?.mapCanvasX == null || liveRow?.mapCanvasY == null) return;
+    if (!liveRow.updatedAt?.trim()) return;
     const { w, h } = rect;
     let { x, y } = rect;
     const docW = ctx.floorW;
@@ -823,6 +863,7 @@ export function LiveFloorplanView({
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             eventId: cb.eventId,
+            expectedUpdatedAt: liveRow.updatedAt,
             mapCanvasX: Math.round(x),
             mapCanvasY: Math.round(y),
             mapCanvasW: w,
@@ -832,10 +873,18 @@ export function LiveFloorplanView({
           credentials: "same-origin",
         }
       );
-      const data = (await res.json()) as { ok?: boolean; data?: LiveRow };
+      const data = (await res.json()) as { ok?: boolean; data?: LiveRow; error?: unknown };
       if (data?.ok && data?.data) {
+        clubMutationSuccessNotify(data as ApiResultEnvelope, LFV_CTX_LIVE_MAP);
         cb.onLiveUpdated?.(data.data);
       } else {
+        const fail = clubMutationFailure(
+          data as ApiResultEnvelope,
+          cb.eventId ?? null,
+          LFV_CTX_LIVE_MAP,
+          "Rotazione mappa non riuscita."
+        );
+        if (fail.kind === "stale") setLiveMapStaleMessage(fail.message);
         setVenueRotOptimistic((prev) => {
           if (prev[vid] === undefined) return prev;
           const next = { ...prev };
@@ -851,7 +900,7 @@ export function LiveFloorplanView({
         return next;
       });
     }
-  }, []);
+  }, [setLiveMapStaleMessage]);
 
   const runVenueRotationToggle = useCallback(
     (vid: string) => {
@@ -1305,27 +1354,40 @@ export function LiveFloorplanView({
         if (preview.target === "liveEvent") {
           extraSuppressClickRef.current = true;
           try {
-            const res = await fetch(
-              `/api/club/${encodeURIComponent(cb.clubSlug)}/live-tables/${encodeURIComponent(preview.id)}`,
-              {
-                method: "PATCH",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                  eventId: cb.eventId,
-                  mapCanvasX: Math.round(preview.x),
-                  mapCanvasY: Math.round(preview.y),
-                  mapCanvasW: snap.w,
-                  mapCanvasH: snap.h,
-                  mapCanvasRotation: snap.rot,
-                }),
-                credentials: "same-origin",
+            const liveTok = liveByVenueTableIdRef.current.get(preview.id)?.updatedAt?.trim();
+            if (liveTok) {
+              const res = await fetch(
+                `/api/club/${encodeURIComponent(cb.clubSlug)}/live-tables/${encodeURIComponent(preview.id)}`,
+                {
+                  method: "PATCH",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({
+                    eventId: cb.eventId,
+                    expectedUpdatedAt: liveTok,
+                    mapCanvasX: Math.round(preview.x),
+                    mapCanvasY: Math.round(preview.y),
+                    mapCanvasW: snap.w,
+                    mapCanvasH: snap.h,
+                    mapCanvasRotation: snap.rot,
+                  }),
+                  credentials: "same-origin",
+                }
+              );
+              const data = (await res.json()) as { ok?: boolean; data?: LiveRow; error?: unknown };
+              if (data?.ok && data?.data) {
+                clubMutationSuccessNotify(data as ApiResultEnvelope, LFV_CTX_LIVE_MAP);
+                cb.onLiveUpdated?.(data.data);
+              } else {
+                const fail = clubMutationFailure(
+                  data as ApiResultEnvelope,
+                  cb.eventId ?? null,
+                  LFV_CTX_LIVE_MAP,
+                  "Trascinamento tavolo extra non riuscito."
+                );
+                if (fail.kind === "stale") setLiveMapStaleMessage(fail.message);
               }
-            );
-            const data = (await res.json()) as { ok?: boolean; data?: LiveRow };
-            if (data?.ok && data?.data) {
-              cb.onLiveUpdated?.(data.data);
+              if (res.ok) cb.onExtraMapChanged?.();
             }
-            if (res.ok) cb.onExtraMapChanged?.();
           } finally {
             requestAnimationFrame(() => {
               extraSuppressClickRef.current = false;
@@ -1335,6 +1397,16 @@ export function LiveFloorplanView({
         }
         if (snap.target !== "venue") return;
         const venueId = preview.venueTableId;
+        const venueTok = liveByVenueTableIdRef.current.get(venueId)?.updatedAt?.trim();
+        if (!venueTok) {
+          setVenuePositionOptimistic((prev) => {
+            if (prev[venueId] === undefined) return prev;
+            const next = { ...prev };
+            delete next[venueId];
+            return next;
+          });
+          return;
+        }
         const res = await fetch(
           `/api/club/${encodeURIComponent(cb.clubSlug)}/live-tables/${encodeURIComponent(venueId)}`,
           {
@@ -1342,6 +1414,7 @@ export function LiveFloorplanView({
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
               eventId: cb.eventId,
+              expectedUpdatedAt: venueTok,
               mapCanvasX: Math.round(preview.x),
               mapCanvasY: Math.round(preview.y),
               mapCanvasW: snap.w,
@@ -1351,10 +1424,18 @@ export function LiveFloorplanView({
             credentials: "same-origin",
           }
         );
-        const data = (await res.json()) as { ok?: boolean; data?: LiveRow };
+        const data = (await res.json()) as { ok?: boolean; data?: LiveRow; error?: unknown };
         if (data?.ok && data?.data) {
+          clubMutationSuccessNotify(data as ApiResultEnvelope, LFV_CTX_LIVE_MAP);
           cb.onLiveUpdated?.(data.data);
         } else {
+          const fail = clubMutationFailure(
+            data as ApiResultEnvelope,
+            cb.eventId ?? null,
+            LFV_CTX_LIVE_MAP,
+            "Trascinamento tavolo non riuscito."
+          );
+          if (fail.kind === "stale") setLiveMapStaleMessage(fail.message);
           setVenuePositionOptimistic((prev) => {
             if (prev[venueId] === undefined) return prev;
             const next = { ...prev };
@@ -1391,7 +1472,7 @@ export function LiveFloorplanView({
         /* ignore */
       }
     };
-  }, [mapDrag]);
+  }, [mapDrag, setLiveMapStaleMessage]);
 
   const selectedLive: LiveRow | null =
     selection == null
@@ -1466,6 +1547,21 @@ export function LiveFloorplanView({
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-4)" }}>
+      {liveMapStaleMessage ? (
+        <div
+          role="alert"
+          className="small"
+          style={{
+            padding: "var(--space-3) var(--space-4)",
+            borderRadius: 8,
+            background: "color-mix(in srgb, var(--warn, #b45309) 12%, var(--surface))",
+            border: "1px solid color-mix(in srgb, var(--warn, #b45309) 35%, transparent)",
+            color: "var(--text)",
+          }}
+        >
+          {liveMapStaleMessage}
+        </div>
+      ) : null}
       <div
         style={{
           display: "flex",

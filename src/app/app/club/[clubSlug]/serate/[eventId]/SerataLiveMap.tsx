@@ -34,6 +34,8 @@ type Props = {
 
 function mapApiRecordToModalPayload(r: Record<string, unknown>): UnifiedVenueReservationPayload {
   const integ = r.integrityState;
+  const updatedAt =
+    typeof r.updatedAt === "string" && r.updatedAt.trim() ? r.updatedAt : "";
   return {
     id: String(r.id),
     venueTableId: String(r.venueTableId),
@@ -48,6 +50,7 @@ function mapApiRecordToModalPayload(r: Record<string, unknown>): UnifiedVenueRes
     status: String(r.status ?? ""),
     integrityState: integ === "VALID" || integ === "INVALID" ? integ : undefined,
     integrityIssues: Array.isArray(r.integrityIssues) ? r.integrityIssues.map(String) : [],
+    updatedAt,
   };
 }
 

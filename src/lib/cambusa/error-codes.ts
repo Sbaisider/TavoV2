@@ -1,0 +1,69 @@
+/**
+ * Codici errore applicativi canonici per Cambusa / Ordini serata e API affini.
+ * I messaggi restano sul mapper/route; il codice è la source of truth machine-readable.
+ *
+ * Codici cross-cutting già usati altrove (es. `RESERVATION_STALE_WRITE`) non sono
+ * duplicati qui: restano nei moduli di origine e sono mappati in `http-status-for-code.ts`.
+ */
+
+export const CambusaOrdersErrorCode = {
+  // --- Validazione input ---
+  INVALID_PAYLOAD: "INVALID_PAYLOAD",
+  REQUIRED_FIELD_MISSING: "REQUIRED_FIELD_MISSING",
+  INVALID_FORMAT: "INVALID_FORMAT",
+  VALUE_OUT_OF_RANGE: "VALUE_OUT_OF_RANGE",
+  STATE_NOT_ALLOWED: "STATE_NOT_ALLOWED",
+  ORDER_LINES_EMPTY: "ORDER_LINES_EMPTY",
+  INVALID_JSON_BODY: "INVALID_JSON_BODY",
+
+  // --- HTTP / gateway (allineati alle convenzioni API esistenti) ---
+  BAD_REQUEST: "BAD_REQUEST",
+  UNAUTHORIZED: "UNAUTHORIZED",
+  FORBIDDEN: "FORBIDDEN",
+  NOT_FOUND: "NOT_FOUND",
+
+  // --- Autorizzazione / policy applicativa ---
+  ROLE_NOT_AUTHORIZED: "ROLE_NOT_AUTHORIZED",
+  OPERATION_NOT_ALLOWED_ROLE: "OPERATION_NOT_ALLOWED_ROLE",
+  OPERATION_NOT_ALLOWED_CURRENT_STATE: "OPERATION_NOT_ALLOWED_CURRENT_STATE",
+  TENANT_MISMATCH: "TENANT_MISMATCH",
+  EVENT_MISMATCH: "EVENT_MISMATCH",
+
+  // --- Risorse ---
+  ORDER_NOT_FOUND: "ORDER_NOT_FOUND",
+  /** Tavolo venue (floor plan), distinto da errori live omonimi se necessario in futuro */
+  VENUE_TABLE_NOT_FOUND: "VENUE_TABLE_NOT_FOUND",
+  EVENT_NOT_FOUND: "EVENT_NOT_FOUND",
+  PRODUCT_NOT_FOUND: "PRODUCT_NOT_FOUND",
+  USER_NOT_FOUND: "USER_NOT_FOUND",
+  RELATED_RESOURCE_MISSING: "RELATED_RESOURCE_MISSING",
+
+  // --- Concorrenza / conflitto stato ---
+  DRAFT_LOCK_HELD_BY_OTHER: "DRAFT_LOCK_HELD_BY_OTHER",
+  /** Conflitto versione generico (ordine); per prenotazioni/live usare i codici dedicati */
+  STALE_WRITE: "STALE_WRITE",
+  ORDER_VERSION_CONFLICT: "ORDER_VERSION_CONFLICT",
+  IDEMPOTENCY_CONFLICT: "IDEMPOTENCY_CONFLICT",
+  ORDER_ALREADY_SENT: "ORDER_ALREADY_SENT",
+  ORDER_ALREADY_TERMINATED: "ORDER_ALREADY_TERMINATED",
+  ORDER_ALREADY_CANCELLED: "ORDER_ALREADY_CANCELLED",
+  INVALID_STATE_TRANSITION: "INVALID_STATE_TRANSITION",
+
+  // --- Regole business ---
+  BUDGET_INSUFFICIENT: "BUDGET_INSUFFICIENT",
+  MODIFICATION_NOT_ALLOWED: "MODIFICATION_NOT_ALLOWED",
+  CANCELLATION_NOT_ALLOWED: "CANCELLATION_NOT_ALLOWED",
+  PRODUCT_UNAVAILABLE: "PRODUCT_UNAVAILABLE",
+  QUANTITY_INSUFFICIENT: "QUANTITY_INSUFFICIENT",
+  TABLE_NOT_COMPATIBLE: "TABLE_NOT_COMPATIBLE",
+  TABLE_NOT_ASSOCIATED: "TABLE_NOT_ASSOCIATED",
+  ORDER_ALREADY_CONSUMING: "ORDER_ALREADY_CONSUMING",
+
+  // --- Infrastruttura ---
+  INTERNAL_ERROR: "INTERNAL_ERROR",
+  DATABASE_ERROR: "DATABASE_ERROR",
+  DEPENDENCY_UNAVAILABLE: "DEPENDENCY_UNAVAILABLE",
+} as const;
+
+export type CambusaOrdersErrorCode =
+  (typeof CambusaOrdersErrorCode)[keyof typeof CambusaOrdersErrorCode];

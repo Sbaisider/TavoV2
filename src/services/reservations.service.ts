@@ -24,6 +24,7 @@ import {
   RESERVATION_EXPECTED_UPDATED_AT_REQUIRED_CODE,
   RESERVATION_STALE_WRITE_CODE,
 } from "@/lib/optimistic-write-codes";
+import { RESERVATION_NOT_FOUND_CODE } from "@/lib/reservation-error-codes";
 import * as liveTableService from "@/services/live-table.service";
 import {
   VENUE_TABLE_LOCATION_MISMATCH_CODE,
@@ -976,7 +977,7 @@ export async function syncOperationalReservationFromVenueLive(
   await liveTableService.reconcileLiveRowForReservation(tenantId, merged);
 }
 
-export const RESERVATION_NOT_FOUND_CODE = "RESERVATION_NOT_FOUND" as const;
+export { RESERVATION_NOT_FOUND_CODE };
 
 export type TransitionReservationStatusResult = CreateReservationResult;
 

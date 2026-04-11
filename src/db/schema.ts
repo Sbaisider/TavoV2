@@ -324,6 +324,32 @@ export const tableReservations = sqliteTable(
   })
 );
 
+/** Ordini serata: vista unica per evento; `source_ui` impostato dal server (percorso API), mai dall'utente. */
+export const eventOrders = sqliteTable(
+  "event_orders",
+  {
+    id: text("id").primaryKey(),
+    tenantId: text("tenant_id").notNull().references(() => tenants.id),
+    eventId: text("event_id").notNull().references(() => events.id),
+    reservationId: text("reservation_id").notNull().references(() => tableReservations.id),
+    /** Utente autenticato che ha creato l’ordine (attore creatore). Indipendente da `source_ui`. */
+    createdByUserId: text("created_by_user_id").notNull().references(() => users.id),
+    /** Contesto applicativo da cui è nato l’ordine (origine UI). Non sostituisce `created_by_user_id`. */
+    sourceUi: text("source_ui", {
+      enum: ["CAMBUSA_ORDINI_SERATA", "SERATA_PRENOTAZIONE"],
+    }).notNull(),
+    status: text("status", { enum: ["BOZZA"] }).notNull().default("BOZZA"),
+    createdAt: text("created_at").notNull(),
+    updatedAt: text("updated_at").notNull(),
+  },
+  (table) => ({
+    eventIdIdx: index("event_orders_event_id_idx").on(table.eventId),
+    reservationIdIdx: index("event_orders_reservation_id_idx").on(table.reservationId),
+  })
+);
+
+export type EventOrder = typeof eventOrders.$inferSelect;
+
 // --- Requests-only mode: table requests (no venue linkage, demand only) ---
 
 export const tableRequests = sqliteTable(

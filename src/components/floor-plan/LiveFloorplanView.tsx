@@ -109,6 +109,8 @@ type Props = {
   zoneConfigHint: string | null;
   /** Serata aperta: mostra Stato nei modali/pannelli prenotazione live. */
   serataIsOpen: boolean;
+  /** Serate: apre il modale composer ordine (stesso POST `from-serata`) senza uscire dalla pagina. */
+  onOpenOrderComposer?: (reservationId: string) => void;
 };
 
 const STATUS_COLORS: Record<"FREE" | "RESERVED" | "ACTIVE", string> = {
@@ -310,6 +312,7 @@ export function LiveFloorplanView({
   locationZoneNames,
   zoneConfigHint,
   serataIsOpen,
+  onOpenOrderComposer,
 }: Props) {
   const interactiveLive = canEditLive && !structureOnly;
   const svgRef = useRef<SVGSVGElement | null>(null);
@@ -1513,11 +1516,18 @@ export function LiveFloorplanView({
     return out;
   }, [tables, unplacedVenueTables]);
 
-  const reservationForModal =
+  const reservationForModalRaw =
     selectedLive?.tableKind === "structural" && selectedLive.reservationId
       ? venueReservationsFull.find((r) => r.id === selectedLive.reservationId) ??
         reservationPayloadFromLiveRow(selectedLive)
       : null;
+  const reservationForModal =
+    reservationForModalRaw && reservationForModalRaw.operationalMatter == null
+      ? {
+          ...reservationForModalRaw,
+          operationalMatter: venueReservations.find((v) => v.id === reservationForModalRaw.id)?.operationalMatter,
+        }
+      : reservationForModalRaw;
 
   const reservationCreateFromLiveRow =
     selectedLive?.tableKind === "structural" &&
@@ -2017,6 +2027,7 @@ export function LiveFloorplanView({
           eventId={eventId}
           tables={tablesForVenueModal}
           serataIsOpen={serataIsOpen}
+          onRequestCreateOrder={onOpenOrderComposer}
           onClose={() => setSelection(null)}
           onSavedReservation={(row) => {
             onVenueReservationSaved?.(row);

@@ -15,6 +15,7 @@ import { buildPaymentSummaryForLiveFromReservation } from "@/lib/reservation-liv
 import { parsePaxPaymentMethodsFromJson, type PaxPaymentMethod } from "@/lib/pax-payment";
 import { parsePaxPaidFromJson } from "@/lib/pax-paid";
 import { useBodyScrollLock } from "@/lib/body-scroll-lock";
+import { showSerataClosedOrderToast } from "@/lib/orders/show-serata-closed-order-toast";
 import { clubMutationFailure, clubMutationSuccessNotify } from "@/lib/club-mutation-handlers";
 import type { OptimisticTelemetryContext } from "@/lib/optimistic-write-telemetry";
 
@@ -55,6 +56,8 @@ export type UnifiedVenueReservationPayload = {
   status?: string;
   integrityState?: "VALID" | "INVALID";
   integrityIssues?: string[];
+  /** Per abilitare «Crea ordine» (solo prenotazioni operative). */
+  operationalMatter?: "ACTIVE" | "CANCELLED" | "HISTORICAL";
   /** `table_reservations.updated_at` — obbligatorio per PATCH con guard ottimistica (Task 5.4). */
   updatedAt: string;
 };
@@ -71,6 +74,8 @@ type BaseProps = {
   zoneConfigHint?: string | null;
   /** Solo con serata in stato `open` si mostra il controllo Stato nel modale. */
   serataIsOpen: boolean;
+  /** Apre il flusso ordine (POST `from-serata`) nel contesto Serate; tipicamente chiude questo modale nel parent. */
+  onRequestCreateOrder?: (reservationId: string) => void;
 };
 
 export type UnifiedVenueTableModalProps = BaseProps & {
@@ -849,6 +854,25 @@ export function UnifiedVenueTableModal(props: UnifiedVenueTableModalProps) {
           )}
           extraActions={
             <>
+              {props.reservation &&
+              props.reservation.operationalMatter === "ACTIVE" &&
+              props.onRequestCreateOrder ? (
+                <button
+                  type="button"
+                  className={`btn small ${serateDash.actNeutral}`}
+                  disabled={submitting || deletingReservation}
+                  onClick={() => {
+                    if (!props.serataIsOpen) {
+                      showSerataClosedOrderToast();
+                      return;
+                    }
+                    props.onRequestCreateOrder?.(props.reservation!.id);
+                    props.onClose();
+                  }}
+                >
+                  Crea ordine
+                </button>
+              ) : null}
               {props.reservation ? (
                 <button
                   type="button"

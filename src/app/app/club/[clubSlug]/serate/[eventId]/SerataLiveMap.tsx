@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import styles from "../../../club.module.css";
 import { LiveFloorplanView } from "@/components/floor-plan/LiveFloorplanView";
+import { SerataOrderComposerModal } from "./SerataOrderComposerModal";
 import type { LiveMapReservation } from "@/components/floor-plan/liveReservationOverlays";
 import type { UnifiedVenueReservationPayload } from "@/components/floor-plan/UnifiedVenueTableModal";
 import type { LiveRow } from "@/lib/live-row";
@@ -50,6 +51,10 @@ function mapApiRecordToModalPayload(r: Record<string, unknown>): UnifiedVenueRes
     status: String(r.status ?? ""),
     integrityState: integ === "VALID" || integ === "INVALID" ? integ : undefined,
     integrityIssues: Array.isArray(r.integrityIssues) ? r.integrityIssues.map(String) : [],
+    operationalMatter:
+      r.operationalMatter === "ACTIVE" || r.operationalMatter === "CANCELLED" || r.operationalMatter === "HISTORICAL"
+        ? r.operationalMatter
+        : undefined,
     updatedAt,
   };
 }
@@ -73,6 +78,7 @@ export function SerataLiveMap({
   serataIsOpen,
 }: Props) {
   const router = useRouter();
+  const [orderComposerReservationId, setOrderComposerReservationId] = useState<string | null>(null);
   const [liveRows, setLiveRows] = useState<LiveRow[]>(initialLiveRows);
   const [venueReservations, setVenueReservations] = useState<LiveMapReservation[]>(initialVenueReservations);
   const [venueReservationsFull, setVenueReservationsFull] =
@@ -212,33 +218,52 @@ export function SerataLiveMap({
 
   if (floorplan && eventLocationId) {
     return (
-      <section style={{ marginTop: "var(--space-8)" }} aria-labelledby="serata-piantina-heading">
-        <h2 id="serata-piantina-heading" className={styles.cardTitle} style={{ marginBottom: "var(--space-3)", fontSize: "1.1rem" }}>
-          Piantina serata
-        </h2>
-        <LiveFloorplanView
-          clubSlug={clubSlug}
-          eventId={eventId}
-          floorplan={floorplan}
-          objects={floorplanObjects}
-          tables={floorplanTables}
-          liveRows={liveRows}
-          liveEventVenueTables={sortedLiveEventVenueTables}
-          unplacedVenueTables={unplacedVenueTables}
-          canEditLive={canEditLive}
-          canManageReservations={canManageReservations}
-          structureOnly={false}
-          onLiveUpdated={handleLiveUpdated}
-          onExtraMapChanged={() => router.refresh()}
-          onLiveEditPanelOpenChange={setPauseLivePolling}
-          venueReservations={venueReservations}
-          venueReservationsFull={venueReservationsFull}
-          onVenueReservationSaved={handleVenueReservationSaved}
-          locationZoneNames={locationZoneNames}
-          zoneConfigHint={zoneConfigHint}
-          serataIsOpen={serataIsOpen}
-        />
-      </section>
+      <>
+        {orderComposerReservationId ? (
+          <SerataOrderComposerModal
+            open
+            onClose={() => setOrderComposerReservationId(null)}
+            onSuccess={() => router.refresh()}
+            clubSlug={clubSlug}
+            eventId={eventId}
+            reservationId={orderComposerReservationId}
+            serataIsOpen={serataIsOpen}
+          />
+        ) : null}
+        <section style={{ marginTop: "var(--space-8)" }} aria-labelledby="serata-piantina-heading">
+          <h2 id="serata-piantina-heading" className={styles.cardTitle} style={{ marginBottom: "var(--space-3)", fontSize: "1.1rem" }}>
+            Piantina serata
+          </h2>
+          <p className={styles.pageDesc} style={{ marginBottom: "var(--space-4)", fontSize: "13px" }}>
+            Gli ordini si creano sempre su una <strong>prenotazione</strong> della serata (non su un tavolo generico).
+            Aprendo il tavolo sulla mappa, usa <strong>Crea ordine</strong> nel modale prenotazione (stesso dominio ordini
+            di Cambusa → Ordini serata, contesto Serate in modale).
+          </p>
+          <LiveFloorplanView
+            clubSlug={clubSlug}
+            eventId={eventId}
+            floorplan={floorplan}
+            objects={floorplanObjects}
+            tables={floorplanTables}
+            liveRows={liveRows}
+            liveEventVenueTables={sortedLiveEventVenueTables}
+            unplacedVenueTables={unplacedVenueTables}
+            canEditLive={canEditLive}
+            canManageReservations={canManageReservations}
+            structureOnly={false}
+            onLiveUpdated={handleLiveUpdated}
+            onExtraMapChanged={() => router.refresh()}
+            onLiveEditPanelOpenChange={setPauseLivePolling}
+            venueReservations={venueReservations}
+            venueReservationsFull={venueReservationsFull}
+            onVenueReservationSaved={handleVenueReservationSaved}
+            locationZoneNames={locationZoneNames}
+            zoneConfigHint={zoneConfigHint}
+            serataIsOpen={serataIsOpen}
+            onOpenOrderComposer={(rid) => setOrderComposerReservationId(rid)}
+          />
+        </section>
+      </>
     );
   }
 

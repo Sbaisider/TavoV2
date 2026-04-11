@@ -4,6 +4,7 @@ import { useCallback, useEffect, useId, useState } from "react";
 import { ClubAccountMenu } from "./ClubAccountMenu";
 import { ClubNav } from "./ClubNav";
 import { ClubSpaceSwitcher } from "./ClubSpaceSwitcher";
+import { ClubToastHost } from "./ClubToastHost";
 import styles from "./club.module.css";
 
 const STORAGE_KEY = "tavo-club-sidebar-collapsed";
@@ -83,6 +84,7 @@ export function ClubCollapsibleShell({ clubSlug, clubName, children }: Props) {
           {children}
         </div>
       </div>
+      <ClubToastHost />
     </div>
   );
 }

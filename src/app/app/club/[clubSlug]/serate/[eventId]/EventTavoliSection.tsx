@@ -19,6 +19,8 @@ import {
 import { parsePaxFromInput, type PaxPaymentMethod } from "./serataReservationFormShared";
 import { sumPaxPricesFromReservationJson } from "@/lib/pax-prices-total";
 import { countPaxPaidFromJson } from "@/lib/pax-paid";
+import { showSerataClosedOrderToast } from "@/lib/orders/show-serata-closed-order-toast";
+import { SerataOrderComposerModal } from "./SerataOrderComposerModal";
 
 function reservationStatusLabel(status: string): string {
   if (status === "RESERVED") return "Prenotato";
@@ -130,6 +132,7 @@ function reservationToUnifiedModalPayload(r: Reservation): UnifiedVenueReservati
     status: r.status,
     integrityState: r.integrityState,
     integrityIssues: r.integrityIssues,
+    operationalMatter: r.operationalMatter,
     updatedAt: r.updatedAt,
   };
 }
@@ -292,6 +295,7 @@ export function EventTavoliSection({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [orderComposer, setOrderComposer] = useState<{ reservationId: string } | null>(null);
 
   useEffect(() => setModalMounted(true), []);
   useBodyScrollLock(createModalOpen);
@@ -651,30 +655,50 @@ export function EventTavoliSection({
               </>
             )}
           </div>
-          {canManage && (
+          {(r.operationalMatter === "ACTIVE" || canManage) && (
             <div className={cardStyles.actions}>
               <span className={serateDash.cellActions}>
-                {r.operationalMatter === "ACTIVE" && (
+                {r.operationalMatter === "ACTIVE" ? (
                   <button
                     type="button"
-                    className={`btn small ${serateDash.actPrimary}`}
+                    className={`btn small ${serateDash.actNeutral}`}
                     onClick={() => {
                       setActionError(null);
-                      setEditingReservation(reservationToUnifiedModalPayload(r));
+                      if (!serataIsOpen) {
+                        showSerataClosedOrderToast();
+                        return;
+                      }
+                      setOrderComposer({ reservationId: r.id });
                     }}
-                    disabled={submitting}
                   >
-                    Modifica
+                    Crea ordine
                   </button>
-                )}
-                <button
-                  type="button"
-                  className={`btn small ${serateDash.actDanger}`}
-                  onClick={() => void handleDeleteReservation(r.id)}
-                  disabled={submitting}
-                >
-                  Elimina
-                </button>
+                ) : null}
+                {canManage ? (
+                  <>
+                    {r.operationalMatter === "ACTIVE" && (
+                      <button
+                        type="button"
+                        className={`btn small ${serateDash.actPrimary}`}
+                        onClick={() => {
+                          setActionError(null);
+                          setEditingReservation(reservationToUnifiedModalPayload(r));
+                        }}
+                        disabled={submitting}
+                      >
+                        Modifica
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className={`btn small ${serateDash.actDanger}`}
+                      onClick={() => void handleDeleteReservation(r.id)}
+                      disabled={submitting}
+                    >
+                      Elimina
+                    </button>
+                  </>
+                ) : null}
               </span>
             </div>
           )}
@@ -1027,6 +1051,10 @@ export function EventTavoliSection({
         serataIsOpen={serataIsOpen}
         locationZoneNames={locationZoneNames}
         zoneConfigHint={zoneConfigHint}
+        onRequestCreateOrder={(rid) => {
+          setEditingReservation(null);
+          setOrderComposer({ reservationId: rid });
+        }}
         onClose={() => setEditingReservation(null)}
         onSavedReservation={(updated) => {
           setReservations((prev) =>
@@ -1057,6 +1085,17 @@ export function EventTavoliSection({
         }}
         notifyLiveSync={notifyLiveSync}
       />
+      {modalMounted && orderComposer ? (
+        <SerataOrderComposerModal
+          open
+          onClose={() => setOrderComposer(null)}
+          onSuccess={() => router.refresh()}
+          clubSlug={clubSlug}
+          eventId={eventId}
+          reservationId={orderComposer.reservationId}
+          serataIsOpen={serataIsOpen}
+        />
+      ) : null}
     </>
   );
 }

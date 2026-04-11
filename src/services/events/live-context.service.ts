@@ -5,15 +5,9 @@
 
 import * as eventsRepo from "@/repos/events.repo";
 import type { Event } from "@/db/schema";
+import { LIVE_CONTEXT_CODES } from "@/lib/live-context-codes";
 
-export const LIVE_CONTEXT_CODES = {
-  NO_ACTIVE_EVENT: "NO_ACTIVE_EVENT",
-  EVENT_NOT_OPEN: "EVENT_NOT_OPEN",
-  EVENT_CLOSED: "EVENT_CLOSED",
-  EVENT_NOT_FOUND: "EVENT_NOT_FOUND",
-  /** draft / cancelled / stato non utilizzabile per mutazioni su serata */
-  EVENT_NOT_OPERABLE: "EVENT_NOT_OPERABLE",
-} as const;
+export { LIVE_CONTEXT_CODES };
 
 export type RequireOpenEventSuccess = { ok: true; event: Event };
 export type RequireOpenEventFailure = {

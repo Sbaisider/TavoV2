@@ -24,7 +24,7 @@ This document maps the current codebase to **TAVO_SYSTEM_SPEC.md**, lists what t
 
 - **Step 11.5: Requests-only mode** — **Status: Completed.** Separate `table_requests` domain for clubs without a floor plan for the event location: `table_requests` table (no `venueTableId`); per-location capability `canUseFloorplanFeaturesForLocation(tenantId, locationId)`; GET/POST/PATCH under `/api/club/[clubSlug]/table-requests`; owner/manager/cassa view all requests, PR view only own (`createdByUserId`); PR can create and update only customer-facing fields (guestName, peopleCount, requestedZone, notes, prName, expectedArrival); only owner/manager/cassa can update operational status, and only during an active event; Tavoli page shows requests-only list when the active event location has no floor plan.
 
-- **Step 12A–12B: Admin floorplan layout domain** — **Status: Completed.** Backend for the editorial floorplan layout per tenant: `floorplan_layouts` (JSON source of truth, versioning, draft/published/archived), `floorplan_layout_tables` (derived table projection on publish), zod-validated layout schema, atomic publish flow, admin-only APIs, club read-only published layout. See §6.1 and §6.2 below for current status and deferred pieces; Step 12C (editor UI) builds on this backend.
+- **Step 12A–12B: Admin floorplan layout domain** — **Status: DEPRECATED (removed 2026-04-30).** Originally a separate per-tenant editorial layout domain (`floorplan_layouts`, `floorplan_layout_tables`, JSON publish flow). Superseded by the operational floorplan binario A (`global_floorplan_layouts` + `floorplan-editor` UI + `admin-floorplan-assignment` materialization). All code, routes, repos, service, schema, and DB tables removed; see §6 deprecation block.
 
 ### Canonical club routing (current behaviour)
 
@@ -38,7 +38,7 @@ This document maps the current codebase to **TAVO_SYSTEM_SPEC.md**, lists what t
 
 ### Next recommended step
 
-- **Step 11** and **Step 11.5** are complete. Next: see §7 and the roadmap below for subsequent steps (e.g. admin floorplan editor, PR one-list-per-event, and beyond).
+- **Step 11** and **Step 11.5** are complete. **Step 12A/12B/12C are deprecated** (see §6 deprecation block) and the corresponding code/tables (`floorplan_layouts`, `floorplan_layout_tables`, `floorplan-layouts.service`, `floorplan-layouts.repo`, `floorplan-layout-tables.repo`, `floorplan-layout-schema`, `/api/admin/floorplans/[layoutId]*`, `/app/admin/floorplans/*`, `/api/club/[clubSlug]/floorplan` singolare) have been removed. The operational floorplan domain is the **binario A**: `global_floorplan_layouts` + `floorplan-editor` UI under `/app/admin/floorplan-editor` + `admin-floorplan-assignment.service` + runtime `floorplans` / `floorplan_objects` / `venue_tables`. **Next:** PR one-list-per-event (Step 9 in §5) and editorial→operational bridge alignment.
 
 ### Step 6 — Fully Completed (100%)
 
@@ -92,7 +92,7 @@ This document maps the current codebase to **TAVO_SYSTEM_SPEC.md**, lists what t
 | **Hub content** | Hub page: hero, then "I tuoi spazi" (Spazio personale card + club cards from memberships, links to `/app/personal` and `/app/club/[slug]`), then content cards. AppHeader includes a compact space switcher (personal + clubs from memberships); route/pathname is the source of truth for current context; switcher is navigation-only, no session/tenant mutation. |
 | **Club area** | **Canonical:** `/app/club/[clubSlug]` (dashboard), `/app/club/[clubSlug]/serate` (event list), `/app/club/[clubSlug]/serate/[eventId]` (event detail), `/app/club/[clubSlug]/layout-request`. Layout resolves slug to tenant, requires membership; ClubNav uses slug for links. **Redirects:** `/app/club` and `/app/club/layout-request` to single-club slug route or `/app`. Club context from URL. |
 | **Personal / account** | `/app/personal` exists (personal workspace landing). No `/app/account`, `/app/spaces`, or `/app/requests` yet. |
-| **Admin** | `/app/admin`, `/app/admin/affiliations`, `/app/admin/layout-requests`, `/app/admin/clubs`, `/app/admin/users`. Admin layout with `AdminNav`; dashboard links to all four. **Missing:** `/app/admin/floorplans/editor` (spec: Piantine / Admin editor) |
+| **Admin** | `/app/admin`, `/app/admin/affiliations`, `/app/admin/layout-requests`, `/app/admin/clubs`, `/app/admin/users`, `/app/admin/floorplan-editor` (binario A — create/edit global layouts), `/app/admin/floorplan-library` (browse global layouts), `/app/admin/floorplan-templates` (templates). Admin layout with `AdminNav`. |
 
 ### 1.2 Auth and session
 
@@ -330,10 +330,10 @@ Order is incremental: each step builds on the previous and avoids big-bang rewri
    - Migrate existing data if needed; adjust UI to “my list” for PR role.  
    - **Risk:** Medium. Schema/API change; do after slug and serate are stable.
 
-10. **Piantine and tavoli (phased)**  
-    - Introduce floorplan model and admin editor (e.g. under `/app/admin/floorplans/editor`).  
-    - Then club-side: request flow, approval, selection per serata, snapshot, tavoli and states (Free/Reserved/Occupied), then prenotazioni.  
-    - **Risk:** High. New domain; use FLOORPLAN_TEMPLATE_LOGIC.md and keep scope to “template + snapshot” first.
+10. **Piantine and tavoli (phased)** ✅ **Implemented via binario A**
+    - Floorplan model + admin editor under `/app/admin/floorplan-editor` (global layouts in `global_floorplan_layouts`, edited via `FloorPlanTemplateEditor.tsx`); library under `/app/admin/floorplan-library`.
+    - Club-side: request flow, approval, selection per location, materialization via `admin-floorplan-assignment.service` into runtime `floorplans` / `floorplan_objects` / `venue_tables`. Tavoli live + reservations on top (see Steps 7, 8, 11, 11.5).
+    - **Note:** The alternative per-tenant layout domain (`floorplan_layouts`, Step 12A/12B/12C) was deprecated and removed on 2026-04-30 in favor of binario A.
 
 11. **Role “cassa” and role-based club home**  
    - Use the existing `cassa` role in membership enum to drive role-specific landing and UIs; redirect `/app/club/[clubSlug]` to role-specific landing (dashboard vs PR vs cassa vs etc.).  
@@ -348,13 +348,26 @@ Order is incremental: each step builds on the previous and avoids big-bang rewri
 
 ## 6. Next concrete implementation step
 
-**Steps 9, 10, 11, 11.5, and 12A–12B are complete.** Event lifecycle, post-close hardening, floor plan request + capability gating, requests-only mode, and the admin floorplan layout backend (JSON layouts, publish flow, tenant scoping) are in place.
+> **DEPRECATION NOTICE (2026-04-30) — Step 12A / 12B / 12C are removed.**
+>
+> The per-tenant layout domain described below in §6.1, §6.2, §6.3 (`floorplan_layouts`, `floorplan_layout_tables`, JSON publish flow, editor under `/app/admin/floorplans`) was a parallel binario ("binario B") to the actually-used floorplan system. After alignment with the product owner on 2026-04-30 it has been removed: 13 source files deleted, schema entries dropped, migration `0039_drop_floorplan_layouts.sql` added, all imports clean.
+>
+> **The live floorplan system ("binario A") is:**
+> - **Editor UI:** `/app/admin/floorplan-editor` (create) and `/app/admin/floorplan-editor?layoutId=...` (edit), using `FloorPlanTemplateEditor.tsx`.
+> - **Library:** `/app/admin/floorplan-library` for browsing existing global layouts.
+> - **Storage:** `global_floorplan_layouts` table, schema `FloorPlanDocument` (`src/lib/floorPlanDocument.ts`).
+> - **API:** `/api/admin/global-floorplan-layouts` (list/create/update/get), `/api/admin/floorplans/assignments` (assign global layout to club/location).
+> - **Materialization to runtime:** `admin-floorplan-assignment.service` + `global-floorplan-materialization.service` produce per-club `floorplans` / `floorplan_objects` / `venue_tables` rows used by reservations and live tables.
+>
+> **Sections §6.1, §6.2, §6.3 below are kept for historical reference only.** Do not use them as a source for new implementation work.
 
-**Next:** Step 12C — Floorplan Editor UI (see §6.1–6.3 below). Thereafter: §7 and the roadmap above for PR one-list-per-event, editorial→operational bridge, and beyond.
+**Steps 9, 10, 11, 11.5 are complete.** Event lifecycle, post-close hardening, floor plan request + capability gating, requests-only mode are in place. The floorplan editor + assignment flow is also live via binario A (see deprecation notice above).
+
+**Next:** **Step 9 from §5** — PR one-list-per-event (model change: ensure one list per `(event_id, pr_user_id)` or `(event_id, pr_entity_id)`; data migration if needed; "my list" UI for PR role). Thereafter: editorial→operational bridge alignment between binario A and runtime, then §7 and the roadmap above.
 
 ---
 
-### 6.1 Floorplan layout backend — current architectural status
+### 6.1 Floorplan layout backend — current architectural status (DEPRECATED — historical)
 
 The following backend capabilities are **completed and stable** and form the foundation for the editor UI (Step 12C):
 
@@ -403,7 +416,7 @@ Runtime table initialization from the published layout will be handled in the fu
 
 ---
 
-### 6.3 Step 12C — Floorplan Editor UI
+### 6.3 Step 12C — Floorplan Editor UI (DEPRECATED — never implemented; superseded by binario A editor at `/app/admin/floorplan-editor`)
 
 Step 12C introduces the **admin floorplan editor UI** as a **UI layer on top of the existing backend layout domain**. The editor must **adapt to the backend model** and **must not redefine the backend data model**. It consumes the existing APIs (GET/POST/PUT for layouts, POST publish, POST clone) and produces layout JSON that conforms to the validated schema (`src/lib/floorplan-layout-schema.ts`).
 

@@ -232,6 +232,13 @@
       "when": 1772071600000,
       "tag": "0038_event_orders",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1772071700000,
+      "tag": "0039_drop_floorplan_layouts",
+      "breakpoints": true
     }
   ]
 }

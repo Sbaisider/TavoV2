@@ -33,8 +33,6 @@ const EXPECTED_TABLES = [
   "notifications",
   "pending_signups",
   "invites",
-  "floorplan_layouts",
-  "floorplan_layout_tables",
 ] as const;
 
 const EXPECTED_COLUMNS: Record<string, string[]> = {

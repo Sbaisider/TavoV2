@@ -4,7 +4,7 @@ import { useState, useMemo } from "react";
 import styles from "../home.module.css";
 
 type Stato = "libero" | "attesa" | "aperto" | "servito";
-type Tab = "eventi" | "tavoli" | "cambusa";
+type Tab = "eventi" | "tavoli" | "ordini";
 
 const STATI: Record<
   Stato,
@@ -150,11 +150,11 @@ export function HomeDashboardDemo() {
 
             <button
               type="button"
-              className={`${styles.demoSidebarItem} ${tab === "cambusa" ? styles.demoSidebarItemActive : ""}`}
-              onClick={() => setTab("cambusa")}
+              className={`${styles.demoSidebarItem} ${tab === "ordini" ? styles.demoSidebarItemActive : ""}`}
+              onClick={() => setTab("ordini")}
             >
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><path d="M5 8h14l-1 11a2 2 0 01-2 2H8a2 2 0 01-2-2L5 8z"/><path d="M9 8V5a3 3 0 016 0v3"/></svg>
-              Cambusa
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><path d="M14 2v6h6"/><path d="M9 13h6"/><path d="M9 17h4"/></svg>
+              Ordini
             </button>
 
             <div className={styles.demoSidebarSpacer} />
@@ -176,7 +176,7 @@ export function HomeDashboardDemo() {
             {/* Topbar: breadcrumb + apri/chiudi serata */}
             <div className={styles.demoTopbar}>
               <div className={styles.demoBreadcrumb}>
-                <span style={{ color: "var(--subtle)" }}>{tab === "eventi" ? "Eventi" : tab === "tavoli" ? "Tavoli" : "Cambusa"}</span>
+                <span style={{ color: "var(--subtle)" }}>{tab === "eventi" ? "Eventi" : tab === "tavoli" ? "Tavoli" : "Ordini"}</span>
                 <span style={{ color: "var(--subtle)" }}>/</span>
                 <span>Sabato 16/05</span>
               </div>
@@ -295,7 +295,7 @@ export function HomeDashboardDemo() {
               </div>
             )}
 
-            {tab === "cambusa" && (
+            {tab === "ordini" && (
               <div className={styles.demoTable}>
                 <div className={styles.demoCambusaHead}>
                   <span>Ordini serata · {ordini.length}</span>
@@ -303,30 +303,37 @@ export function HomeDashboardDemo() {
                     + Nuovo ordine
                   </button>
                 </div>
-                <div className={styles.demoTableHead} style={{ gridTemplateColumns: "70px 70px 1fr 90px 110px" }}>
-                  <div>Ordine</div>
-                  <div>Tav.</div>
-                  <div>Articoli</div>
-                  <div style={{ textAlign: "right" }}>Tot.</div>
-                  <div style={{ textAlign: "right" }}>Stato</div>
-                </div>
-                {ordini.map((o) => (
-                  <div key={o.id} className={styles.demoTableRowStatic} style={{ gridTemplateColumns: "70px 70px 1fr 90px 110px" }}>
-                    <div className={styles.demoTableCellId}>{o.id}</div>
-                    <div className={styles.demoTableCellMuted}>{o.tavolo}</div>
-                    <div>{o.articoli}</div>
-                    <div className={styles.demoTableCellMuted} style={{ textAlign: "right" }}>€{o.totale}</div>
-                    <div style={{ textAlign: "right" }}>
-                      {o.stato === "consegnato" ? (
-                        <span className="pill pill-success">Consegnato</span>
-                      ) : (
-                        <button type="button" onClick={() => consegnaOrdine(o.id)} className={styles.demoInlineBtn}>
-                          Segna consegnato
-                        </button>
-                      )}
-                    </div>
+                <div className={styles.demoOrdiniScroll}>
+                  <div className={styles.demoTableHead} style={{ gridTemplateColumns: "70px 70px 1fr 90px 130px", position: "sticky", top: 0, background: "var(--surface, #161310)", zIndex: 1 }}>
+                    <div>Ordine</div>
+                    <div>Tav.</div>
+                    <div>Articoli</div>
+                    <div style={{ textAlign: "right" }}>Tot.</div>
+                    <div style={{ textAlign: "right" }}>Stato</div>
                   </div>
-                ))}
+                  {ordini.map((o) => (
+                    <div key={o.id} className={styles.demoTableRowStatic} style={{ gridTemplateColumns: "70px 70px 1fr 90px 130px" }}>
+                      <div className={styles.demoTableCellId}>{o.id}</div>
+                      <div className={styles.demoTableCellMuted}>{o.tavolo}</div>
+                      <div>{o.articoli}</div>
+                      <div className={styles.demoTableCellMuted} style={{ textAlign: "right" }}>€{o.totale}</div>
+                      <div style={{ textAlign: "right", display: "flex", gap: 6, justifyContent: "flex-end", alignItems: "center" }}>
+                        {o.stato === "consegnato" ? (
+                          <span className="pill pill-success">Consegnato</span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => consegnaOrdine(o.id)}
+                            className={`pill pill-warning ${styles.demoPillButton}`}
+                            title="Click per segnare come consegnato"
+                          >
+                            Non consegnato
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
                 <div className={styles.demoTableHint}>
                   Aggiungi ordini, segnali consegnati. Tutto fittizio: niente è salvato.
                 </div>

@@ -1,6 +1,6 @@
-import styles from "../home.module.css";
 import authStyles from "./auth.module.css";
 import BackButton from "./components/BackButton";
+import AuthBrandPanel from "./components/AuthBrandPanel";
 
 export default function AuthLayout({
   children,
@@ -8,18 +8,17 @@ export default function AuthLayout({
   children: React.ReactNode;
 }) {
   return (
-    <div className={styles.shell}>
-      <div className={styles.bgGlow}>
-        <span className={styles.bgGlowGlobe} aria-hidden />
-      </div>
-      <main className={styles.page}>
-        <div className={styles.heroInner} style={{ paddingBottom: "var(--space-12)" }}>
-          <div className={styles.heroCenter} style={{ maxWidth: "480px" }}>
-            <div className={authStyles.backWrap}>
-              <BackButton />
-            </div>
-            {children}
+    <div className={authStyles.authShell}>
+      {/* Sinistra: particelle animate + logo Tavò (su mobile diventa header compatta) */}
+      <AuthBrandPanel />
+
+      {/* Destra: form */}
+      <main className={authStyles.authMain}>
+        <div className={authStyles.authMainInner}>
+          <div className={authStyles.backWrap}>
+            <BackButton />
           </div>
+          <div className={authStyles.formWrap}>{children}</div>
         </div>
       </main>
     </div>

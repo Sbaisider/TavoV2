@@ -513,6 +513,68 @@ export const authChallenges = sqliteTable("auth_challenges", {
   createdAt: integer("created_at").notNull(),
 });
 
+// --- OAuth (Google / Apple / Microsoft) ---
+
+/**
+ * Account OAuth collegato a un utente. Un utente può avere più provider linkati.
+ * Per utenti registrati solo via OAuth, users.password_hash contiene un placeholder
+ * non utilizzabile per login (vedi auth.service.ts → OAUTH_ONLY_PASSWORD_HASH).
+ */
+export const oauthAccounts = sqliteTable(
+  "oauth_accounts",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id").notNull().references(() => users.id),
+    provider: text("provider", { enum: ["google", "apple", "microsoft"] }).notNull(),
+    /** "sub" claim dal provider — identificatore stabile dell'account presso quel provider. */
+    providerAccountId: text("provider_account_id").notNull(),
+    /** Email associata all'account presso il provider (può differire da users.email). */
+    email: text("email"),
+    createdAt: integer("created_at").notNull(),
+    lastUsedAt: integer("last_used_at"),
+  },
+  (table) => ({
+    providerSubUdx: uniqueIndex("oauth_accounts_provider_sub_uidx").on(
+      table.provider,
+      table.providerAccountId
+    ),
+    userIdIdx: index("oauth_accounts_user_id_idx").on(table.userId),
+  })
+);
+
+/**
+ * State CSRF + PKCE code_verifier per il flusso OAuth.
+ * Riga monouso, durata breve (10 minuti). Consumata in /callback dopo verifica.
+ */
+export const oauthStates = sqliteTable("oauth_states", {
+  state: text("state").primaryKey(),
+  provider: text("provider", { enum: ["google", "apple", "microsoft"] }).notNull(),
+  codeVerifier: text("code_verifier").notNull(),
+  /** Pagina di destinazione post-login (default: /app). */
+  redirectTo: text("redirect_to"),
+  /** "register" o "login" — usato solo per analytics/log, non cambia la logica. */
+  intent: text("intent", { enum: ["login", "register"] }).notNull(),
+  createdAt: integer("created_at").notNull(),
+  expiresAt: integer("expires_at").notNull(),
+});
+
+// --- Password reset ---
+
+export const passwordResetTokens = sqliteTable(
+  "password_reset_tokens",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id").notNull().references(() => users.id),
+    tokenHash: text("token_hash").notNull().unique(),
+    expiresAt: integer("expires_at").notNull(),
+    usedAt: integer("used_at"),
+    createdAt: integer("created_at").notNull(),
+  },
+  (table) => ({
+    userIdIdx: index("password_reset_tokens_user_id_idx").on(table.userId),
+  })
+);
+
 // --- Audit log ---
 
 export const auditLog = sqliteTable("audit_log", {
@@ -592,3 +654,9 @@ export type NewPendingSignup = typeof pendingSignups.$inferInsert;
 export type AuditLogEntry = typeof auditLog.$inferInsert;
 export type Notification = typeof notifications.$inferSelect;
 export type NewNotification = typeof notifications.$inferInsert;
+export type OAuthAccount = typeof oauthAccounts.$inferSelect;
+export type NewOAuthAccount = typeof oauthAccounts.$inferInsert;
+export type OAuthState = typeof oauthStates.$inferSelect;
+export type NewOAuthState = typeof oauthStates.$inferInsert;
+export type PasswordResetToken = typeof passwordResetTokens.$inferSelect;
+export type NewPasswordResetToken = typeof passwordResetTokens.$inferInsert;

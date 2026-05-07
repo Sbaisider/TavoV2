@@ -14,15 +14,26 @@ import * as authChallengesRepo from "@/repos/authChallenges.repo";
 import * as platformAdminsRepo from "@/repos/platformAdmins.repo";
 import * as pendingUsersRepo from "@/repos/pendingUsers.repo";
 import * as emailVerificationTokensRepo from "@/repos/emailVerificationTokens.repo";
+import * as oauthAccountsRepo from "@/repos/oauthAccounts.repo";
+import * as passwordResetTokensRepo from "@/repos/passwordResetTokens.repo";
 import { createSessionToken } from "@/lib/auth";
 import { generateSecureToken, encryptPlaintext, decryptCiphertext } from "@/lib/crypto";
 import { hashToken } from "@/lib/tokens";
-import { sendVerificationEmail } from "@/lib/mailer";
+import { sendVerificationEmail, sendPasswordResetEmail } from "@/lib/mailer";
+import type { OAuthProvider } from "@/lib/oauth/providers";
 import { db, sqliteDb } from "@/db";
 import { users, tenants, memberships, pendingUsers, emailVerificationTokens } from "@/db/schema";
 import { eq } from "drizzle-orm";
 
 const SALT_ROUNDS = 10;
+
+/**
+ * Placeholder password hash usato per gli utenti registrati solo via OAuth.
+ * Inizia con il prefisso non-bcrypt "oauth-only:" cosi' bcrypt.compare ritorna
+ * sempre false → impossibile fare login con email/password su questi account
+ * finche' l'utente non setta una password con /password/reset.
+ */
+const OAUTH_ONLY_PASSWORD_HASH = "oauth-only:noop";
 
 export const AuthErrorCode = {
   EMAIL_EXISTS: "EMAIL_EXISTS",
@@ -37,6 +48,9 @@ export const AuthErrorCode = {
   SIGNUP_TOKEN_INVALID: "SIGNUP_TOKEN_INVALID",
   SIGNUP_TOKEN_EXPIRED: "SIGNUP_TOKEN_EXPIRED",
   EMAIL_NOT_VERIFIED: "EMAIL_NOT_VERIFIED",
+  OAUTH_LINK_NEEDS_VERIFICATION: "OAUTH_LINK_NEEDS_VERIFICATION",
+  OAUTH_PROVIDER_EMAIL_UNVERIFIED: "OAUTH_PROVIDER_EMAIL_UNVERIFIED",
+  PASSWORD_RESET_TOKEN_INVALID: "PASSWORD_RESET_TOKEN_INVALID",
 } as const;
 
 export type AuthErrorCode = (typeof AuthErrorCode)[keyof typeof AuthErrorCode];
@@ -674,4 +688,428 @@ export async function twoFADisable(userId: string, code: string): Promise<void> 
   const result = await verify({ token: code, secret });
   if (!result.valid) throw new AuthError(AuthErrorCode.TWO_FACTOR_INVALID, "Codice non valido.");
   await usersRepo.setTotpEnabled(userId, false);
+}
+
+/* ============================================================
+ * OAuth login (Google / Apple / Microsoft)
+ *
+ * Flow:
+ *   1. Cerca oauth_account per (provider, sub).
+ *      - Trovato → login dell'utente collegato.
+ *   2. Non trovato → cerca user per email del provider.
+ *      a) User esistente con emailVerifiedAt + provider.emailVerified=true →
+ *         auto-link (crea oauth_account) e login.
+ *      b) User esistente non verificato OPPURE provider non ha verificato l'email →
+ *         errore OAUTH_LINK_NEEDS_VERIFICATION (l'utente deve verificare prima il
+ *         metodo originale).
+ *      c) User non esistente → crea nuovo user (password placeholder, email gia'
+ *         verificata se provider conferma), crea oauth_account, login.
+ *
+ * 2FA: rispettata anche su OAuth login (challenge twoFactorRequired).
+ * ============================================================ */
+
+export type OAuthLoginInput = {
+  provider: OAuthProvider;
+  providerAccountId: string;
+  email: string | null;
+  emailVerified: boolean;
+  name: string | null;
+};
+
+export async function oauthLogin(input: OAuthLoginInput): Promise<LoginResult> {
+  const { provider, providerAccountId, email, emailVerified, name } = input;
+
+  // Step 1: utente gia' linkato a questo account OAuth?
+  const existingLink = await oauthAccountsRepo.findByProviderAndSub(provider, providerAccountId);
+  if (existingLink) {
+    const user = await usersRepo.findById(existingLink.userId);
+    if (!user) {
+      // Inconsistenza: account OAuth orfano. Pulisce e prosegue come nuovo login.
+      throw new AuthError(AuthErrorCode.INVALID_CREDENTIALS, "Account collegato non trovato.");
+    }
+    if (user.disabledAt) {
+      throw new AuthError(AuthErrorCode.INVALID_CREDENTIALS, "Account disabilitato");
+    }
+    await oauthAccountsRepo.touchLastUsed(existingLink.id, Date.now());
+    return buildLoginResultForUser(user.id);
+  }
+
+  // Step 2: serve l'email del provider per fare il match o creare l'utente.
+  if (!email) {
+    throw new AuthError(
+      AuthErrorCode.VALIDATION_ERROR,
+      "Il provider non ha fornito un'email. Riprova consentendo la condivisione dell'email."
+    );
+  }
+
+  if (!emailVerified) {
+    // Non vogliamo creare un account su un'email non verificata dal provider:
+    // un utente potrebbe rivendicare l'email di un altro.
+    throw new AuthError(
+      AuthErrorCode.OAUTH_PROVIDER_EMAIL_UNVERIFIED,
+      "Il provider non ha verificato la tua email. Verificala prima di accedere con questo metodo."
+    );
+  }
+
+  const normalizedEmail = email.trim().toLowerCase();
+  const userByEmail = await usersRepo.findByEmail(normalizedEmail);
+
+  // Step 2a: user esistente verificato → auto-link
+  if (userByEmail && userByEmail.emailVerifiedAt) {
+    if (userByEmail.disabledAt) {
+      throw new AuthError(AuthErrorCode.INVALID_CREDENTIALS, "Account disabilitato");
+    }
+    const now = Date.now();
+    await oauthAccountsRepo.linkAccount({
+      id: randomUUID(),
+      userId: userByEmail.id,
+      provider,
+      providerAccountId,
+      email: normalizedEmail,
+      createdAt: now,
+      lastUsedAt: now,
+    });
+    return buildLoginResultForUser(userByEmail.id);
+  }
+
+  // Step 2b: user esistente NON verificato → blocco esplicito
+  if (userByEmail && !userByEmail.emailVerifiedAt) {
+    throw new AuthError(
+      AuthErrorCode.OAUTH_LINK_NEEDS_VERIFICATION,
+      "Esiste gia' un account con questa email non ancora verificato. Verifica l'email tramite il link che ti abbiamo inviato e riprova."
+    );
+  }
+
+  // Step 2c: user non esistente → crea
+  const newUserId = randomUUID();
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  const displayName = (name?.trim() || normalizedEmail.split("@")[0] || "Utente").slice(0, 80);
+
+  await usersRepo.createUser({
+    id: newUserId,
+    email: normalizedEmail,
+    passwordHash: OAUTH_ONLY_PASSWORD_HASH,
+    displayName,
+    createdAt: nowIso,
+    emailVerifiedAt: nowMs,
+    totpEnabled: false,
+    failedLoginCount: 0,
+  });
+
+  await oauthAccountsRepo.linkAccount({
+    id: randomUUID(),
+    userId: newUserId,
+    provider,
+    providerAccountId,
+    email: normalizedEmail,
+    createdAt: nowMs,
+    lastUsedAt: nowMs,
+  });
+
+  return buildLoginResultForUser(newUserId);
+}
+
+/**
+ * Ricicla la logica di "login riuscito" (post-password o post-OAuth):
+ * sceglie tenant/role di default, gestisce admin, customer-only, 2FA challenge.
+ *
+ * NOTA: NON fa il password check. Va chiamato solo dopo aver gia' verificato
+ * l'autenticazione con altro mezzo.
+ */
+async function buildLoginResultForUser(userId: string): Promise<LoginResult> {
+  const user = await usersRepo.findById(userId);
+  if (!user) throw new AuthError(AuthErrorCode.INVALID_CREDENTIALS, "Utente non trovato");
+  if (user.disabledAt) throw new AuthError(AuthErrorCode.INVALID_CREDENTIALS, "Account disabilitato");
+
+  const isAdmin = await platformAdminsRepo.isPlatformAdmin(user.id);
+  if (isAdmin) {
+    await usersRepo.resetFailedLoginAndSetLastLogin(user.id);
+    const sessionToken = await createSessionToken({
+      uid: user.id,
+      email: user.email,
+      name: user.displayName,
+      tenantId: "system",
+      role: "admin",
+    });
+    return {
+      user: { id: user.id, email: user.email, displayName: user.displayName },
+      tenant: { id: "system", name: "Admin", slug: "admin", type: "club" },
+      role: "admin",
+      sessionToken,
+      redirectTo: "/app/admin",
+    };
+  }
+
+  // Se 2FA attivo, emette challenge anche su OAuth (defense-in-depth).
+  if (user.totpEnabled) {
+    const challengeId = randomUUID();
+    const expiresAt = Date.now() + 5 * 60 * 1000;
+    await authChallengesRepo.createChallenge({
+      id: challengeId,
+      userId: user.id,
+      type: "2fa",
+      expiresAt,
+      consumedAt: null,
+      createdAt: Date.now(),
+    });
+    return { twoFactorRequired: true as const, challengeId };
+  }
+
+  const membershipsList = await userTenantsRepo.findAllByUserId(user.id);
+  const tenantsWithMembership: { tenant: Awaited<ReturnType<typeof tenantsRepo.findById>>; role: string }[] = [];
+  for (const m of membershipsList) {
+    const tenant = await tenantsRepo.findById(m.tenantId);
+    if (tenant) tenantsWithMembership.push({ tenant, role: m.role });
+  }
+  tenantsWithMembership.sort((a, b) => (a.tenant?.type === "club" ? -1 : b.tenant?.type === "club" ? 1 : 0));
+  const chosen = tenantsWithMembership[0];
+
+  await usersRepo.resetFailedLoginAndSetLastLogin(user.id);
+
+  if (membershipsList.length === 0 || !chosen || !chosen.tenant) {
+    const sessionToken = await createSessionToken({
+      uid: user.id,
+      email: user.email,
+      name: user.displayName,
+      tenantId: "system",
+      role: "customer",
+    });
+    return {
+      user: { id: user.id, email: user.email, displayName: user.displayName },
+      tenant: { id: "system", name: "Customer", slug: "customer", type: "personal" },
+      role: "customer",
+      sessionToken,
+      redirectTo: "/app",
+    };
+  }
+
+  const tenant = chosen.tenant;
+  const sessionToken = await createSessionToken({
+    uid: user.id,
+    email: user.email,
+    name: user.displayName,
+    tenantId: tenant.id,
+    role: chosen.role,
+  });
+
+  return {
+    user: { id: user.id, email: user.email, displayName: user.displayName },
+    tenant: { id: tenant.id, name: tenant.name, slug: tenant.slug, type: tenant.type },
+    role: chosen.role,
+    sessionToken,
+    redirectTo: "/app",
+  };
+}
+
+/* ============================================================
+ * Password reset (forgot/reset password)
+ * ============================================================ */
+
+const requestPasswordResetSchema = z.object({
+  email: z.string().email("Email non valida").transform((s) => s.trim().toLowerCase()),
+});
+
+/**
+ * Genera token di reset e invia email.
+ * Anti-enumeration: ritorna SEMPRE successo, anche se l'email non esiste o l'utente
+ * e' OAuth-only. La presenza dell'email nel sistema non deve essere rivelabile.
+ */
+export async function requestPasswordReset(input: z.infer<typeof requestPasswordResetSchema>): Promise<void> {
+  const parsed = requestPasswordResetSchema.safeParse(input);
+  if (!parsed.success) {
+    throw new AuthError(AuthErrorCode.VALIDATION_ERROR, "Email non valida");
+  }
+  const { email } = parsed.data;
+
+  const user = await usersRepo.findByEmail(email);
+  if (!user || user.disabledAt) {
+    // Best-effort: no-op silenzioso. Non riveliamo l'esistenza dell'utente.
+    return;
+  }
+
+  const now = Date.now();
+  const expiresAt = now + 60 * 60 * 1000; // 1h
+  const token = generateSecureToken(32);
+  const tokenHash = hashToken(token);
+
+  await passwordResetTokensRepo.createToken({
+    id: randomUUID(),
+    userId: user.id,
+    tokenHash,
+    expiresAt,
+    usedAt: null,
+    createdAt: now,
+  });
+
+  const baseUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
+  const resetUrl = `${baseUrl}/password/reset?token=${encodeURIComponent(token)}`;
+
+  try {
+    await sendPasswordResetEmail({
+      to: user.email,
+      resetUrl,
+      displayName: user.displayName,
+    });
+  } catch (err) {
+    // Best-effort: non rivelare l'errore. Logga solo lato server.
+    console.error("[auth] sendPasswordResetEmail failed:", err);
+  }
+}
+
+const resetPasswordSchema = z.object({
+  token: z.string().min(16, "Token non valido"),
+  newPassword: z.string().min(8, "Password almeno 8 caratteri"),
+});
+
+export async function resetPassword(input: z.infer<typeof resetPasswordSchema>): Promise<void> {
+  const parsed = resetPasswordSchema.safeParse(input);
+  if (!parsed.success) {
+    const first = parsed.error.flatten().fieldErrors;
+    const msg = Object.values(first).flat().join(" ") || "Dati non validi";
+    throw new AuthError(AuthErrorCode.VALIDATION_ERROR, msg, parsed.error.flatten());
+  }
+  const { token, newPassword } = parsed.data;
+
+  const tokenHash = hashToken(token);
+  const row = await passwordResetTokensRepo.findByTokenHash(tokenHash);
+  if (!row) throw new AuthError(AuthErrorCode.PASSWORD_RESET_TOKEN_INVALID, "Link non valido o gia' usato");
+  if (row.usedAt) throw new AuthError(AuthErrorCode.PASSWORD_RESET_TOKEN_INVALID, "Link gia' utilizzato");
+  if (row.expiresAt < Date.now()) {
+    throw new AuthError(AuthErrorCode.PASSWORD_RESET_TOKEN_INVALID, "Link scaduto. Richiedine uno nuovo.");
+  }
+
+  const user = await usersRepo.findById(row.userId);
+  if (!user || user.disabledAt) {
+    throw new AuthError(AuthErrorCode.PASSWORD_RESET_TOKEN_INVALID, "Utente non valido");
+  }
+
+  const passwordHash = await hash(newPassword, SALT_ROUNDS);
+  await usersRepo.updatePassword(user.id, passwordHash);
+  await passwordResetTokensRepo.markUsed(row.id, Date.now());
+  // Invalida tutti gli altri token reset di questo utente (one-shot rinforzato).
+  await passwordResetTokensRepo.invalidateAllForUser(user.id, Date.now());
+
+  // Se l'utente era OAuth-only (mai verificato via email), ora ha confermato il
+  // controllo dell'email impostando una password → marca come verificata.
+  if (!user.emailVerifiedAt) {
+    await usersRepo.markEmailVerified(user.id, Date.now());
+  }
+}
+
+/* ============================================================
+ * Account self-service: change password / update profile / delete
+ * ============================================================ */
+
+const changePasswordSchema = z.object({
+  currentPassword: z.string().min(1, "Password attuale richiesta"),
+  newPassword: z.string().min(8, "Nuova password almeno 8 caratteri"),
+});
+
+/**
+ * Cambio password autenticato (l'utente conosce la corrente).
+ * Per utenti OAuth-only (passwordHash = "oauth-only:noop") la corrente non e'
+ * mai matchabile → in quel caso bisogna usare /password/dimenticata invece.
+ */
+export async function changePassword(
+  userId: string,
+  input: z.infer<typeof changePasswordSchema>
+): Promise<void> {
+  const parsed = changePasswordSchema.safeParse(input);
+  if (!parsed.success) {
+    const first = parsed.error.flatten().fieldErrors;
+    const msg = Object.values(first).flat().join(" ") || "Dati non validi";
+    throw new AuthError(AuthErrorCode.VALIDATION_ERROR, msg, parsed.error.flatten());
+  }
+  const { currentPassword, newPassword } = parsed.data;
+
+  const user = await usersRepo.findById(userId);
+  if (!user || user.disabledAt) {
+    throw new AuthError(AuthErrorCode.INVALID_CREDENTIALS, "Utente non valido");
+  }
+
+  // OAuth-only: bcrypt.compare ritorna sempre false sul placeholder
+  const valid = await compare(currentPassword, user.passwordHash);
+  if (!valid) {
+    throw new AuthError(AuthErrorCode.INVALID_CREDENTIALS, "Password attuale non corretta");
+  }
+
+  if (currentPassword === newPassword) {
+    throw new AuthError(
+      AuthErrorCode.VALIDATION_ERROR,
+      "La nuova password deve essere diversa dalla corrente"
+    );
+  }
+
+  const passwordHash = await hash(newPassword, SALT_ROUNDS);
+  await usersRepo.updatePassword(user.id, passwordHash);
+  // Best-effort: invalida tutti i token reset esistenti (sanitario).
+  await passwordResetTokensRepo.invalidateAllForUser(user.id, Date.now());
+}
+
+const updateProfileSchema = z.object({
+  displayName: z
+    .string()
+    .min(1, "Nome richiesto")
+    .max(80, "Nome troppo lungo (max 80)")
+    .transform((s) => s.trim())
+    .optional(),
+  phone: z
+    .string()
+    .max(40, "Telefono troppo lungo")
+    .transform((s) => s.trim())
+    .optional()
+    .nullable(),
+});
+
+export async function updateProfile(
+  userId: string,
+  input: z.infer<typeof updateProfileSchema>
+): Promise<void> {
+  const parsed = updateProfileSchema.safeParse(input);
+  if (!parsed.success) {
+    const first = parsed.error.flatten().fieldErrors;
+    const msg = Object.values(first).flat().join(" ") || "Dati non validi";
+    throw new AuthError(AuthErrorCode.VALIDATION_ERROR, msg, parsed.error.flatten());
+  }
+  const user = await usersRepo.findById(userId);
+  if (!user || user.disabledAt) {
+    throw new AuthError(AuthErrorCode.INVALID_CREDENTIALS, "Utente non valido");
+  }
+  await usersRepo.updateProfile(user.id, {
+    displayName: parsed.data.displayName,
+    phone: parsed.data.phone === undefined ? undefined : parsed.data.phone || null,
+  });
+}
+
+const deleteAccountSchema = z.object({
+  /** Conferma password per utenti email/password. Per OAuth-only puo' essere undefined. */
+  password: z.string().optional(),
+});
+
+/**
+ * Elimina (soft) l'account. Impostando users.disabled_at l'utente non puo' piu'
+ * fare login (login.ts gia' rifiuta utenti con disabledAt set).
+ */
+export async function deleteAccount(
+  userId: string,
+  input: z.infer<typeof deleteAccountSchema>
+): Promise<void> {
+  const user = await usersRepo.findById(userId);
+  if (!user || user.disabledAt) {
+    throw new AuthError(AuthErrorCode.INVALID_CREDENTIALS, "Utente non valido");
+  }
+
+  const isOauthOnly = user.passwordHash === "oauth-only:noop";
+  if (!isOauthOnly) {
+    if (!input.password) {
+      throw new AuthError(AuthErrorCode.VALIDATION_ERROR, "Conferma con la password per procedere");
+    }
+    const valid = await compare(input.password, user.passwordHash);
+    if (!valid) {
+      throw new AuthError(AuthErrorCode.INVALID_CREDENTIALS, "Password non corretta");
+    }
+  }
+
+  await usersRepo.softDelete(user.id, new Date().toISOString());
 }

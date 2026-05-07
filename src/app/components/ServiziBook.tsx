@@ -52,6 +52,7 @@ const PAGES: Gruppo[] = [
     titolo: "Magazzino & Bar",
     servizi: [
       { Icon: IconWarehouse, titolo: "Magazzino post-serata", desc: "Riconciliazione consumi e carichi merci a fine serata.", stato: "roadmap" },
+      { Icon: IconReceipt, titolo: "Importa prodotti da bolla (OCR)", desc: "Carichi una foto della bolla o della fattura: l'OCR estrae prodotti e quantità, tu confermi prima dell'import in magazzino.", stato: "roadmap" },
       { Icon: IconCambusa, titolo: "Gestione bar & scorte", desc: "Bar di default rinominabile, scorte separate dagli ordini.", stato: "roadmap" },
     ],
   },

@@ -148,18 +148,18 @@ export function ClubSpaceSwitcher({ clubSlug, clubName }: Props) {
     <div ref={containerRef} className={styles.clubSpaceSwitcherRoot}>
       <button
         type="button"
-        className={`${styles.clubHeaderPill} ${styles.clubSpaceTrigger} ${open ? styles.clubSpaceTriggerOpen : ""}`}
+        className={`${styles.navPillGhost} ${open ? styles.navPillGhostOpen : ""}`}
         onClick={() => setOpen((o) => !o)}
         aria-expanded={open}
         aria-haspopup="menu"
         aria-controls="club-space-switcher-menu"
         id="club-space-switcher-button"
       >
-        <span className={styles.clubSpaceTriggerIcon} aria-hidden>
+        <span className={styles.navPillIcon} aria-hidden>
           <IconDiscoBall />
         </span>
-        <span className={styles.clubSpaceTriggerLabel}>{clubName}</span>
-        <span className={styles.clubSpaceTriggerChevron} aria-hidden>
+        <span className={styles.navPillLabel}>{clubName}</span>
+        <span className={styles.navPillChevron} aria-hidden>
           <IconChevronDown />
         </span>
       </button>

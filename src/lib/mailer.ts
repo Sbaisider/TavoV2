@@ -69,6 +69,68 @@ export async function sendVerificationEmail(params: SendVerificationEmailParams)
 }
 
 /**
+ * Email per password reset.
+ * Stesso approccio di sendVerificationEmail: in dev senza SMTP logga il link in console.
+ */
+export type SendPasswordResetEmailParams = {
+  to: string;
+  resetUrl: string;
+  displayName?: string;
+};
+
+export async function sendPasswordResetEmail(
+  params: SendPasswordResetEmailParams
+): Promise<{ sent: boolean; error?: string }> {
+  const { to, resetUrl, displayName } = params;
+  const from = process.env.SMTP_FROM || "Tavò <noreply@tavo.local>";
+  const subject = "Reimposta la tua password — Tavò";
+  const html = `
+<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"><title>Reimposta password</title></head>
+<body style="font-family: system-ui, sans-serif; line-height: 1.6; color: #333; max-width: 520px; margin: 0 auto;">
+  <p>Ciao${displayName ? ` ${displayName}` : ""},</p>
+  <p>Hai richiesto di reimpostare la password del tuo account Tavò. Clicca il link qui sotto per procedere:</p>
+  <p><a href="${resetUrl}" style="color: #f5b921;">${resetUrl}</a></p>
+  <p>Il link scade dopo 1 ora ed è utilizzabile una sola volta. Se non hai richiesto questa email, puoi ignorarla — la tua password resta invariata.</p>
+  <p>— Il team Tavò</p>
+</body>
+</html>`;
+
+  if (!hasSmtpConfig()) {
+    if (process.env.NODE_ENV === "production") {
+      return { sent: false, error: "SMTP not configured" };
+    }
+    console.log("[mailer] SMTP not configured — password reset link (dev only):", resetUrl);
+    return { sent: true };
+  }
+
+  try {
+    const transporter = nodemailer.createTransport({
+      host: process.env.SMTP_HOST,
+      port: Number(process.env.SMTP_PORT),
+      secure: process.env.SMTP_SECURE === "true",
+      auth:
+        process.env.SMTP_USER && process.env.SMTP_PASS
+          ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS }
+          : undefined,
+    });
+    await transporter.sendMail({
+      from,
+      to,
+      subject,
+      html,
+      text: `Reimposta la tua password Tavò\n\nClicca il link: ${resetUrl}\n\nIl link scade dopo 1 ora.`,
+    });
+    return { sent: true };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    console.error("[mailer] sendPasswordResetEmail failed:", message);
+    return { sent: false, error: message };
+  }
+}
+
+/**
  * Send email when an affiliation request is rejected.
  * If SMTP is configured, sends the email; otherwise no-op (or log in dev).
  */

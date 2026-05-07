@@ -1,4 +1,6 @@
-/* App hub — authenticated customer area. Uses globals.css tokens only. */
+/* /app hub — design system v2 (warm-dark, amber accent).
+ * Coerente con landing/home/discoteche: token --bg/--bg-elev/--surface/--line/--accent.
+ */
 
 .page {
   position: relative;
@@ -7,16 +9,16 @@
   overflow-x: clip;
 }
 
+/* Halo amber sottile in alto (stesso pattern di landing + discoteche). */
 .page::before {
   content: "";
   position: fixed;
   inset: 0;
   pointer-events: none;
-  background:
-    radial-gradient(ellipse 85% 55% at 50% -8%, color-mix(in srgb, var(--accent) 14%, transparent), transparent 58%),
-    radial-gradient(ellipse 50% 40% at 100% 40%, rgba(80, 60, 120, 0.12), transparent 55%),
-    radial-gradient(ellipse 45% 35% at 0% 70%, rgba(245, 185, 33, 0.06), transparent 50%);
   z-index: 0;
+  background:
+    radial-gradient(ellipse 90% 50% at 50% -10%, rgba(245, 185, 33, 0.08), transparent 60%),
+    radial-gradient(ellipse 50% 40% at 100% 80%, rgba(245, 185, 33, 0.04), transparent 55%);
 }
 
 .page > * {
@@ -24,23 +26,433 @@
   z-index: 1;
 }
 
-/* —— Hero —— */
+/* ============================================================
+ * Split fullscreen: Customer Area | Locale
+ *
+ * Due "porte d'ingresso" che riempiono tutta l'altezza disponibile sotto
+ * l'AppHeader (~64px). Hover su un'area: si espande, l'altra si comprime,
+ * con glow amber e parallax leggero degli interni.
+ * ============================================================ */
+
+/* Var locali per fine-tuning rapido */
+.splitHero {
+  --header-h: 60px;
+  --split-grow: 56%;
+  --split-shrink: 44%;
+  --split-anim: 0.55s cubic-bezier(0.22, 0.61, 0.36, 1);
+
+  display: flex;
+  flex-direction: row;
+  width: 100%;
+  min-height: calc(100vh - var(--header-h));
+  /* Su browser che supportano dvh (mobile): più preciso. */
+  min-height: calc(100dvh - var(--header-h));
+}
+
+@media (max-width: 880px) {
+  .splitHero {
+    flex-direction: column;
+    min-height: auto;
+  }
+}
+
+/* ----- Singola "area" (button/anchor full-bleed) ----- */
+.splitArea {
+  position: relative;
+  flex: 1 1 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-10) var(--space-8);
+  border: none;
+  background: var(--bg-elev);
+  color: inherit;
+  text-decoration: none;
+  cursor: pointer;
+  font-family: inherit;
+  text-align: left;
+  overflow: hidden;
+  transition:
+    flex-basis var(--split-anim),
+    background var(--split-anim);
+}
+
+@media (max-width: 880px) {
+  .splitArea {
+    flex: 1 1 auto;
+    min-height: 320px;
+    padding: var(--space-8) var(--space-5);
+  }
+}
+
+/**
+ * Cover link: anchor invisibile che copre tutta l'area, cosi' tutta la zona e'
+ * cliccabile. I sub-link (otherClubs) hanno z-index piu' alto per restare cliccabili.
+ */
+.splitAreaCover {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  cursor: pointer;
+  text-decoration: none;
+  /* Indicatore screen-reader only, no visual */
+}
+
+.splitAreaCover:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -8px;
+  border-radius: 8px;
+}
+
+/* Bordo divisorio centrale */
+.splitArea + .splitArea {
+  border-left: 1px solid var(--line);
+}
+@media (max-width: 880px) {
+  .splitArea + .splitArea {
+    border-left: none;
+    border-top: 1px solid var(--line);
+  }
+}
+
+/* ----- Background decorativo (radial amber + grid sottile) ----- */
+.splitArea::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  background:
+    radial-gradient(
+      ellipse 80% 80% at var(--bg-x, 50%) var(--bg-y, 0%),
+      rgba(245, 185, 33, 0.06),
+      transparent 60%
+    ),
+    linear-gradient(180deg, var(--bg-elev) 0%, var(--bg) 100%);
+  transition: opacity var(--split-anim), transform var(--split-anim);
+}
+
+.splitArea[data-variant="personal"] {
+  --bg-x: 18%;
+  --bg-y: 14%;
+}
+.splitArea[data-variant="club"] {
+  --bg-x: 82%;
+  --bg-y: 14%;
+}
+
+/* Pattern grid blueprint sottile (Linear-style) */
+.splitArea::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  background-image:
+    linear-gradient(to right, color-mix(in srgb, var(--line) 50%, transparent) 1px, transparent 1px),
+    linear-gradient(to bottom, color-mix(in srgb, var(--line) 50%, transparent) 1px, transparent 1px);
+  background-size: 56px 56px;
+  background-position: center center;
+  mask-image: radial-gradient(ellipse 70% 60% at center, #000 30%, transparent 75%);
+  -webkit-mask-image: radial-gradient(ellipse 70% 60% at center, #000 30%, transparent 75%);
+  opacity: 0.35;
+  transition: opacity var(--split-anim), transform var(--split-anim);
+}
+
+/* ----- Hover effect: l'area si espande, l'altra si comprime ----- */
+.splitHero:has(.splitArea:nth-child(1):hover) .splitArea:nth-child(1),
+.splitHero:has(.splitArea:nth-child(1):focus-visible) .splitArea:nth-child(1) {
+  flex-basis: var(--split-grow);
+}
+.splitHero:has(.splitArea:nth-child(1):hover) .splitArea:nth-child(2),
+.splitHero:has(.splitArea:nth-child(1):focus-visible) .splitArea:nth-child(2) {
+  flex-basis: var(--split-shrink);
+}
+.splitHero:has(.splitArea:nth-child(2):hover) .splitArea:nth-child(2),
+.splitHero:has(.splitArea:nth-child(2):focus-visible) .splitArea:nth-child(2) {
+  flex-basis: var(--split-grow);
+}
+.splitHero:has(.splitArea:nth-child(2):hover) .splitArea:nth-child(1),
+.splitHero:has(.splitArea:nth-child(2):focus-visible) .splitArea:nth-child(1) {
+  flex-basis: var(--split-shrink);
+}
+
+/* Su mobile niente flex shift */
+@media (max-width: 880px) {
+  .splitHero:has(.splitArea:hover) .splitArea {
+    flex-basis: auto !important;
+  }
+}
+
+/* Background si intensifica su hover */
+.splitArea:hover::before,
+.splitArea:focus-visible::before {
+  background:
+    radial-gradient(
+      ellipse 90% 90% at var(--bg-x, 50%) var(--bg-y, 0%),
+      rgba(245, 185, 33, 0.16),
+      transparent 65%
+    ),
+    linear-gradient(180deg, var(--bg-elev) 0%, var(--bg) 100%);
+}
+
+.splitArea:hover::after,
+.splitArea:focus-visible::after {
+  opacity: 0.6;
+  transform: scale(1.06);
+}
+
+.splitArea:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -8px;
+  border-radius: 8px;
+}
+
+/* ----- Contenuto centrale ----- */
+.splitContent {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-5);
+  max-width: 32rem;
+  width: 100%;
+  transition: transform var(--split-anim);
+  pointer-events: none;
+}
+
+/* Solo i sub-link e gli elementi interattivi catturano il pointer */
+.splitContent .splitSubList,
+.splitContent .splitSubItem {
+  pointer-events: auto;
+}
+
+.splitArea:hover .splitContent,
+.splitArea:focus-visible .splitContent {
+  transform: translateY(-4px);
+}
+
+.splitEyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+  transition: border-color 0.3s, color 0.3s, background 0.3s;
+}
+
+.splitArea:hover .splitEyebrow,
+.splitArea:focus-visible .splitEyebrow {
+  border-color: color-mix(in srgb, var(--accent) 50%, var(--line));
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+  color: color-mix(in srgb, var(--accent) 92%, var(--text));
+}
+
+.splitEyebrowDot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 8px rgba(245, 185, 33, 0.55);
+}
+
+/* ----- Icona circolare grande (avatar / disco) ----- */
+.splitIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 88px;
+  height: 88px;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 30% 30%, rgba(245, 185, 33, 0.12), transparent 70%),
+    var(--surface);
+  border: 1px solid var(--line);
+  color: var(--muted);
+  margin-bottom: var(--space-2);
+  transition:
+    transform var(--split-anim),
+    border-color var(--split-anim),
+    color var(--split-anim),
+    box-shadow var(--split-anim);
+}
+
+@media (max-width: 880px) {
+  .splitIcon { width: 72px; height: 72px; }
+}
+
+.splitArea:hover .splitIcon,
+.splitArea:focus-visible .splitIcon {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+  color: var(--accent);
+  transform: scale(1.06) translateY(-2px) rotate(-2deg);
+  box-shadow:
+    0 0 0 6px color-mix(in srgb, var(--accent) 12%, transparent),
+    0 22px 44px rgba(245, 185, 33, 0.18);
+}
+
+.splitArea[data-variant="club"]:hover .splitIcon,
+.splitArea[data-variant="club"]:focus-visible .splitIcon {
+  transform: scale(1.06) translateY(-2px) rotate(15deg);
+}
+
+.splitIcon svg { width: 42px; height: 42px; }
+
+/* ----- Title + lead ----- */
+.splitTitle {
+  margin: 0;
+  font-family: var(--font-display, var(--font-sans));
+  font-size: clamp(2rem, 4.4vw, 3.2rem);
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1.05;
+  color: var(--text);
+  transition: text-shadow 0.4s;
+}
+
+.splitArea:hover .splitTitle,
+.splitArea:focus-visible .splitTitle {
+  text-shadow: 0 0 32px rgba(245, 185, 33, 0.35);
+}
+
+.splitLead {
+  margin: 0;
+  font-size: clamp(0.95rem, 1.4vw, 1.05rem);
+  line-height: 1.55;
+  color: var(--muted);
+  max-width: 28rem;
+}
+
+/* ----- CTA con arrow animato ----- */
+.splitCta {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 18px 10px 20px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+  color: var(--text);
+  transition:
+    border-color var(--split-anim),
+    background var(--split-anim),
+    box-shadow var(--split-anim);
+  margin-top: var(--space-2);
+}
+
+.splitArea:hover .splitCta,
+.splitArea:focus-visible .splitCta {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
+  background: linear-gradient(180deg, var(--accent), var(--accent-2, #c9a227));
+  color: #0b0a08;
+  box-shadow:
+    0 0 0 1px rgba(245, 185, 33, 0.4),
+    0 14px 30px rgba(245, 185, 33, 0.28);
+}
+
+.splitCtaArrow {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: rgba(245, 185, 33, 0.15);
+  color: var(--accent);
+  transition: transform var(--split-anim), background var(--split-anim), color var(--split-anim);
+}
+
+.splitArea:hover .splitCtaArrow,
+.splitArea:focus-visible .splitCtaArrow {
+  background: rgba(11, 10, 8, 0.18);
+  color: #0b0a08;
+  transform: translateX(4px);
+}
+
+.splitCtaArrow svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* ----- Sub-list (per utenti con piu' club) ----- */
+.splitSubList {
+  margin-top: var(--space-3);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  max-width: 22rem;
+}
+
+.splitSubItem {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  border-radius: var(--r-s);
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--surface) 50%, transparent);
+  color: var(--text);
+  text-decoration: none;
+  font-size: 13px;
+  font-weight: 500;
+  transition: background 0.18s, border-color 0.18s;
+}
+
+.splitSubItem:hover {
+  background: var(--surface);
+  border-color: color-mix(in srgb, var(--accent) 35%, var(--line));
+}
+
+.splitSubItemArrow {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .splitArea,
+  .splitArea::before,
+  .splitArea::after,
+  .splitContent,
+  .splitIcon,
+  .splitCta,
+  .splitCtaArrow {
+    transition: none;
+  }
+  .splitHero:has(.splitArea:hover) .splitArea {
+    flex-basis: 50% !important;
+  }
+}
+
+/* ============================================================
+ * Hero
+ * ============================================================ */
 .heroSection {
   position: relative;
-  padding-top: var(--space-12);
+  padding-top: clamp(var(--space-10), 8vw, var(--space-16));
   padding-bottom: var(--space-10);
-  border-bottom: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
 }
 
 @media (min-width: 768px) {
   .heroSection {
-    padding-top: clamp(3.5rem, 8vw, 5.5rem);
     padding-bottom: var(--space-12);
   }
 }
 
 .heroCenter {
-  max-width: 40rem;
+  max-width: 42rem;
   margin-left: auto;
   margin-right: auto;
   text-align: center;
@@ -50,16 +462,24 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
-  margin-bottom: var(--space-4);
-  padding: var(--space-2) var(--space-4);
+  margin-bottom: var(--space-5);
+  padding: 5px 12px;
   border-radius: 999px;
-  border: 1px solid color-mix(in srgb, var(--accent) 32%, var(--line));
-  background: color-mix(in srgb, var(--accent) 8%, transparent);
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: color-mix(in srgb, var(--accent) 92%, var(--text));
+  border: 1px solid var(--line);
+  background: var(--surface);
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  color: var(--muted);
+}
+
+.heroKicker::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 8px var(--accent-glow-strong, rgba(245, 185, 33, 0.55));
 }
 
 .heroLogo {
@@ -67,51 +487,56 @@
   margin-left: auto;
   margin-right: auto;
   margin-bottom: var(--space-5);
-  width: clamp(72px, 14vw, 100px);
+  width: clamp(56px, 9vw, 72px);
   height: auto;
-  opacity: 0.98;
-  filter: drop-shadow(0 12px 28px rgba(245, 185, 33, 0.18));
+  filter: drop-shadow(0 0 32px rgba(245, 185, 33, 0.4));
 }
 
 .heroTitle {
   margin: 0;
   font-family: var(--font-display, var(--font-sans));
-  font-weight: 800;
-  letter-spacing: -0.03em;
+  font-weight: 700;
+  letter-spacing: -0.025em;
   font-size: clamp(1.85rem, 4.5vw, 2.75rem);
-  line-height: 1.08;
+  line-height: 1.1;
   color: var(--text);
 }
 
 .heroLead {
-  margin-top: var(--space-5);
+  margin-top: var(--space-4);
   max-width: 36rem;
   margin-left: auto;
   margin-right: auto;
   color: var(--muted);
   line-height: 1.6;
-  font-size: clamp(0.98rem, 1.6vw, 1.08rem);
+  font-size: clamp(0.98rem, 1.6vw, 1.05rem);
 }
 
-/* —— Section headers —— */
+/* ============================================================
+ * Section headers
+ * ============================================================ */
 .sectionHead {
   margin-bottom: var(--space-6);
   max-width: 36rem;
 }
 
 .sectionEyebrow {
+  display: inline-block;
   margin: 0 0 var(--space-2);
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface);
   font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: color-mix(in srgb, var(--accent) 72%, var(--muted));
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  color: var(--muted);
 }
 
 .sectionTitle {
   margin: 0;
   font-family: var(--font-display, var(--font-sans));
-  font-size: clamp(1.35rem, 2.8vw, 1.65rem);
+  font-size: clamp(1.35rem, 2.6vw, 1.6rem);
   font-weight: 700;
   letter-spacing: -0.025em;
   color: var(--text);
@@ -125,7 +550,7 @@
 @media (min-width: 768px) {
   .cardGrid {
     grid-template-columns: repeat(2, 1fr);
-    gap: var(--space-6);
+    gap: var(--space-5);
   }
 }
 
@@ -133,69 +558,41 @@
   grid-column: 1 / -1;
 }
 
-/* —— Space cards —— */
+/* ============================================================
+ * Space cards (I tuoi spazi)
+ * ============================================================ */
 .hubCard {
-  --card-accent: color-mix(in srgb, var(--accent) 55%, #7a6b2e);
   display: flex;
   flex-direction: column;
   height: 100%;
-  min-height: 15rem;
+  min-height: 14rem;
   padding: var(--space-6);
-  padding-top: calc(var(--space-6) + 3px);
-  border-radius: 22px;
-  border: 1px solid color-mix(in srgb, var(--line) 82%, transparent);
-  background: linear-gradient(168deg, #181c32 0%, #111524 45%, #0b0d16 100%);
-  box-shadow:
-    0 26px 64px rgba(0, 0, 0, 0.48),
-    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  border-radius: var(--r-l);
+  border: 1px solid var(--line);
+  background: var(--bg-elev);
   text-decoration: none;
   color: inherit;
   box-sizing: border-box;
   position: relative;
   overflow: hidden;
   transition:
-    border-color 0.22s ease,
-    box-shadow 0.22s ease,
-    transform 0.22s ease;
-}
-
-.hubCard::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 3px;
-  background: linear-gradient(90deg, transparent, var(--card-accent), transparent);
-  opacity: 0.85;
-}
-
-.hubCard::after {
-  content: "";
-  position: absolute;
-  top: -40%;
-  right: -25%;
-  width: 55%;
-  height: 80%;
-  background: radial-gradient(circle, color-mix(in srgb, var(--accent) 12%, transparent), transparent 70%);
-  pointer-events: none;
-}
-
-.hubCard[data-variant="club"] {
-  --card-accent: color-mix(in srgb, var(--accent) 75%, #c9a227);
+    border-color 0.2s ease,
+    background 0.2s ease,
+    transform 0.2s ease,
+    box-shadow 0.2s ease;
 }
 
 .hubCard:hover {
   border-color: color-mix(in srgb, var(--accent) 38%, var(--line));
+  background: color-mix(in srgb, var(--accent) 4%, var(--bg-elev));
+  transform: translateY(-2px);
   box-shadow:
-    0 32px 72px rgba(0, 0, 0, 0.52),
-    0 0 0 1px color-mix(in srgb, var(--accent) 15%, transparent),
-    inset 0 1px 0 rgba(255, 255, 255, 0.08);
-  transform: translateY(-3px);
+    0 14px 38px rgba(0, 0, 0, 0.3),
+    0 0 0 1px color-mix(in srgb, var(--accent) 14%, transparent);
 }
 
 .hubCard:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--accent) 55%, transparent);
+  outline: 2px solid var(--accent);
   outline-offset: 3px;
 }
 
@@ -204,74 +601,77 @@
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--space-3);
-  margin-bottom: var(--space-4);
+  margin-bottom: var(--space-5);
 }
 
 .hubCardIcon {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 48px;
-  height: 48px;
+  width: 44px;
+  height: 44px;
   border-radius: var(--r-m);
-  background: color-mix(in srgb, var(--accent) 9%, rgba(255, 255, 255, 0.04));
-  border: 1px solid color-mix(in srgb, var(--accent) 22%, var(--line));
-  color: color-mix(in srgb, var(--accent) 88%, var(--muted));
+  background: var(--surface);
+  border: 1px solid var(--line);
+  color: var(--muted);
   flex-shrink: 0;
+  transition: color 0.2s, border-color 0.2s;
 }
 
 .hubCard:hover .hubCardIcon {
-  border-color: color-mix(in srgb, var(--accent) 40%, var(--line));
+  border-color: color-mix(in srgb, var(--accent) 35%, var(--line));
   color: var(--accent);
 }
 
 .hubCardBadge {
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  padding: var(--space-1) var(--space-3);
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  padding: 3px 9px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.05);
-  border: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
+  background: var(--surface);
+  border: 1px solid var(--line);
   color: var(--muted);
+  text-transform: uppercase;
+}
+
+.hubCard[data-variant="club"] .hubCardBadge {
+  border-color: color-mix(in srgb, var(--accent) 30%, var(--line));
+  color: color-mix(in srgb, var(--accent) 88%, var(--text));
+  background: color-mix(in srgb, var(--accent) 6%, var(--surface));
 }
 
 .hubCardTitle {
   margin: 0;
   font-family: var(--font-display, var(--font-sans));
-  font-size: clamp(1.15rem, 2.2vw, 1.35rem);
+  font-size: clamp(1.1rem, 2vw, 1.25rem);
   font-weight: 700;
   color: var(--text);
   letter-spacing: -0.02em;
-  position: relative;
+  line-height: 1.25;
 }
 
 .hubCardDesc {
-  margin: var(--space-3) 0 0;
-  font-size: 14px;
+  margin: var(--space-2) 0 0;
+  font-size: 13.5px;
   line-height: 1.55;
-  color: color-mix(in srgb, var(--muted) 94%, var(--text));
+  color: var(--muted);
   flex: 1;
-  position: relative;
 }
 
 .hubCardFooter {
   margin-top: var(--space-5);
   padding-top: var(--space-4);
-  border-top: 1px solid color-mix(in srgb, var(--line) 75%, transparent);
-  position: relative;
+  border-top: 1px solid var(--line);
 }
 
 .hubCardCta {
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
-  padding: 0;
-  font-size: 14px;
-  font-weight: 600;
-  letter-spacing: 0.01em;
-  color: color-mix(in srgb, var(--accent) 88%, var(--text));
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--text);
   background: transparent;
   border: none;
   transition: color 0.18s ease;
@@ -282,45 +682,45 @@
 }
 
 .hubCardCtaArrow {
+  display: inline-flex;
+  align-items: center;
+  font-size: 14px;
   transition: transform 0.18s ease;
 }
 
 .hubCard:hover .hubCardCtaArrow {
-  transform: translateX(4px);
+  transform: translateX(3px);
 }
 
-/* —— Lower panels —— */
+/* ============================================================
+ * Lower panels (Affiliazione / Cosa puoi fare / In arrivo)
+ * ============================================================ */
 .panelCard {
   display: flex;
   flex-direction: column;
   height: 100%;
   padding: var(--space-6);
-  padding-top: calc(var(--space-6) + 2px);
-  border-radius: 22px;
-  border: 1px solid color-mix(in srgb, var(--line) 85%, transparent);
-  background: linear-gradient(168deg, #15192c 0%, #0e111f 52%, #0a0c14 100%);
-  box-shadow:
-    0 22px 52px rgba(0, 0, 0, 0.42),
-    inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  border-radius: var(--r-l);
+  border: 1px solid var(--line);
+  background: var(--bg-elev);
   box-sizing: border-box;
   position: relative;
+  transition: border-color 0.2s, background 0.2s;
 }
 
+.panelCard:hover {
+  border-color: color-mix(in srgb, var(--accent) 18%, var(--line));
+}
+
+/* Accent-bar opzionale (deprecato ma compatibilita' con il page.tsx attuale): no-op */
 .panelCardAccent {
-  position: absolute;
-  top: 0;
-  left: var(--space-6);
-  right: var(--space-6);
-  height: 2px;
-  border-radius: 999px;
-  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--accent) 55%, transparent), transparent);
-  opacity: 0.7;
+  display: none;
 }
 
 .panelCardTitle {
   margin: 0;
   font-family: var(--font-display, var(--font-sans));
-  font-size: clamp(1.1rem, 2vw, 1.3rem);
+  font-size: clamp(1.05rem, 1.8vw, 1.2rem);
   font-weight: 700;
   color: var(--text);
   letter-spacing: -0.02em;
@@ -328,26 +728,32 @@
 
 .panelCardDesc {
   margin: var(--space-3) 0 0;
-  font-size: 14px;
+  font-size: 13.5px;
   line-height: 1.55;
   color: var(--muted);
   flex: 1;
 }
 
+/* Variante "muted": sezione "In arrivo" */
 .panelMuted {
+  background: var(--surface);
   border-style: dashed;
-  border-color: color-mix(in srgb, var(--line) 90%, var(--accent));
-  background: linear-gradient(168deg, #121528 0%, #0c0f18 100%);
-  opacity: 0.95;
+  border-color: var(--line);
+}
+
+.panelMuted:hover {
+  border-color: color-mix(in srgb, var(--accent) 22%, var(--line));
 }
 
 .panelMuted .panelCardTitle {
-  color: var(--muted);
+  color: var(--text);
 }
 
-/* Feature grid (Cosa puoi fare) */
+/* ============================================================
+ * Feature grid (Cosa puoi fare)
+ * ============================================================ */
 .hubFeaturesWrap {
-  margin-top: var(--space-4);
+  margin-top: var(--space-5);
 }
 
 .hubFeaturesGrid {
@@ -361,37 +767,44 @@
 @media (min-width: 640px) {
   .hubFeaturesGrid {
     grid-template-columns: repeat(2, 1fr);
-    gap: var(--space-4);
+    gap: var(--space-3);
   }
 }
 
 .hubFeatureItem {
   display: flex;
   align-items: flex-start;
-  gap: var(--space-4);
+  gap: var(--space-3);
   padding: var(--space-4);
-  border-radius: var(--r-l);
-  background: rgba(255, 255, 255, 0.03);
-  border: 1px solid color-mix(in srgb, var(--line) 88%, transparent);
-  transition: border-color 0.18s ease, background 0.18s ease;
+  border-radius: var(--r-m);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  transition: border-color 0.18s ease, background 0.18s ease, transform 0.18s ease;
 }
 
 .hubFeatureItem:hover {
-  border-color: color-mix(in srgb, var(--accent) 25%, var(--line));
-  background: color-mix(in srgb, var(--accent) 6%, rgba(255, 255, 255, 0.03));
+  border-color: color-mix(in srgb, var(--accent) 28%, var(--line));
+  background: color-mix(in srgb, var(--accent) 4%, var(--surface));
+  transform: translateY(-1px);
 }
 
 .hubFeatureIcon {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 40px;
-  height: 40px;
+  width: 36px;
+  height: 36px;
   flex-shrink: 0;
-  border-radius: var(--r-m);
-  background: rgba(245, 185, 33, 0.08);
-  border: 1px solid color-mix(in srgb, var(--accent) 25%, var(--line));
-  color: color-mix(in srgb, var(--accent) 90%, var(--muted));
+  border-radius: var(--r-s);
+  background: var(--bg-elev);
+  border: 1px solid var(--line);
+  color: var(--muted);
+  transition: color 0.18s, border-color 0.18s;
+}
+
+.hubFeatureItem:hover .hubFeatureIcon {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 30%, var(--line));
 }
 
 .hubFeatureText {
@@ -401,21 +814,22 @@
 
 .hubFeatureText strong {
   display: block;
-  font-weight: 700;
+  font-weight: 600;
   color: var(--text);
-  margin-bottom: var(--space-1);
-  font-size: 14px;
+  margin-bottom: 2px;
+  font-size: 13.5px;
+  letter-spacing: -0.005em;
 }
 
 .hubFeatureDesc {
   display: block;
-  font-weight: 500;
-  color: color-mix(in srgb, var(--muted) 96%, var(--text));
-  font-size: 13px;
+  font-weight: 400;
+  color: var(--muted);
+  font-size: 12.5px;
   line-height: 1.5;
 }
 
-/* Legacy list (unused) — kept for safety */
+/* Legacy list (non usato attualmente) */
 .hubFeatureList {
   margin: var(--space-2) 0 0;
   padding-left: var(--space-6);
@@ -424,22 +838,15 @@
   color: var(--muted);
 }
 
-.hubFeatureList li {
-  margin-bottom: var(--space-2);
-}
-
-.hubFeatureList li:last-child {
-  margin-bottom: 0;
-}
-
 .affiliazioneCta {
   margin-top: var(--space-5);
   align-self: flex-start;
 }
 
+/* "In arrivo" — testo + badge */
 .sectionMutedNote {
-  margin: var(--space-4) 0 0;
-  font-size: 14px;
+  margin: var(--space-3) 0 0;
+  font-size: 13.5px;
   color: var(--muted);
   line-height: 1.55;
   max-width: 48rem;
@@ -449,9 +856,13 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
-  margin-top: var(--space-3);
+  margin-top: var(--space-4);
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--bg-elev);
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 500;
   color: var(--muted);
 }
 
@@ -459,15 +870,23 @@
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: color-mix(in srgb, var(--accent) 70%, var(--muted));
-  box-shadow: 0 0 10px color-mix(in srgb, var(--accent) 45%, transparent);
+  background: var(--accent);
+  box-shadow: 0 0 8px var(--accent-glow-strong, rgba(245, 185, 33, 0.45));
+  animation: hubDotPulse 2.4s ease-in-out infinite alternate;
+}
+
+@keyframes hubDotPulse {
+  0% { opacity: 0.5; }
+  100% { opacity: 1; }
 }
 
 .lowerSection {
   padding-bottom: var(--space-16);
 }
 
-/* —— Spazio personale (/app/personal) —— */
+/* ============================================================
+ * Spazio personale (/app/personal) — coerente col resto
+ * ============================================================ */
 .personalSection {
   padding: var(--space-8) 0 var(--space-16);
 }
@@ -478,7 +897,6 @@
   }
 }
 
-/* Allineato al contenitore (sinistra): niente colonna stretta centrata */
 .personalInner {
   width: 100%;
   max-width: none;
@@ -493,10 +911,10 @@
   padding: var(--space-2) var(--space-4);
   border-radius: 999px;
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 500;
   color: var(--muted);
-  border: 1px solid color-mix(in srgb, var(--line) 85%, transparent);
-  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--line);
+  background: var(--surface);
   text-decoration: none;
   transition:
     color 0.18s ease,
@@ -505,9 +923,9 @@
 }
 
 .personalBack:hover {
-  color: color-mix(in srgb, var(--accent) 85%, var(--text));
-  border-color: color-mix(in srgb, var(--accent) 35%, var(--line));
-  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  color: var(--text);
+  border-color: color-mix(in srgb, var(--accent) 32%, var(--line));
+  background: color-mix(in srgb, var(--accent) 6%, var(--surface));
 }
 
 .personalIntro {
@@ -522,16 +940,16 @@
 .personalTitle {
   margin: 0;
   font-family: var(--font-display, var(--font-sans));
-  font-weight: 800;
-  letter-spacing: -0.03em;
-  font-size: clamp(1.75rem, 4vw, 2.5rem);
-  line-height: 1.08;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  font-size: clamp(1.65rem, 3.5vw, 2.25rem);
+  line-height: 1.1;
   color: var(--text);
 }
 
 .personalLead {
-  margin: var(--space-4) 0 0;
-  font-size: clamp(0.98rem, 1.5vw, 1.06rem);
+  margin: var(--space-3) 0 0;
+  font-size: clamp(0.95rem, 1.4vw, 1.02rem);
   line-height: 1.6;
   color: var(--muted);
   max-width: min(42rem, 100%);
@@ -540,31 +958,20 @@
 .personalPanel {
   position: relative;
   padding: var(--space-6);
-  padding-top: calc(var(--space-6) + 2px);
-  border-radius: 22px;
-  border: 1px solid color-mix(in srgb, var(--line) 85%, transparent);
-  background: linear-gradient(168deg, #15192c 0%, #0e111f 52%, #0a0c14 100%);
-  box-shadow:
-    0 22px 52px rgba(0, 0, 0, 0.42),
-    inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  border-radius: var(--r-l);
+  border: 1px solid var(--line);
+  background: var(--bg-elev);
   box-sizing: border-box;
 }
 
 .personalPanelAccent {
-  position: absolute;
-  top: 0;
-  left: var(--space-6);
-  right: var(--space-6);
-  height: 2px;
-  border-radius: 999px;
-  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--accent) 55%, transparent), transparent);
-  opacity: 0.75;
+  display: none;
 }
 
 .personalPanelTitle {
   margin: 0;
   font-family: var(--font-display, var(--font-sans));
-  font-size: clamp(1.05rem, 2vw, 1.25rem);
+  font-size: clamp(1rem, 1.7vw, 1.15rem);
   font-weight: 700;
   letter-spacing: -0.02em;
   color: var(--text);
@@ -572,7 +979,7 @@
 
 .personalPanelHint {
   margin: var(--space-2) 0 var(--space-5);
-  font-size: 14px;
+  font-size: 13.5px;
   line-height: 1.5;
   color: var(--muted);
 }
@@ -583,19 +990,19 @@
   list-style: none;
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: var(--space-2);
 }
 
 .personalActionLink {
   display: flex;
   align-items: center;
-  gap: var(--space-4);
-  padding: var(--space-4);
-  border-radius: var(--r-l);
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--r-m);
   text-decoration: none;
   color: inherit;
-  background: rgba(255, 255, 255, 0.03);
-  border: 1px solid color-mix(in srgb, var(--line) 88%, transparent);
+  background: var(--surface);
+  border: 1px solid var(--line);
   transition:
     border-color 0.18s ease,
     background 0.18s ease,
@@ -604,7 +1011,7 @@
 
 .personalActionLink:hover {
   border-color: color-mix(in srgb, var(--accent) 28%, var(--line));
-  background: color-mix(in srgb, var(--accent) 7%, rgba(255, 255, 255, 0.03));
+  background: color-mix(in srgb, var(--accent) 5%, var(--surface));
   transform: translateX(2px);
 }
 
@@ -612,17 +1019,18 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 44px;
-  height: 44px;
+  width: 38px;
+  height: 38px;
   flex-shrink: 0;
-  border-radius: var(--r-m);
-  background: color-mix(in srgb, var(--accent) 9%, transparent);
-  border: 1px solid color-mix(in srgb, var(--accent) 25%, var(--line));
-  color: color-mix(in srgb, var(--accent) 88%, var(--muted));
+  border-radius: var(--r-s);
+  background: var(--bg-elev);
+  border: 1px solid var(--line);
+  color: var(--muted);
+  transition: color 0.18s, border-color 0.18s;
 }
 
 .personalActionLink:hover .personalActionIcon {
-  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+  border-color: color-mix(in srgb, var(--accent) 32%, var(--line));
   color: var(--accent);
 }
 
@@ -633,45 +1041,42 @@
 
 .personalActionTitle {
   margin: 0;
-  font-size: 15px;
-  font-weight: 700;
+  font-size: 14px;
+  font-weight: 600;
   color: var(--text);
 }
 
 .personalActionDesc {
   margin: 2px 0 0;
-  font-size: 13px;
+  font-size: 12.5px;
   line-height: 1.45;
   color: var(--muted);
 }
 
 .personalActionChevron {
   flex-shrink: 0;
-  font-size: 18px;
+  font-size: 16px;
   font-weight: 300;
-  color: color-mix(in srgb, var(--accent) 65%, var(--muted));
-  transition: transform 0.18s ease;
+  color: var(--muted);
+  transition: transform 0.18s ease, color 0.18s ease;
 }
 
 .personalActionLink:hover .personalActionChevron {
-  transform: translateX(4px);
+  transform: translateX(3px);
   color: var(--accent);
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .personalActionLink:hover {
+  .personalActionLink:hover,
+  .hubCard:hover,
+  .hubFeatureItem:hover {
     transform: none;
   }
-
-  .personalActionLink:hover .personalActionChevron {
-    transform: none;
-  }
-
-  .hubCard:hover {
-    transform: none;
-  }
-
+  .personalActionLink:hover .personalActionChevron,
   .hubCard:hover .hubCardCtaArrow {
     transform: none;
+  }
+  .hubRoadmapDot {
+    animation: none;
   }
 }

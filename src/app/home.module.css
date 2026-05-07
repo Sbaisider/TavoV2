@@ -1118,6 +1118,57 @@
   border-bottom: 1px solid var(--line);
 }
 
+/**
+ * Pill resa cliccabile (button .pill .pill-warning) — neutralizza i default
+ * del button e aggiunge un hover sottile. Click → cambia stato dell'ordine.
+ */
+.demoPillButton {
+  appearance: none;
+  font: inherit;
+  cursor: pointer;
+  border-style: solid; /* mantiene il border della pill base */
+  transition: filter 0.15s, transform 0.1s, box-shadow 0.15s;
+}
+.demoPillButton:hover {
+  filter: brightness(1.12);
+  box-shadow: 0 0 0 2px rgba(245, 185, 33, 0.18);
+}
+.demoPillButton:active {
+  transform: scale(0.96);
+}
+.demoPillButton:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/**
+ * Scroll container per la lista ordini: con tanti ordini il pannello non si
+ * allunga, scrollabile internamente. Header sticky.
+ */
+.demoOrdiniScroll {
+  max-height: 320px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+}
+
+.demoOrdiniScroll::-webkit-scrollbar {
+  width: 8px;
+}
+
+.demoOrdiniScroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.demoOrdiniScroll::-webkit-scrollbar-thumb {
+  background: var(--line);
+  border-radius: 4px;
+}
+
+.demoOrdiniScroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(245, 185, 33, 0.35);
+}
+
 /* Demo section spacing */
 .demoSection {
   padding: var(--space-3) 0 var(--space-12);
@@ -2016,6 +2067,24 @@
   color: var(--muted);
 }
 .modBtnGhost:hover { background: var(--surface); color: var(--text); }
+
+/* Variante "filled" amber: per CTA principale (es. OCR/Aggiungi prodotto). */
+.modBtnAccent {
+  background: linear-gradient(180deg, var(--accent), var(--accent-2, var(--accent)));
+  color: #0b0b0b;
+  border-color: transparent;
+  box-shadow: 0 0 0 1px rgba(245, 185, 33, 0.4), 0 6px 16px rgba(245, 185, 33, 0.22);
+}
+.modBtnAccent:hover {
+  background: linear-gradient(180deg, var(--accent), var(--accent-2, var(--accent)));
+  filter: brightness(1.05);
+  box-shadow: 0 0 0 1px rgba(245, 185, 33, 0.55), 0 8px 22px rgba(245, 185, 33, 0.3);
+}
+
+/* Spacer flessibile in modActionsRow: spinge l'elemento successivo a destra. */
+.modActionsSpacer {
+  flex: 1 1 auto;
+}
 
 .modInlineBtn {
   height: 24px;

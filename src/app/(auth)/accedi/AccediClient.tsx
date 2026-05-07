@@ -4,6 +4,26 @@ import { useState, useEffect } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import styles from "../auth.module.css";
+import OAuthButtons from "../components/OAuthButtons";
+import PasswordInput from "../components/PasswordInput";
+
+const OAUTH_ERROR_MESSAGES: Record<string, string> = {
+  USER_CANCELLED: "Hai annullato l'accesso. Riprova quando vuoi.",
+  PROVIDER_NOT_CONFIGURED: "Questo provider non è ancora attivo. Contattaci se ti serve.",
+  PROVIDER_EMAIL_UNVERIFIED:
+    "Il provider non ha verificato la tua email. Verificala prima di accedere con questo metodo.",
+  EMAIL_NOT_VERIFIED:
+    "Esiste già un account con questa email non ancora verificato. Verifica l'email tramite il link che ti abbiamo inviato.",
+  ACCOUNT_DISABLED: "Account disabilitato.",
+  INVALID_STATE: "Sessione di accesso scaduta. Riprova.",
+  STATE_EXPIRED: "Sessione di accesso scaduta. Riprova.",
+  PROVIDER_MISMATCH: "Provider non corrispondente. Riprova.",
+  EXCHANGE_FAILED: "Errore nello scambio token col provider. Riprova.",
+  MISSING_PARAMS: "Parametri mancanti dalla risposta del provider.",
+  OAUTH_LOGIN_FAILED: "Errore nell'accesso OAuth. Riprova.",
+  UNKNOWN_PROVIDER: "Provider non riconosciuto.",
+  VALIDATION_ERROR: "Dati ricevuti dal provider non validi.",
+};
 
 export default function AccediClient() {
   const router = useRouter();
@@ -13,12 +33,19 @@ export default function AccediClient() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [verifiedSuccess, setVerifiedSuccess] = useState(false);
+  const [passwordResetSuccess, setPasswordResetSuccess] = useState(false);
   const [emailNotVerified, setEmailNotVerified] = useState(false);
   const [resendLoading, setResendLoading] = useState(false);
   const [resendSent, setResendSent] = useState(false);
+  const [oauthError, setOauthError] = useState<string | null>(null);
 
   useEffect(() => {
     if (searchParams.get("verified") === "1") setVerifiedSuccess(true);
+    if (searchParams.get("password_reset") === "1") setPasswordResetSuccess(true);
+    const oauthErr = searchParams.get("oauth_error");
+    if (oauthErr) {
+      setOauthError(OAUTH_ERROR_MESSAGES[oauthErr] || "Errore nell'accesso OAuth.");
+    }
   }, [searchParams]);
 
   const [step, setStep] = useState<"credentials" | "2fa">("credentials");
@@ -26,6 +53,15 @@ export default function AccediClient() {
   const [code, setCode] = useState("");
   const [codeError, setCodeError] = useState<string | null>(null);
   const [codeLoading, setCodeLoading] = useState(false);
+
+  // Se OAuth ha richiesto 2FA, attiva subito lo step 2FA con il challengeId.
+  useEffect(() => {
+    const oauth2fa = searchParams.get("oauth_2fa");
+    if (oauth2fa) {
+      setChallengeId(oauth2fa);
+      setStep("2fa");
+    }
+  }, [searchParams]);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -165,7 +201,22 @@ export default function AccediClient() {
           Email verificata. Ora puoi accedere.
         </div>
       )}
+      {passwordResetSuccess && (
+        <div role="status" className={styles.successBox}>
+          Password aggiornata. Accedi con la nuova password.
+        </div>
+      )}
+      {oauthError && (
+        <div role="alert" className={styles.errorBox} style={{ marginBottom: "var(--space-4)" }}>
+          {oauthError}
+        </div>
+      )}
       <h1 className={`h1 ${styles.title}`}>Accedi</h1>
+
+      <OAuthButtons intent="login" />
+
+      <div className={styles.divider}>oppure con email</div>
+
       <form onSubmit={handleSubmit} className={styles.form}>
         <div className={styles.field}>
           <label htmlFor="email" className={styles.label}>
@@ -185,15 +236,16 @@ export default function AccediClient() {
           <label htmlFor="password" className={styles.label}>
             Password
           </label>
-          <input
+          <PasswordInput
             id="password"
-            type="password"
-            autoComplete="current-password"
             value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            className={styles.input}
+            onChange={setPassword}
+            autoComplete="current-password"
             required
           />
+        </div>
+        <div className={styles.forgotLink}>
+          <Link href="/password/dimenticata">Password dimenticata?</Link>
         </div>
         {error && (
           <div role="alert" className={styles.errorBox}>

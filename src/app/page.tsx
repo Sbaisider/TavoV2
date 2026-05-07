@@ -78,7 +78,7 @@ export default function HomePage() {
         <section id="cosa-ha" className="section-sm">
           <div className="container">
             <div className={styles.compareSectionHead}>
-              <h2 className={styles.compareTitle}>Cosa ha Tavò</h2>
+              <h2 className={styles.compareTitle}>Servizi</h2>
             </div>
 
             <ModulesPlayground />

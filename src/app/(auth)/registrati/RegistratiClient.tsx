@@ -1,9 +1,25 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import styles from "../auth.module.css";
+import OAuthButtons from "../components/OAuthButtons";
+import PasswordInput from "../components/PasswordInput";
+
+const OAUTH_ERROR_MESSAGES: Record<string, string> = {
+  USER_CANCELLED: "Hai annullato la registrazione. Riprova quando vuoi.",
+  PROVIDER_NOT_CONFIGURED: "Questo provider non è ancora attivo. Contattaci se ti serve.",
+  PROVIDER_EMAIL_UNVERIFIED:
+    "Il provider non ha verificato la tua email. Verificala prima di registrarti con questo metodo.",
+  ACCOUNT_DISABLED: "Account disabilitato.",
+  INVALID_STATE: "Sessione scaduta. Riprova.",
+  STATE_EXPIRED: "Sessione scaduta. Riprova.",
+  EXCHANGE_FAILED: "Errore nello scambio token col provider. Riprova.",
+  MISSING_PARAMS: "Parametri mancanti dalla risposta del provider.",
+  OAUTH_LOGIN_FAILED: "Errore nella registrazione OAuth. Riprova.",
+  UNKNOWN_PROVIDER: "Provider non riconosciuto.",
+};
 
 export default function RegistratiClient() {
   const router = useRouter();
@@ -12,12 +28,26 @@ export default function RegistratiClient() {
   const [displayName, setDisplayName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [acceptTerms, setAcceptTerms] = useState(false);
+  const [acceptMarketing, setAcceptMarketing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [oauthError, setOauthError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const oauthErr = searchParams.get("oauth_error");
+    if (oauthErr) {
+      setOauthError(OAUTH_ERROR_MESSAGES[oauthErr] || "Errore nella registrazione OAuth.");
+    }
+  }, [searchParams]);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
+    if (!acceptTerms) {
+      setError("Devi accettare i Termini di servizio e la Privacy Policy per continuare.");
+      return;
+    }
     setLoading(true);
     try {
       const res = await fetch("/api/auth/register", {
@@ -27,6 +57,7 @@ export default function RegistratiClient() {
           displayName,
           email,
           password,
+          acceptMarketing,
         }),
         credentials: "include",
       });
@@ -75,7 +106,17 @@ export default function RegistratiClient() {
           Il link di verifica non è valido o è scaduto. Registrati di nuovo o richiedi un nuovo link dalla pagina Verifica email.
         </div>
       )}
+      {oauthError && (
+        <div role="alert" className={styles.errorBox} style={{ marginBottom: "var(--space-4)" }}>
+          {oauthError}
+        </div>
+      )}
       <h1 className={`h1 ${styles.title}`}>Registrati</h1>
+
+      <OAuthButtons intent="register" />
+
+      <div className={styles.divider}>oppure con email</div>
+
       <form onSubmit={handleSubmit} className={styles.form}>
         <div className={styles.field}>
           <label htmlFor="displayName" className={styles.label}>
@@ -109,23 +150,52 @@ export default function RegistratiClient() {
           <label htmlFor="password" className={styles.label}>
             Password (min. 8 caratteri)
           </label>
-          <input
+          <PasswordInput
             id="password"
-            type="password"
-            autoComplete="new-password"
             value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            className={styles.input}
+            onChange={setPassword}
+            autoComplete="new-password"
             minLength={8}
             required
           />
         </div>
+        <label className={styles.checkboxRow}>
+          <input
+            type="checkbox"
+            checked={acceptTerms}
+            onChange={(e) => setAcceptTerms(e.target.checked)}
+            className={styles.checkbox}
+            required
+          />
+          <span className={styles.checkboxLabel}>
+            Accetto i{" "}
+            <Link href="/termini" target="_blank" rel="noopener noreferrer">
+              Termini di servizio
+            </Link>{" "}
+            e la{" "}
+            <Link href="/privacy" target="_blank" rel="noopener noreferrer">
+              Privacy Policy
+            </Link>
+            .
+          </span>
+        </label>
+        <label className={styles.checkboxRow}>
+          <input
+            type="checkbox"
+            checked={acceptMarketing}
+            onChange={(e) => setAcceptMarketing(e.target.checked)}
+            className={styles.checkbox}
+          />
+          <span className={styles.checkboxLabel}>
+            Voglio ricevere aggiornamenti su novità, offerte e contenuti Tavò (facoltativo).
+          </span>
+        </label>
         {error && (
           <div role="alert" className={styles.errorBox}>
             {error}
           </div>
         )}
-        <button type="submit" className={styles.submitBtn} disabled={loading}>
+        <button type="submit" className={styles.submitBtn} disabled={loading || !acceptTerms}>
           {loading ? "Registrazione…" : "Registrati"}
         </button>
       </form>

@@ -59,7 +59,7 @@ export function VerificationBanner() {
             <Link href="/verifica-email" className={styles.link}>
               Maggiori informazioni
             </Link>
-            <Link href="/impostazioni/sicurezza" className={styles.link}>
+            <Link href="/app/account/sicurezza" className={styles.link}>
               Impostazioni sicurezza
             </Link>
           </>

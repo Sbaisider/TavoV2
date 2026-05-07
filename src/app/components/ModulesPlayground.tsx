@@ -368,7 +368,10 @@ function PageMagazzino() {
           );
         })}
       </div>
-      <div className={styles.modActionsRow}>
+      <div
+        className={styles.modActionsRow}
+        style={{ marginTop: 16, alignItems: "center" }}
+      >
         {sel ? (
           <>
             <span className={styles.modSelLabel}>Selezionato: <strong>{sel.nome}</strong></span>
@@ -379,6 +382,20 @@ function PageMagazzino() {
         ) : (
           <span className={styles.modSelLabel}>Seleziona un articolo dalla lista per caricare/consumare.</span>
         )}
+        <span className={styles.modActionsSpacer} aria-hidden />
+        <button
+          type="button"
+          className={`${styles.modBtn} ${styles.modBtnAccent}`}
+          title="Demo fittizia: in produzione caricherai una foto della bolla e l'OCR estrae i prodotti."
+          onClick={(e) => e.preventDefault()}
+        >
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden style={{ marginRight: 6, verticalAlign: -2 }}>
+            <rect x="3" y="3" width="18" height="18" rx="2" />
+            <path d="M3 9h18" />
+            <path d="M9 21V9" />
+          </svg>
+          Aggiungi prodotto / OCR
+        </button>
       </div>
     </div>
   );

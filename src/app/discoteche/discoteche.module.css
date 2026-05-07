@@ -45,18 +45,22 @@
 .shell {
   width: 100%;
   border-radius: var(--r-xl);
-  border: 1px solid color-mix(in srgb, var(--line) 82%, transparent);
-  background: linear-gradient(165deg, #14182a 0%, #0e111f 48%, #090c14 100%);
+  border: 1px solid var(--line);
+  /* Warm-dark allineato al design system v2: gradient sottile bg-elev → bg con
+   * un tocco amber al top (sfondo coerente con landing/home). */
+  background:
+    radial-gradient(ellipse at 50% 0%, rgba(245, 185, 33, 0.06), transparent 55%),
+    linear-gradient(165deg, var(--bg-elev) 0%, var(--surface) 48%, var(--bg) 100%);
   box-shadow:
     0 28px 72px rgba(0, 0, 0, 0.45),
-    inset 0 1px 0 rgba(255, 255, 255, 0.05);
+    inset 0 1px 0 rgba(255, 255, 255, 0.04);
   overflow: hidden;
 }
 
 .toolbarStrip {
   padding: var(--space-4) var(--space-6);
   border-bottom: 1px solid color-mix(in srgb, var(--line) 65%, transparent);
-  background: rgba(0, 0, 0, 0.14);
+  background: rgba(0, 0, 0, 0.18);
 }
 
 @media (min-width: 768px) {
@@ -360,7 +364,7 @@
   color: inherit;
   border-radius: var(--r-l);
   border: 1px solid color-mix(in srgb, var(--line) 78%, transparent);
-  background: color-mix(in srgb, #141824 88%, transparent);
+  background: color-mix(in srgb, var(--bg-elev) 88%, transparent);
   box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 4%, transparent);
   transition:
     border-color 0.2s ease,
@@ -371,7 +375,7 @@
 
 .card:hover {
   border-color: color-mix(in srgb, var(--accent) 35%, var(--line));
-  background: color-mix(in srgb, var(--accent) 7%, #141824 93%);
+  background: color-mix(in srgb, var(--accent) 7%, var(--bg-elev) 93%);
   transform: translateY(-2px);
   box-shadow:
     0 16px 40px rgba(0, 0, 0, 0.35),

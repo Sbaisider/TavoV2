@@ -1,16 +1,15 @@
 "use client";
 
-import { useRouter, usePathname } from "next/navigation";
-import { useRef, useEffect } from "react";
+import Link from "next/link";
 import styles from "../auth.module.css";
 
-/** Inline SVG back arrow — light, minimal */
-function BackArrowIcon() {
+/** Inline SVG home icon — light, minimal */
+function HomeIcon() {
   return (
     <svg
       className={styles.backButtonIcon}
-      width="20"
-      height="20"
+      width="18"
+      height="18"
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
@@ -19,45 +18,23 @@ function BackArrowIcon() {
       strokeLinejoin="round"
       aria-hidden
     >
-      <path d="M19 12H5M12 19l-7-7 7-7" />
+      <path d="M3 11l9-8 9 8" />
+      <path d="M5 10v10h14V10" />
+      <path d="M10 20v-6h4v6" />
     </svg>
   );
 }
 
+/**
+ * Bottone "Home" nella pagine auth: porta SEMPRE a "/" (no history.back).
+ * Reso come Link cosi' funziona col cmd-click (apri in nuova tab) e col
+ * preload Next.js.
+ */
 export default function BackButton() {
-  const router = useRouter();
-  const pathname = usePathname();
-  const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(() => {
-    return () => {
-      if (timeoutRef.current) clearTimeout(timeoutRef.current);
-    };
-  }, []);
-
-  const handleClick = () => {
-    if (typeof window !== "undefined" && window.history.length > 1) {
-      router.back();
-      timeoutRef.current = setTimeout(() => {
-        if (window.location.pathname === pathname) {
-          router.push("/");
-        }
-        timeoutRef.current = null;
-      }, 250);
-    } else {
-      router.push("/");
-    }
-  };
-
   return (
-    <button
-      type="button"
-      onClick={handleClick}
-      className={styles.backButton}
-      aria-label="Torna indietro"
-    >
-      <BackArrowIcon />
-      <span className={styles.backButtonLabel}>Indietro</span>
-    </button>
+    <Link href="/" className={styles.backButton} aria-label="Vai alla home">
+      <HomeIcon />
+      <span className={styles.backButtonLabel}>Home</span>
+    </Link>
   );
 }

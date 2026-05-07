@@ -125,3 +125,53 @@ export async function findByEmailVerifyTokenHash(tokenHash: string) {
     columns: userColumns,
   });
 }
+
+export async function updatePassword(userId: string, passwordHash: string) {
+  await db
+    .update(users)
+    .set({
+      passwordHash,
+      // Reset lockout: una password reset andata a buon fine deve sbloccare l'account.
+      failedLoginCount: 0,
+      lockedUntil: null,
+    })
+    .where(eq(users.id, userId));
+}
+
+/**
+ * Marca l'email come verificata immediatamente (usato in OAuth signup quando il
+ * provider conferma email_verified=true).
+ */
+export async function markEmailVerified(userId: string, verifiedAtMs: number) {
+  await db
+    .update(users)
+    .set({
+      emailVerifiedAt: verifiedAtMs,
+      emailVerifyTokenHash: null,
+      emailVerifyTokenExpiresAt: null,
+    })
+    .where(eq(users.id, userId));
+}
+
+/**
+ * Aggiorna i campi di profilo modificabili dall'utente.
+ * displayName: trim + min 1; phone: opzionale (null per rimuovere).
+ */
+export async function updateProfile(
+  userId: string,
+  data: { displayName?: string; phone?: string | null }
+) {
+  const patch: Record<string, unknown> = {};
+  if (data.displayName !== undefined) patch.displayName = data.displayName;
+  if (data.phone !== undefined) patch.phone = data.phone;
+  if (Object.keys(patch).length === 0) return;
+  await db.update(users).set(patch).where(eq(users.id, userId));
+}
+
+/**
+ * Soft delete: imposta disabledAt = now. La login fallisce poi con
+ * "Account disabilitato". Niente cancellazione hard per integrita' FK.
+ */
+export async function softDelete(userId: string, atIso: string) {
+  await db.update(users).set({ disabledAt: atIso }).where(eq(users.id, userId));
+}

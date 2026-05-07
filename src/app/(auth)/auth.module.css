@@ -1,7 +1,353 @@
 /**
- * Auth pages (Accedi / Registrati) — form and back button.
- * Uses globals.css tokens; keeps same home theme/shell from home.module.css.
+ * Auth pages (Accedi / Registrati / Verifica email) — split layout.
+ * Sinistra: pannello brand con particelle animate + logo Tavò.
+ * Destra: form.
+ * Uses globals.css tokens.
  */
+
+/* ============================================================
+ * Split layout shell
+ * ============================================================ */
+.authShell {
+  position: relative;
+  min-height: 100vh;
+  background: var(--bg);
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+
+@media (max-width: 960px) {
+  .authShell {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto 1fr;
+  }
+}
+
+/* ----- Right column: form ----- */
+.authMain {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-10) var(--space-6);
+  min-height: 100vh;
+}
+
+@media (max-width: 960px) {
+  .authMain {
+    min-height: auto;
+    padding: var(--space-8) var(--space-5) var(--space-12);
+  }
+}
+
+.authMainInner {
+  width: 100%;
+  max-width: 440px;
+  display: flex;
+  flex-direction: column;
+}
+
+.formWrap {
+  width: 100%;
+}
+
+/* ============================================================
+ * Left column: brand panel with animated particles
+ * ============================================================ */
+.brandPanel {
+  position: relative;
+  overflow: hidden;
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-right: 1px solid var(--line);
+  background: var(--bg);
+  perspective: 1400px;
+  transform-style: preserve-3d;
+}
+
+@media (max-width: 960px) {
+  .brandPanel {
+    min-height: 200px;
+    height: auto;
+    padding: var(--space-8) var(--space-5);
+    border-right: none;
+    border-bottom: 1px solid var(--line);
+  }
+}
+
+@media (max-width: 600px) {
+  .brandPanel {
+    min-height: 160px;
+    padding: var(--space-6) var(--space-5);
+  }
+}
+
+/* Centered brand content (logo + wordmark + tagline) */
+.brandCenter {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: var(--space-4);
+  padding: var(--space-6);
+}
+
+.brandLogoMark {
+  width: 96px;
+  height: auto;
+  display: block;
+  filter: drop-shadow(0 0 28px rgba(245, 185, 33, 0.45))
+    drop-shadow(0 0 56px rgba(245, 185, 33, 0.2));
+  animation: brandLogoFloat 6s ease-in-out infinite alternate;
+}
+
+@keyframes brandLogoFloat {
+  0%   { transform: translateY(0); }
+  100% { transform: translateY(-6px); }
+}
+
+.brandWordmark {
+  margin: 0;
+  font-family: var(--font-display, var(--font-sans));
+  font-size: clamp(48px, 6vw, 80px);
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  line-height: 1;
+  color: var(--text);
+  text-shadow: 0 0 32px rgba(245, 185, 33, 0.35);
+}
+
+.brandTagline {
+  margin: 0;
+  max-width: 320px;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--muted);
+  letter-spacing: 0.01em;
+}
+
+@media (max-width: 960px) {
+  .brandLogoMark { width: 56px; }
+  .brandWordmark { font-size: clamp(32px, 8vw, 48px); }
+  .brandTagline { font-size: 13px; }
+  .brandCenter { gap: var(--space-3); padding: var(--space-3); }
+}
+
+@media (max-width: 600px) {
+  .brandLogoMark { width: 44px; }
+  .brandWordmark { font-size: 32px; }
+  .brandTagline { display: none; }
+}
+
+/* ============================================================
+ * Animated particles (contained in brand panel)
+ * ============================================================ */
+.brandAmbient {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse at 50% 35%, rgba(245, 185, 33, 0.05), transparent 60%),
+    radial-gradient(ellipse at 70% 80%, rgba(245, 185, 33, 0.04), transparent 55%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .brandAmbient { display: none; }
+}
+
+/* Core glow centrale che pulsa lentamente */
+.brandCore {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 80%;
+  height: 80%;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle closest-side,
+    rgba(245, 185, 33, 0.22) 0%,
+    rgba(245, 185, 33, 0.08) 40%,
+    transparent 70%
+  );
+  filter: blur(60px);
+  transform: translate(-50%, -50%);
+  animation: brandCorePulse 9s ease-in-out infinite alternate;
+  mix-blend-mode: screen;
+}
+
+@keyframes brandCorePulse {
+  0%   { opacity: 0.5;  transform: translate(-50%, -50%) scale(1); }
+  100% { opacity: 0.9;  transform: translate(-50%, -50%) scale(1.08); }
+}
+
+/* Orbita base */
+.brandOrbit {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  border: 1px solid rgba(245, 185, 33, 0.18);
+  border-radius: 50%;
+  transform-origin: center;
+  will-change: transform;
+  filter: drop-shadow(0 0 6px rgba(245, 185, 33, 0.18));
+  mix-blend-mode: screen;
+}
+
+.brandOrbit1 {
+  width: 140%;
+  height: 60%;
+  margin-left: -70%;
+  margin-top: -30%;
+  border-color: rgba(245, 185, 33, 0.18);
+  animation:
+    brandOrbitRotateA 38s linear infinite,
+    brandOrbitBreathe1 11s ease-in-out infinite alternate;
+}
+
+.brandOrbit2 {
+  width: 110%;
+  height: 55%;
+  margin-left: -55%;
+  margin-top: -27.5%;
+  border-color: rgba(245, 185, 33, 0.14);
+  animation:
+    brandOrbitRotateB 26s linear infinite,
+    brandOrbitBreathe2 9s ease-in-out infinite alternate;
+}
+
+.brandOrbit3 {
+  width: 90%;
+  height: 90%;
+  margin-left: -45%;
+  margin-top: -45%;
+  border-color: rgba(245, 185, 33, 0.11);
+  animation:
+    brandOrbitRotateC 50s linear infinite,
+    brandOrbitBreathe3 13s ease-in-out infinite alternate;
+}
+
+.brandOrbit4 {
+  width: 160%;
+  height: 40%;
+  margin-left: -80%;
+  margin-top: -20%;
+  border-color: rgba(245, 185, 33, 0.15);
+  animation:
+    brandOrbitRotateD 60s linear infinite,
+    brandOrbitBreathe4 14s ease-in-out infinite alternate;
+}
+
+.brandOrbit5 {
+  width: 75%;
+  height: 75%;
+  margin-left: -37.5%;
+  margin-top: -37.5%;
+  border-color: rgba(245, 185, 33, 0.1);
+  animation:
+    brandOrbitRotateE 30s linear infinite,
+    brandOrbitBreathe5 8s ease-in-out infinite alternate;
+}
+
+@keyframes brandOrbitRotateA {
+  from { transform: rotate3d(1, 0.3, 0, 18deg) rotateZ(0deg); }
+  to   { transform: rotate3d(1, 0.3, 0, 18deg) rotateZ(360deg); }
+}
+@keyframes brandOrbitRotateB {
+  from { transform: rotate3d(1, 0, 0.4, -22deg) rotateZ(0deg); }
+  to   { transform: rotate3d(1, 0, 0.4, -22deg) rotateZ(-360deg); }
+}
+@keyframes brandOrbitRotateC {
+  from { transform: rotate3d(0.4, 1, 0, 12deg) rotateZ(0deg); }
+  to   { transform: rotate3d(0.4, 1, 0, 12deg) rotateZ(360deg); }
+}
+@keyframes brandOrbitRotateD {
+  from { transform: rotate3d(1, 0.5, 0, -8deg) rotateZ(0deg); }
+  to   { transform: rotate3d(1, 0.5, 0, -8deg) rotateZ(-360deg); }
+}
+@keyframes brandOrbitRotateE {
+  from { transform: rotate3d(0.6, 0.6, 0, 28deg) rotateZ(0deg); }
+  to   { transform: rotate3d(0.6, 0.6, 0, 28deg) rotateZ(360deg); }
+}
+
+@keyframes brandOrbitBreathe1 {
+  0%   { opacity: 0.35; border-width: 1px; }
+  100% { opacity: 0.7;  border-width: 1.5px; }
+}
+@keyframes brandOrbitBreathe2 {
+  0%   { opacity: 0.45; border-width: 1px; }
+  100% { opacity: 0.85; border-width: 1.5px; }
+}
+@keyframes brandOrbitBreathe3 {
+  0%   { opacity: 0.25; border-width: 1px; }
+  100% { opacity: 0.6;  border-width: 1.5px; }
+}
+@keyframes brandOrbitBreathe4 {
+  0%   { opacity: 0.35; border-width: 1px; }
+  100% { opacity: 0.65; border-width: 1.5px; }
+}
+@keyframes brandOrbitBreathe5 {
+  0%   { opacity: 0.3;  border-width: 1px; }
+  100% { opacity: 0.55; border-width: 1.5px; }
+}
+
+/* Particelle luminose sui bordi delle orbite */
+.brandParticle {
+  position: absolute;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #ffd66b;
+  box-shadow:
+    0 0 10px rgba(245, 185, 33, 0.95),
+    0 0 24px rgba(245, 185, 33, 0.6),
+    0 0 50px rgba(245, 185, 33, 0.3);
+  pointer-events: none;
+}
+
+.brandParticleA {
+  top: -3.5px;
+  left: 50%;
+  transform: translateX(-50%);
+  animation: brandParticlePulse 3s ease-in-out infinite alternate;
+}
+
+.brandParticleB {
+  bottom: -3.5px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 5px;
+  height: 5px;
+  background: #f5b921;
+  box-shadow:
+    0 0 8px rgba(245, 185, 33, 0.85),
+    0 0 18px rgba(245, 185, 33, 0.5),
+    0 0 38px rgba(245, 185, 33, 0.25);
+  animation: brandParticlePulse 4s ease-in-out infinite alternate-reverse;
+}
+
+@keyframes brandParticlePulse {
+  0%   { opacity: 0.55; filter: blur(0.3px); }
+  100% { opacity: 1;    filter: blur(0); }
+}
+
+.brandVignette {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(
+    ellipse at center,
+    transparent 50%,
+    rgba(11, 10, 8, 0.65) 100%
+  );
+}
 
 /* ----- Back button ----- */
 .backWrap {
@@ -212,5 +558,177 @@
 }
 
 .backToCredentials:hover {
+  color: var(--accent);
+}
+
+/* ============================================================
+ * OAuth buttons (Google / Apple / Microsoft)
+ * ============================================================ */
+.oauthGroup {
+  display: grid;
+  gap: var(--space-3);
+  width: 100%;
+  margin-bottom: var(--space-6);
+}
+
+.oauthBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  width: 100%;
+  height: 46px;
+  padding: 0 var(--space-4);
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-m);
+  text-decoration: none;
+  cursor: pointer;
+  transition: border-color 0.2s, background 0.2s, transform 0.15s;
+}
+
+.oauthBtn:hover {
+  border-color: rgba(245, 185, 33, 0.3);
+  background: color-mix(in oklab, var(--surface) 92%, var(--accent) 8%);
+}
+
+.oauthBtn:active {
+  transform: translateY(1px);
+}
+
+.oauthBtn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.oauthBtn svg {
+  flex-shrink: 0;
+}
+
+/* Divider "oppure" tra OAuth e form email/password */
+.divider {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin: 0 0 var(--space-6);
+  color: var(--muted);
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.divider::before,
+.divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+}
+
+/* ============================================================
+ * Checkbox (Termini & Privacy, marketing opt-in, mostra password)
+ * ============================================================ */
+.checkboxRow {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  cursor: pointer;
+  user-select: none;
+}
+
+.checkbox {
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.checkboxLabel {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.checkboxLabel a {
+  color: var(--text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  transition: color 0.2s;
+}
+
+.checkboxLabel a:hover {
+  color: var(--accent);
+}
+
+/* ============================================================
+ * Password input con occhio toggle
+ * ============================================================ */
+.passwordWrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+}
+
+.passwordWrap .input {
+  /* Spazio a destra per il bottone occhio */
+  padding-right: calc(46px + var(--space-2));
+}
+
+.passwordToggle {
+  position: absolute;
+  right: var(--space-2);
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  background: transparent;
+  border: none;
+  border-radius: var(--r-s);
+  color: var(--muted);
+  cursor: pointer;
+  transition: color 0.15s, background 0.15s;
+}
+
+.passwordToggle:hover {
+  color: var(--text);
+  background: rgba(245, 185, 33, 0.08);
+}
+
+.passwordToggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.passwordToggle svg {
+  width: 18px;
+  height: 18px;
+}
+
+/* ============================================================
+ * Forgot password link (in form Accedi, allineato a destra sotto password)
+ * ============================================================ */
+.forgotLink {
+  margin-top: calc(-1 * var(--space-1));
+  font-size: 13px;
+  text-align: right;
+}
+
+.forgotLink a {
+  color: var(--muted);
+  text-decoration: none;
+  transition: color 0.2s;
+}
+
+.forgotLink a:hover {
   color: var(--accent);
 }

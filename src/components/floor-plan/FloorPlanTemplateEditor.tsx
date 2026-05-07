@@ -1391,8 +1391,8 @@ export const FloorPlanTemplateEditor = forwardRef<FloorPlanTemplateEditorHandle,
                       <g key={o.id}>
                         <path
                           d={d}
-                          fill="rgba(212,175,55,0.2)"
-                          stroke={selectedId === o.id ? "var(--accent)" : hoveredId === o.id ? "#9ca3af" : "rgba(212,175,55,0.6)"}
+                          fill="rgba(245, 185, 33,0.2)"
+                          stroke={selectedId === o.id ? "var(--accent)" : hoveredId === o.id ? "#9ca3af" : "rgba(245, 185, 33,0.6)"}
                           strokeWidth={selectedId === o.id ? 2.4 : 1.7}
                         />
                         {selectedId === o.id && o.points.map((p, i) => (
@@ -1419,7 +1419,7 @@ export const FloorPlanTemplateEditor = forwardRef<FloorPlanTemplateEditorHandle,
                           cy={h/2}
                           rx={w/2}
                           ry={h/2}
-                          fill="rgba(212,175,55,0.2)"
+                          fill="rgba(245, 185, 33,0.2)"
                           stroke={isSelected ? "var(--accent)" : hoveredId === o.id ? "#9ca3af" : "var(--accent)"}
                           strokeWidth={isSelected ? 2.4 : 1.7}
                         />
@@ -1466,7 +1466,7 @@ export const FloorPlanTemplateEditor = forwardRef<FloorPlanTemplateEditorHandle,
                         y={0}
                         width={w}
                         height={h}
-                        fill="rgba(212,175,55,0.2)"
+                        fill="rgba(245, 185, 33,0.2)"
                         stroke={isSelected ? "var(--accent)" : hoveredId === o.id ? "#9ca3af" : "var(--accent)"}
                         strokeWidth={isSelected ? 2.4 : 1.7}
                       />

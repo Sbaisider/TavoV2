@@ -1,270 +1,210 @@
-# Tavò — Style Tokens & Design System
+# Tavò — Style Tokens & Design System (v2)
 
-**Purpose:** Extract and document the global visual style used across the site for reuse in a full rewrite. Read-only reference; no refactors.
+**Purpose.** Single reference for the Tavò design system: colors, typography, spacing, components, and layout shells. Updated 2026-05-07 with palette **v2** (amber + warm-dark) and **density toggle**.
 
-**Single source of truth:** The design system is defined in **plain CSS** (no Tailwind). All tokens and patterns live in `src/app/globals.css` and font setup in `src/app/layout.tsx`. There is **no** `tailwind.config.*`, no `components.json` (no shadcn/ui), and no separate theme files.
+**Single source of truth.**
+
+| Surface | Path |
+|---|---|
+| **Web tokens (CSS)** | `src/app/globals.css` |
+| **Web fonts** | `src/app/layout.tsx` (Inter + Space Grotesk via `next/font/google`) |
+| **Mobile tokens (TS)** | `apps/mobile/src/theme/{colors,spacing,typography,ThemeProvider}.ts` |
+| **Density boot script** | `src/app/components/DensityScript.tsx` |
+| **Density toggle UI** | `src/app/impostazioni/aspetto/page.tsx` |
+
+There is **no** Tailwind config and **no** shadcn/ui. All styling is plain CSS via tokens, with React Native `StyleSheet` + theme on mobile.
 
 ---
 
-## 1. Where the design system is defined
+## 1. Theme
 
-| Source | Path | Role |
-|--------|------|------|
-| **Global CSS (tokens + patterns)** | `src/app/globals.css` | All CSS variables, base styles, typography, layout, buttons, cards, nav, modals, dashboard nav, marquee, etc. |
-| **Root layout (fonts)** | `src/app/layout.tsx` | Loads Inter and Space Grotesk via `next/font/google` and assigns `--font-sans`, `--font-display`. **Note:** The font variable classes are not currently applied to `<body>`, so custom fonts may not be active unless applied elsewhere. |
-| **Admin layout** | `src/app/app/admin/admin.module.css` | Uses tokens from globals.css only (`--space-4`, `--line`, `--r-l`, `--shadow-1`); defines `.row`, `.rowBetween`, `.grid`, `.banner`, and input-in-row. |
+- **Mode:** dark only — "Warm Dark Amber". No light mode, no theme switcher.
+- **Density:** two modes (`comoda` default, `compact` opt-in). Toggle at `/impostazioni/aspetto`. Persisted in `localStorage` under key `tavo-density`. Applied as `data-density="compact"` on `<html>` by `DensityScript` before paint to avoid FOUC.
 
 ---
 
-## 2. Tokens (exact values)
+## 2. Tokens
 
 ### 2.1 Colors
 
-Defined in `:root` in `src/app/globals.css` (lines 4–23). Additional colors appear only as hardcoded values in the same file or inline in components.
+Defined in `:root` of `src/app/globals.css`. Mirrored in `apps/mobile/src/theme/colors.ts`.
 
-| Token | Value | Where defined | Notes |
-|-------|--------|----------------|--------|
-| **Background / surface** | | | |
-| `--bg` | `#0a0b10` | globals.css `:root` | Page background |
-| `--bg-elev` | `#0e1018` | globals.css `:root` | Elevated panels, header, marquee items; fallback in code: `#0f1116` |
-| `--surface` | `#111422` | globals.css `:root` | Card background |
-| **Text** | | | |
-| `--text` | `#e8eaf1` | globals.css `:root` | Primary text |
-| `--muted` | `#a6adc8` | globals.css `:root` | Secondary/muted text |
-| **Border / line** | | | |
-| `--line` | `#1d2233` | globals.css `:root` | Borders, dividers |
-| **Brand / accent** | | | |
-| `--accent` | `#d4af37` | globals.css `:root` | Primary accent (ocra/gold) |
-| `--accent-2` | `#f4d774` | globals.css `:root` | Lighter accent (gradient end) |
-| **Ocra (alternate)** | | | |
-| `--ocra` | `#F2C14E` | globals.css (fallback in `.btn-ocra-circle` and dashboard nav) | Not in `:root`; used as `var(--ocra, #F2C14E)` |
-| **Destructive** | | | |
-| (none) | `#ff6b6b` | globals.css `.btn-danger` | Hardcoded; no `--danger` in `:root` |
-| **Semantic danger (used but not in :root)** | | | |
-| `--danger` | — | Not defined | Used with fallbacks: `#e74c3c`, `#dc3545`, `#ff4444`, `#c00` |
-| `--danger-bg` | — | Not defined | Used with fallback `#fee` |
+#### Brand · amber (logo)
+| Token | Hex | Role |
+|---|---|---|
+| `--accent` | `#f5b921` | Primary brand (logo color) |
+| `--accent-2` | `#ffc73d` | Lighter, gradient end, hover highlight |
+| `--accent-deep` | `#d49b0a` | Pressed, deep border |
+| `--accent-ink` | `#2a1a02` | Text on amber background |
+| `--accent-glow` | `rgba(245,185,33,.28)` | Default glow shadow |
+| `--accent-glow-strong` | `rgba(245,185,33,.45)` | Hover glow |
+| `--ocra` | `#f5b921` | Retro-compat alias of `--accent` |
 
-**Hardcoded colors in globals.css (not tokens):**
+#### Backgrounds · warm-dark
+| Token | Hex | Role |
+|---|---|---|
+| `--bg` | `#0b0a08` | Page background |
+| `--bg-elev` | `#131210` | Elevated surface (header, button default) |
+| `--surface` | `#1a1814` | Card surface |
+| `--surface-2` | `#221f18` | Inner surface (input, KPI cards) |
 
-- Panel gradient: `#121528` → `#0e1222` (panel, banner, layout.module.css)
-- Button default bg: `#131828`
-- Input bg: `#0f1322`
-- Primary button text: `#0b0b0b`
-- Icon: `#fff`
-- Modal backdrop: `rgba(10, 10, 15, 0.55)`
-- Header / glass: `rgba(10,12,20,.45)`
-- Accent glow: `rgba(212,175,55,.35)` / `.18` / `.28` / `.45` / `.5`
-- Danger button: `#ff6b6b`, shadow `rgba(255, 107, 107, …)`
-- Ocra circle: `#F2C14E`, shadow `rgba(242,193,78,…)`
-- Disco/decorative gradients: cyan `rgba(0,229,255,.28)`, purple `rgba(122,60,255,.26)`, pink `rgba(255,70,110,.18)`, orange `rgba(255,190,60,.16)`, gold conic/radial
+#### Borders / lines
+| Token | Hex | Role |
+|---|---|---|
+| `--line` | `#2c281f` | Default border |
+| `--line-strong` | `#3d3729` | Emphasized border, hover |
 
----
+#### Text
+| Token | Hex | Role |
+|---|---|---|
+| `--text` | `#f5f1e8` | Primary text |
+| `--muted` | `#a39b89` | Secondary text |
+| `--subtle` | `#6f6856` | Hints, placeholders, disabled |
+
+#### Semantic (full set — gap risolto rispetto a v1)
+| Token | Hex | Role |
+|---|---|---|
+| `--success` / `--success-bg` | `#34c77a` / `#0f2a1c` | Stato OK, conferma |
+| `--warning` / `--warning-bg` | `#ff9526` / `#2a1a08` | Avvisi, soglie |
+| `--danger` / `--danger-bg` | `#f26a5a` / `#2a0f0c` | Errori, distruttivi |
+| `--info` / `--info-bg` | `#5bb6e0` / `#0c1f2a` | Info neutra |
 
 ### 2.2 Typography
 
-| Token / class | Value | Where defined |
-|---------------|--------|----------------|
-| **Font families** | | |
-| `--font-sans` | Set by Next.js Inter (variable class) | layout.tsx: `Inter({ variable: "--font-sans" })` |
-| `--font-display` | Set by Next.js Space Grotesk (variable class) | layout.tsx: `Space_Grotesk({ variable: "--font-display" })` |
-| body fallback | `system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif` | globals.css `body` |
-| **Headings** | | |
-| `.h1` | font-weight 800, letter-spacing -0.02em, font-size clamp(38px, 6.2vw, 72px), line-height 1.02, font-family var(--font-display, var(--font-sans)) | globals.css |
-| `.h2` | font-weight 700, letter-spacing -0.01em, font-size clamp(24px, 3.2vw, 40px), line-height 1.08, font-family var(--font-display, var(--font-sans)) | globals.css |
-| **Body / utility** | | |
-| `.lead` | font-size clamp(16px, 2vw, 20px), line-height 1.7, color var(--muted) | globals.css |
-| `.small` | font-size 13.5px, color var(--muted) | globals.css |
-| **Misc** | | |
-| FAQ summary | 15px | globals.css `.faq summary` |
-| FAQ body | 12.5px, line-height 1.55, color var(--muted) | globals.css `.faq p, .faq .lead` |
-| `.label` | 12px, color var(--muted) | globals.css (auth/form) |
+- **Font sans (body):** Inter — `var(--font-sans)`
+- **Font display (h1/h2/h3):** Space Grotesk — `var(--font-display)`
+- Both caricati via `next/font/google` in `src/app/layout.tsx` e applicati su `<html>` via class `${inter.variable} ${spaceGrotesk.variable}` → cascading attivo nel body.
 
-**Note:** `.h4` is used in at least one place (e.g. pr/page) but is **not** defined in globals.css.
+| Class | Size / weight |
+|---|---|
+| `.h1` | 800, clamp(38, 6.2vw, 72), letter-spacing -0.02em |
+| `.h2` | 700, clamp(24, 3.2vw, 40), letter-spacing -0.01em |
+| `.h3` | 600, clamp(18, 2.2vw, 22), letter-spacing -0.005em |
+| `.h4` | 600, 17px (definita in v2 — gap risolto) |
+| `.lead` | clamp(16, 2vw, 20), `var(--muted)` |
+| `.small` | 13.5px, `var(--muted)` |
+| `.label` | `var(--density-text-label)` (12 / 11 compact), `var(--muted)` |
+| `.eyebrow` | 11px, 500, uppercase 0.08em, `var(--subtle)` (nuovo in v2) |
 
----
+### 2.3 Spacing
 
-### 2.3 Spacing scale
+| Variable | Value |
+|---|---|
+| `--space-1` | 4 |
+| `--space-2` | 8 |
+| `--space-3` | 12 |
+| `--space-4` | 16 |
+| `--space-5` | 20 (nuovo — supporta `.stack-md`) |
+| `--space-6` | 24 |
+| `--space-8` | 32 |
+| `--space-10` | 40 |
+| `--space-12` | 56 |
+| `--space-16` | 80 |
+| `--space-20` | 112 |
 
-All in `:root`, `src/app/globals.css`:
+Stack helpers:
+- `.stack-sm > * + *` → `--space-3`
+- `.stack-md > * + *` → `--space-5` (nuovo, gap risolto)
+- `.stack > * + *` → `--space-6`
+- `.stack-lg > * + *` → `--space-8`
 
-| CSS variable | Value |
-|--------------|--------|
-| `--space-1` | 4px |
-| `--space-2` | 8px |
-| `--space-3` | 12px |
-| `--space-4` | 16px |
-| `--space-6` | 24px |
-| `--space-8` | 32px |
-| `--space-10` | 40px |
-| `--space-12` | 56px |
-| `--space-16` | 80px |
-| `--space-20` | 112px |
+### 2.4 Radius / shadows / layout
 
-**Gap:** `.stack-sm` = `var(--space-3)`, `.stack` = `var(--space-6)`, `.stack-lg` = `var(--space-8)`. **`.stack-md` is used widely in the app but not defined** in globals.css (recommend defining e.g. `--space-5: 20px` and `.stack-md > * + * { margin-top: var(--space-5) }` in rewrite).
+- `--r-s` 10, `--r-m` 14, `--r-l` 18, `--r-xl` 24
+- `--shadow-1` `0 10px 28px rgba(0,0,0,.45)` — `--shadow-2` `0 20px 60px rgba(0,0,0,.55)`
+- `--container` 1200px
 
----
+### 2.5 Density (nuovo in v2)
 
-### 2.4 Border radius
+Default `comoda`. `:root[data-density="compact"]` overrides:
 
-| CSS variable | Value |
-|--------------|--------|
-| `--r-s` | 10px |
-| `--r-m` | 14px |
-| `--r-l` | 18px |
-| `--r-xl` | 24px |
+| Token | Comoda | Compact |
+|---|---|---|
+| `--density-card-pad` | clamp(16, 2vw, 20) | 12 |
+| `--density-row-pad-y` / `-x` | 12 / 16 | 8 / 12 |
+| `--density-text-body` | 14 | 13 |
+| `--density-text-label` | 12 | 11 |
+| `--density-nav-pad-y` / `-x` | 8 / 12 | 6 / 10 |
+| `--density-h-row` | 44 | 36 |
 
-**Other radii (hardcoded in globals.css):** 999px (pill buttons, inputs), 9999px (circle buttons), 16px (modal-card), 27px (dashboard dropdown bottom corners via `--dd-radius`), 10px (dropdown nav-link-item), 6px (table-action-btn). **`--dd-radius`** and **`--dd-gap`** are in `:root` (dashboard dropdown): `--dd-radius: 27px`, `--dd-gap: 15.1px`.
-
----
-
-### 2.5 Shadows / elevation
-
-| Token | Value |
-|-------|--------|
-| `--shadow-1` | `0 10px 28px rgba(0,0,0,.35)` |
-| `--shadow-2` | `0 20px 60px rgba(0,0,0,.45)` |
-
-**Hardcoded in globals.css:**  
-- Primary button: `0 10px 34px rgba(212,175,55,.28)`  
-- Nav btn hover: `0 0 18px rgba(212,175,55,.45), 0 10px 34px rgba(212,175,55,.28)`  
-- Modal: `0 24px 60px rgba(0,0,0,0.45), inset 0 1px 0 rgba(255,255,255,0.06)`  
-- Danger: `0 6px 24px rgba(255, 107, 107, 0.35)`, hover `0 10px 28px …`, active `0 3px 10px …`  
-- Ocra circle: `0 4px 18px rgba(242,193,78,.35)`, hover `0 6px 24px …`  
-- Nav icon btn: inset `0 -1px 0 rgba(255,255,255,0.06)`, hover `0 8px 24px rgba(0,0,0,0.35)`  
-- Dashboard dropdown: `0 16px 40px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.06)`  
-- Clickable card hover: `0 4px 12px rgba(0, 0, 0, 0.2)`
+I componenti (`.navLink`, `.label`, table rows, ecc) consumano queste variabili e si adattano automaticamente quando `data-density` cambia.
 
 ---
 
-### 2.6 Container & breakpoints
-
-| Token / name | Value |
-|--------------|--------|
-| `--container` | 1200px |
-
-**Breakpoints (media queries in globals.css only):**
-
-- `640px`: mobile nav switch, marquee item width
-- `768px`: grid-2/3/4 columns, dashboard dropdown max-width
-- `1024px`: piantina toolbar single row
-
-**Other width constants:**  
-- Auth card: max-width 480px, padding 28px 32px  
-- Contatti card: max-width 760px  
-- Modal: min-width 420px, max-width 92vw  
-- Dropdown: min-width max(240px, 100%), max-width min(560px, 92vw); on mobile min(92vw, 520px)  
-- Marquee item: min(520px, 40vw); mobile 82vw
-
----
-
-## 3. Reusable UI patterns
+## 3. UI patterns
 
 ### 3.1 Buttons
 
-| Class | Description | Key styles (source: globals.css) |
-|-------|-------------|----------------------------------|
-| `.btn` | Default secondary | height 46px, padding 0 20px, border-radius 999px, border 1px var(--line), background #131828, color var(--text), font-weight 700; hover translateY(-1px), filter brightness(1.05) |
-| `.btn-primary` | Primary CTA | border transparent, background linear-gradient(180deg, var(--accent), var(--accent-2)), color #0b0b0b, box-shadow accent glow |
-| `.btn-danger` | Destructive | background #ff6b6b, color #111, border 0, box-shadow red glow; hover/active states |
-| `.btn-ocra-circle` | Round icon button | 48×48px, border-radius 9999px, background var(--ocra, #F2C14E), color #111 |
-| `.nav-btn` | Nav primary (Accedi, Registrati) | height 40px, padding 0 18px, pill, gradient accent, color #0b0b0b |
-| `.nav-action` | Text-style nav (e.g. Logout) | transparent bg, var(--text), font-weight 600, hover accent + glow |
-| `.nav-icon-btn` | Icon-only nav | 40×40px, circle, bg rgba(255,255,255,0.06), hover bg rgba(255,255,255,0.1) |
-| `.table-action-btn` | Small table action | 22×22px, border-radius 6px, bg rgba(255,255,255,0.1), hover accent |
-| `.table-action-btn--danger:hover` | Danger table action | bg rgba(255, 107, 107, 0.35), color #ff6b6b |
+| Class | Look |
+|---|---|
+| `.btn` | secondario, 46px, pill, bordo `--line`, bg `--bg-elev` |
+| `.btn-primary` | gradient `--accent-2 → --accent`, testo `--accent-ink`, glow |
+| `.btn-danger` | bg `--danger`, testo `#2a0a06`, glow rosso |
+| `.btn-ocra-circle` | 48×48 cerchio amber per icona action |
+| `.nav-btn` | pill 40px gradient amber per CTA navbar marketing |
+| `.nav-action` | testuale per logout/secondari |
+| `.nav-icon-btn` | 40×40 cerchio neutrale per icone topbar |
+
+### 3.2 Status pills (nuovo in v2)
+
+Uniformano i badge di stato in tabelle e liste:
+
+| Class | Mappatura |
+|---|---|
+| `.pill .pill-success` | success |
+| `.pill .pill-warning` | warning |
+| `.pill .pill-danger` | danger |
+| `.pill .pill-info` | info |
+| `.pill .pill-accent` | brand amber |
+| `.pill .pill-neutral` | grigio neutro |
+
+### 3.3 Inputs / cards / panels / modals
+
+`.input` (pill, focus glow amber), `.card` (`--surface` + `--shadow-1`), `.card-body` (padding density-aware, gap risolto), `.panel` (gradient warm), `.glass` (blur warm), `.faq`, `.modal-backdrop` + `.modal-card` (vivono in moduli locali).
 
 ---
 
-### 3.2 Inputs & forms
+## 4. Dashboard shell (Linear/Vercel-style)
 
-| Class | Description |
-|-------|-------------|
-| `.input` | height 46px, padding 0 16px, border-radius 999px, border 1px var(--line), background #0f1322, color #e8eaf1; focus: border-color var(--accent), box-shadow 0 0 0 3px rgba(212,175,55,.18) |
-| `.label` | font-size 12px, color var(--muted) |
-| `.field` | display grid, gap 8px |
-| `.form-grid` | display grid, gap var(--space-4) |
-| `.auth-card` | max-width 480px, margin auto, padding 28px 32px |
+**Componente:** `src/app/app/club/ClubCollapsibleShell.tsx` (riusato, esteso in v2).
 
----
+**Struttura:** sidebar fissa 240px collassabile + topbar.
 
-### 3.3 Cards, panels, glass
+| Pezzo | File |
+|---|---|
+| Shell | `ClubCollapsibleShell.tsx` |
+| Sidebar nav | `ClubNav.tsx` (icone via `NavIcons.tsx`, sezioni "Operativo" / "Struttura", placeholder "Magazzino" / "Analytics" con badge `presto`) |
+| Topbar search ⌘K | `SearchBar.tsx` (placeholder UI, command-palette logic future) |
+| Account / switcher / toast | `ClubAccountMenu.tsx` / `ClubSpaceSwitcher.tsx` / `ClubToastHost.tsx` |
+| Stili | `club.module.css` (sezione "Dashboard refinements" in coda — search, navIcon, pillBadge, etc) |
 
-| Class | Description |
-|-------|-------------|
-| `.card` | background var(--surface), border 1px var(--line), border-radius var(--r-xl), box-shadow var(--shadow-1) |
-| `.panel` | padding clamp(24px, 3vw, 40px), border 1px var(--line), border-radius var(--r-xl), background linear-gradient(180deg, #121528 0%, #0e1222 100%) |
-| `.glass` | background rgba(10,12,20,.45), backdrop-filter saturate(160%) blur(8px), border, border-radius var(--r-xl), box-shadow var(--shadow-1), padding clamp(16px, 2.4vw, 20px) |
-| `.card-body` | **Not defined in globals.css**; used as a structural wrapper (no token styles). |
-| `.clickable-card` | cursor pointer; hover opacity 0.92, translateY(-2px), box-shadow |
+**Sidebar voci attuali (cliccabili):**
+- Operativo: Dashboard · Serate · Tavoli · Cambusa (espandibile: Ordini serata · Storico ordini)
+- Placeholder (`presto`): Magazzino · Analytics
+- Struttura: Sedi · Piantine · Richiesta piantina
 
-Layout module: `.banner` uses panel-like gradient, var(--line), var(--r-l), var(--shadow-1), var(--space-3) var(--space-4).
+L'**area autenticata `/app/admin`** ha shell separato (`AdminLayout` + `AdminNav`); l'**area `/app` root** ha solo header (`AppHeader`). Entrambe ereditano la palette dai token globali (cascade), nessun refactor strutturale serve a quel livello.
 
----
-
-### 3.4 Modals
-
-| Class | Description |
-|-------|-------------|
-| `.modal-backdrop` | fixed inset 0, background rgba(10, 10, 15, 0.55), backdrop-filter blur(6px) saturate(110%), z-index 40 |
-| `.modal-card` | fixed, z-index 50, centered (top 50% left 50% translate -50% -50%), min-width 420px, max-width 92vw, padding 16px 16px 14px, border-radius 16px, box-shadow (see 2.5) |
-
-Often used together: `className="glass modal-card"` with a sibling `.modal-backdrop`.
+**`/discoteche`** è pagina pubblica: prende solo la nuova palette via cascade, layout libero (vetrina).
 
 ---
 
-### 3.5 Tables
+## 5. Mobile
 
-No dedicated table component in globals.css. Table-related patterns:
+`apps/mobile/src/theme/colors.ts` espone le **stesse** chiavi cromatiche del web (camelCase: `bgElev`, `surface2`, `lineStrong`, semantic complete con `*Bg`). Aliases `accentLight` e `primaryTextOnAccent` mantenuti per non rompere `PrimaryButton.tsx` esistente.
 
-- `.table-action-btn` / `.table-action-btn--danger` (see Buttons).
-- Tables in app use ad-hoc styles and tokens (e.g. var(--line), var(--bg-elev)).
-
----
-
-### 3.6 Sidebar / header layout
-
-| Element | Key constants |
-|--------|----------------|
-| **Site header** | sticky top 0, z-index 100; background rgba(10,12,20,.45), backdrop-filter saturate(160%) blur(8px), border-bottom 1px var(--line) |
-| **Navbar** | height 68px (64px on max-width 640px), flex, align center, justify space-between, gap 16px |
-| **Nav center** | absolute left 50% translateX(-50%), gap 24px |
-| **Nav right** | margin-left auto, gap 16px |
-| **Dashboard nav** | `.dashboard-nav`: flex, gap 24px; dropdown uses `--dd-radius`, `--dd-gap`, min/max width (see 2.6) |
-| **Mobile nav** | Burger 42×42px, fixed top 10px right 14px, z-index 1002; overlay z 1000, drawer z 1001, right 12px top 74px, width min(92vw, 360px) |
+Il toggle densità non è esposto su mobile (RN ha già list density nativa).
 
 ---
 
-### 3.7 Other patterns
+## 6. Cosa è cambiato rispetto a v1 (changelog rapido)
 
-- **Link / focus:** `a` inherit color, no underline; hover opacity .92. `:focus-visible` outline 2px solid var(--accent), offset 2px.
-- **Nav link / tile:** `.nav-link`, `.tile`: color var(--text), hover color var(--accent) + text-shadow glow.
-- **Reveal animation:** `.reveal` opacity 0 translateY(12px); `.reveal.in` opacity 1 transform none; transition 0.6s.
-- **Section:** `.section` padding var(--space-20) 0; `.section-sm` padding var(--space-12) 0; section[id] scroll-margin-top 84px.
-- **Marquee:** `.marquee`, `.marquee-viewport`, `.marquee-track`, `.marquee-item` (border-radius var(--r-l), border var(--line), bg var(--bg-elev), shadow var(--shadow-1)); duration via `--marquee-duration: 30s`.
-
----
-
-## 4. Which theme is used in production
-
-- **One theme only:** dark (“Dark Disco w/ Refractions”). No light mode or theme switcher.
-- **Production pages** use: `globals.css` tokens and classes (`.card`, `.panel`, `.glass`, `.btn`, `.btn-primary`, `.input`, `.stack-sm`/`.stack`/`.stack-lg`, `.container`, `.site-header`, `.dashboard-nav`, `.modal-backdrop`, `.modal-card`, etc.).
-- **Fonts:** Inter and Space Grotesk are configured in `layout.tsx` with `--font-sans` and `--font-display`, but the variable classes are not applied to `<body>` in the root layout, so the effective body font may be the CSS fallback (system-ui) unless a child layout adds the font class.
+- Palette: dal blu-nero `#0a0b10` + ocra antico `#d4af37` → warm-dark `#0b0a08` + amber logo `#f5b921`
+- Aggiunti token mancanti: `--danger`, `--danger-bg`, `--space-5`, `.stack-md`, `.h4`, `.h3`, `.eyebrow`, `.card-body`, `.pill-*`, `--surface-2`, `--line-strong`, `--subtle`, `--success/warning/info` con bg
+- Sistema **density** introdotto (`data-density="compact"` + variabili `--density-*`)
+- DashboardShell rifinito Linear/Vercel: icone in sidebar, sezioni divise, search ⌘K, placeholder "Magazzino" / "Analytics"
+- Mobile: theme allineato 1:1 al web, gradient `Screen.tsx` warm-dark, nav header colors da palette v2
 
 ---
 
-## 5. How to re-apply in the rewrite
-
-1. **Single source of truth:** Keep one file (e.g. `globals.css` or a dedicated `tokens.css`) that defines all variables under `:root`. Optionally add missing semantic tokens: `--danger`, `--danger-bg`, `--ocra` (if you keep the alternate ocra), and a consistent `--space-5` for `.stack-md`.
-2. **Tailwind (if you introduce it):** Map Tailwind theme to these CSS variables so utilities stay consistent:
-   - `colors`: map `background`, `surface`, `border`, `text`, `muted`, `accent`, etc. to `var(--bg)`, `var(--surface)`, `var(--line)`, `var(--text)`, `var(--muted)`, `var(--accent)`.
-   - `borderRadius`: `var(--r-s)` … `var(--r-xl)` (+ pill/circle as needed).
-   - `spacing`: use the same px scale or map to `var(--space-1)` … `var(--space-20)`.
-   - `boxShadow`: map to `var(--shadow-1)`, `var(--shadow-2)` and any accent/danger shadows you promote to tokens.
-   - `fontFamily`: `sans` → `var(--font-sans)`, `display` → `var(--font-display)`.
-3. **Fonts:** In the root layout, apply the Next.js font variable classes to `<body>` (e.g. `className={inter.variable}` or both `inter` and `display` variables) so `--font-sans` and `--font-display` are actually set.
-4. **Components:** Rebuild button variants, inputs, cards, modals, and nav from the class definitions above, using the same CSS variables so a single change in `:root` updates the whole app.
-5. **Gaps to fix:** Define `--danger`, `--danger-bg`, and `.stack-md` (e.g. `--space-5: 20px`); optionally define `.card-body` padding if you want it consistent; add `.h4` if you keep using it.
-
----
-
-*Generated from the Tavò codebase; no code changes except this doc.*
+*Fonte: codebase Tavò. Aggiornato 2026-05-07.*

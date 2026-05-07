@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Inter, Space_Grotesk } from "next/font/google";
 import "./globals.css";
+import { DensityScript } from "./components/DensityScript";
 
 const inter = Inter({
   variable: "--font-sans",
@@ -24,6 +25,9 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="it" className={`${inter.variable} ${spaceGrotesk.variable}`}>
+      <head>
+        <DensityScript />
+      </head>
       <body>{children}</body>
     </html>
   );

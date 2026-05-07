@@ -1,7 +1,7 @@
 .banner {
   padding: var(--space-3) var(--space-4);
-  background: rgba(212, 175, 55, 0.08);
-  border: 1px solid rgba(212, 175, 55, 0.25);
+  background: rgba(245, 185, 33, 0.08);
+  border: 1px solid rgba(245, 185, 33, 0.25);
   border-radius: var(--r-m);
   margin-bottom: var(--space-4);
 }

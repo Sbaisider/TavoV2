@@ -15,7 +15,7 @@
   background:
     radial-gradient(ellipse 85% 55% at 50% -8%, color-mix(in srgb, var(--accent) 14%, transparent), transparent 58%),
     radial-gradient(ellipse 50% 40% at 100% 40%, rgba(80, 60, 120, 0.12), transparent 55%),
-    radial-gradient(ellipse 45% 35% at 0% 70%, rgba(212, 175, 55, 0.06), transparent 50%);
+    radial-gradient(ellipse 45% 35% at 0% 70%, rgba(245, 185, 33, 0.06), transparent 50%);
   z-index: 0;
 }
 
@@ -70,7 +70,7 @@
   width: clamp(72px, 14vw, 100px);
   height: auto;
   opacity: 0.98;
-  filter: drop-shadow(0 12px 28px rgba(212, 175, 55, 0.18));
+  filter: drop-shadow(0 12px 28px rgba(245, 185, 33, 0.18));
 }
 
 .heroTitle {
@@ -389,7 +389,7 @@
   height: 40px;
   flex-shrink: 0;
   border-radius: var(--r-m);
-  background: rgba(212, 175, 55, 0.08);
+  background: rgba(245, 185, 33, 0.08);
   border: 1px solid color-mix(in srgb, var(--accent) 25%, var(--line));
   color: color-mix(in srgb, var(--accent) 90%, var(--muted));
 }

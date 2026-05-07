@@ -29,7 +29,7 @@ export async function sendVerificationEmail(params: SendVerificationEmailParams)
 <body style="font-family: system-ui, sans-serif; line-height: 1.6; color: #333; max-width: 520px; margin: 0 auto;">
   <p>Ciao${displayName ? ` ${displayName}` : ""},</p>
   <p>Per completare la registrazione su Tavò, clicca il link qui sotto per verificare il tuo indirizzo email:</p>
-  <p><a href="${verifyUrl}" style="color: #d4af37;">${verifyUrl}</a></p>
+  <p><a href="${verifyUrl}" style="color: #f5b921;">${verifyUrl}</a></p>
   <p>Il link scade dopo 24 ore. Se non hai richiesto questa email, puoi ignorarla.</p>
   <p>— Il team Tavò</p>
 </body>

@@ -8,10 +8,10 @@ export default function RootLayout() {
       <StatusBar style="light" />
       <Stack
         screenOptions={{
-          headerStyle: { backgroundColor: "#0e1018" },
-          headerTintColor: "#e8eaf1",
+          headerStyle: { backgroundColor: "#131210" },
+          headerTintColor: "#f5f1e8",
           headerTitleStyle: { fontWeight: "600", fontSize: 17 },
-          contentStyle: { backgroundColor: "#0a0b10" },
+          contentStyle: { backgroundColor: "#0b0a08" },
           headerShadowVisible: false,
         }}
       >

@@ -1,0 +1,189 @@
+/* Landing vetrina — layout, glow, button alignment. Uses globals.css tokens only. */
+
+.shell {
+  position: relative;
+  min-height: 100vh;
+}
+
+/* Blurred yellow glows (accent = 212,175,55). Subtle, premium. */
+.bgGlow {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  overflow: hidden;
+}
+
+.bgGlow::before,
+.bgGlow::after {
+  content: "";
+  position: absolute;
+  width: 80vmax;
+  height: 60vmax;
+  border-radius: 50%;
+  filter: blur(100px);
+  opacity: 0.2;
+}
+
+/* Top-left warm glow */
+.bgGlow::before {
+  top: -20%;
+  left: -15%;
+  background: radial-gradient(
+    circle closest-side,
+    rgba(245, 185, 33, 0.35) 0%,
+    rgba(245, 185, 33, 0.12) 40%,
+    transparent 70%
+  );
+}
+
+/* Top-right warm glow */
+.bgGlow::after {
+  top: -15%;
+  right: -20%;
+  background: radial-gradient(
+    circle closest-side,
+    rgba(245, 185, 33, 0.28) 0%,
+    rgba(245, 185, 33, 0.08) 45%,
+    transparent 70%
+  );
+}
+
+/* Optional subtle cool accent (existing palette: cyan/purple from STYLE_TOKENS) */
+.bgGlowGlobe {
+  position: absolute;
+  bottom: 10%;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 60vmax;
+  height: 40vmax;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle closest-side,
+    rgba(0, 229, 255, 0.08) 0%,
+    rgba(122, 60, 255, 0.06) 50%,
+    transparent 70%
+  );
+  filter: blur(80px);
+  pointer-events: none;
+}
+
+.page {
+  position: relative;
+  z-index: 1;
+}
+
+/* Hero: optically centered, max-width, more top padding */
+.heroCenter {
+  max-width: 720px;
+  margin-left: auto;
+  margin-right: auto;
+  text-align: center;
+}
+
+.heroLogo {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 18px;
+  opacity: 0.95;
+}
+
+.heroInner {
+  padding-top: var(--space-16);
+  padding-bottom: var(--space-8);
+}
+
+@media (min-width: 768px) {
+  .heroInner {
+    padding-top: var(--space-20);
+  }
+}
+
+/* Header CTA group — consistent 40px height, no misalignment */
+.ctaGroup {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-4);
+  line-height: 1;
+}
+
+.ctaGroup > * {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 40px;
+  line-height: 1;
+  box-sizing: border-box;
+}
+
+/* Hero CTA group — 46px to match .btn */
+.ctaGroupHero {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  line-height: 1;
+}
+
+.ctaGroupHero > * {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 46px;
+  line-height: 1;
+  box-sizing: border-box;
+}
+
+/* Step cards: equal height in grid */
+.stepCard {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: var(--space-6);
+}
+
+.stepCardContent {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+}
+
+/* Section content centered to same grid */
+.sectionWrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.sectionContent {
+  width: 100%;
+  max-width: var(--container);
+  padding-left: var(--space-4);
+  padding-right: var(--space-4);
+}
+
+/* FAQ and footer content max-width for readability */
+.faqWrap {
+  max-width: 48rem;
+  width: 100%;
+  margin-left: auto;
+  margin-right: auto;
+}
+
+.footerLinks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-6);
+  justify-content: center;
+  align-items: center;
+  line-height: 1;
+}
+
+.footerLinks > * {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}

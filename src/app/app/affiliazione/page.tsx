@@ -130,7 +130,7 @@ export default function AffiliazionePage() {
         Compila il modulo per richiedere l&apos;affiliazione del tuo locale a Tavò.
       </p>
       {status === "REJECTED" && (
-        <p className="small" style={{ marginTop: "var(--space-4)", padding: "var(--space-3)", background: "rgba(212, 175, 55, 0.1)", borderRadius: "var(--r-m)" }}>
+        <p className="small" style={{ marginTop: "var(--space-4)", padding: "var(--space-3)", background: "rgba(245, 185, 33, 0.1)", borderRadius: "var(--r-m)" }}>
           La tua precedente richiesta è stata rifiutata. Puoi inviare una nuova richiesta. Controlla le <Link href="/app/notifiche" className="nav-link">notifiche</Link> per eventuali dettagli.
         </p>
       )}

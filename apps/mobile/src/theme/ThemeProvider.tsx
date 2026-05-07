@@ -1,11 +1,12 @@
 import React, { createContext, useContext } from "react";
 import { colors } from "./colors";
-import { spacing } from "./spacing";
+import { spacing, radius } from "./spacing";
 import { typography } from "./typography";
 
 export const theme = {
   colors,
   spacing,
+  radius,
   typography,
 } as const;
 
@@ -14,11 +15,7 @@ type Theme = typeof theme;
 const ThemeContext = createContext<Theme>(theme);
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
-  return (
-    <ThemeContext.Provider value={theme}>
-      {children}
-    </ThemeContext.Provider>
-  );
+  return <ThemeContext.Provider value={theme}>{children}</ThemeContext.Provider>;
 }
 
 export function useTheme(): Theme {

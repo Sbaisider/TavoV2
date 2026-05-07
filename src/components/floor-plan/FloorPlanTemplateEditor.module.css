@@ -37,8 +37,8 @@
 
 .toolButtonActive {
   border-color: var(--accent);
-  background: rgba(212, 175, 55, 0.2);
-  box-shadow: inset 0 0 0 1px rgba(212, 175, 55, 0.2);
+  background: rgba(245, 185, 33, 0.2);
+  box-shadow: inset 0 0 0 1px rgba(245, 185, 33, 0.2);
 }
 
 .toolButtonDrawing {
@@ -180,7 +180,7 @@
 .fieldInput:focus {
   outline: none;
   border-color: var(--accent);
-  box-shadow: 0 0 0 2px rgba(212, 175, 55, 0.2);
+  box-shadow: 0 0 0 2px rgba(245, 185, 33, 0.2);
 }
 
 .inlineInput {

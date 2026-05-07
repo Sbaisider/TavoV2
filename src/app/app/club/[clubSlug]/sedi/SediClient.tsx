@@ -384,7 +384,7 @@ export function SediClient({ clubSlug, tenantId, initialLocations, canManage }: 
                   textAlign: "left",
                   border: "none",
                   cursor: "pointer",
-                  background: selectedLocationId === loc.id ? "rgba(212, 175, 55, 0.08)" : "transparent",
+                  background: selectedLocationId === loc.id ? "rgba(245, 185, 33, 0.08)" : "transparent",
                   color: selectedLocationId === loc.id ? "var(--accent)" : "var(--muted)",
                 }}
                 onClick={() => {
@@ -732,7 +732,7 @@ export function SediClient({ clubSlug, tenantId, initialLocations, canManage }: 
                         textAlign: "left",
                         border: "none",
                         cursor: "pointer",
-                        background: selectedFloorplanId === fp.id ? "rgba(212, 175, 55, 0.08)" : "transparent",
+                        background: selectedFloorplanId === fp.id ? "rgba(245, 185, 33, 0.08)" : "transparent",
                         color: selectedFloorplanId === fp.id ? "var(--accent)" : "var(--muted)",
                       }}
                       onClick={() => setSelectedFloorplanId(fp.id)}

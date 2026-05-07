@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getClubBySlug } from "@/services/public.service";
 import { ClubDetailClient } from "./ClubDetailClient";
+import home from "@/app/home.module.css";
 
 type Props = { params: Promise<{ slug: string }> };
 
@@ -21,23 +22,28 @@ export default async function ClubDetailPage({ params }: Props) {
   if (!result) notFound();
 
   return (
-    <div style={{ minHeight: "100vh", padding: "var(--space-8) var(--space-4)" }}>
+    <section className="section-sm">
       <div className="container" style={{ maxWidth: "var(--container)" }}>
+        <Link
+          href="/discoteche"
+          className="nav-link"
+          style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13, marginBottom: "var(--space-6)" }}
+        >
+          ← Tutte le discoteche
+        </Link>
+
         <header style={{ marginBottom: "var(--space-8)" }}>
-          <Link
-            href="/discoteche"
-            className="nav-link small"
-            style={{ marginBottom: "var(--space-4)", display: "inline-block" }}
-          >
-            ← Tutte le discoteche
-          </Link>
-          <h1 className="h1">{result.club.displayName}</h1>
-          <p className="lead" style={{ marginTop: "var(--space-3)", color: "var(--muted)" }}>
-            Club affiliato a Tavò
-          </p>
+          <span className={home.heroEyebrow} style={{ marginBottom: "var(--space-4)" }}>
+            <span className={home.heroEyebrowDot} aria-hidden />
+            Club affiliato
+          </span>
+          <h1 className={home.heroTitle} style={{ fontSize: "clamp(28px, 4vw, 44px)" }}>
+            {result.club.displayName}
+          </h1>
         </header>
+
         <ClubDetailClient club={result.club} prLists={result.prLists} />
       </div>
-    </div>
+    </section>
   );
 }

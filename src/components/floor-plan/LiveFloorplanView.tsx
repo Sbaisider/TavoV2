@@ -116,7 +116,7 @@ type Props = {
 const STATUS_COLORS: Record<"FREE" | "RESERVED" | "ACTIVE", string> = {
   FREE: "rgba(34, 197, 94, 0.4)",
   RESERVED: "rgba(245, 158, 11, 0.5)",
-  ACTIVE: "rgba(212, 175, 55, 0.5)",
+  ACTIVE: "rgba(245, 185, 33, 0.5)",
 };
 
 /** Chip «tavoli senza posizione»: stesso significato della mappa (FREE / RESERVED / ACTIVE). */

@@ -10,7 +10,7 @@ type ScreenProps = {
 };
 
 /**
- * Full-screen wrapper: safe area + dark gradient background (Tavò vibe).
+ * Full-screen wrapper: safe area + warm-dark gradient (Tavò palette v2).
  */
 export function Screen({ children, style }: ScreenProps) {
   const insets = useSafeAreaInsets();
@@ -18,13 +18,11 @@ export function Screen({ children, style }: ScreenProps) {
 
   return (
     <LinearGradient
-      colors={["#121528", "#0e1222", colors.bg]}
+      colors={[colors.surface, colors.bgElev, colors.bg]}
       locations={[0, 0.4, 1]}
       style={[styles.gradient, { paddingTop: insets.top, paddingBottom: insets.bottom }]}
     >
-      <View style={[styles.inner, style]}>
-        {children}
-      </View>
+      <View style={[styles.inner, style]}>{children}</View>
     </LinearGradient>
   );
 }

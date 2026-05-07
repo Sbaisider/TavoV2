@@ -1,9 +1,11 @@
 # Tavò — Roadmap Master
 
-**Versione 1.1 — 29 aprile 2026**
+**Versione 1.2 — 7 maggio 2026**
 **Documento di analisi stato + roadmap multi-piattaforma (web, desktop, iOS, Android)**
 
-> **Changelog v1.1:** Piantina dichiarata feature opzionale a pagamento (non più obbligatoria); chiarito che il Platform Admin nella piantina mette zone/oggetti ma **non** i tavoli (i tavoli li aggiunge il locale dal catalogo o nella serata); aggiunta presenza già implementata del campo PR sulla prenotazione; Magazzino riformulato come gestione **post-serata** con un solo Bar di default (rinominabile, espandibile); Pricing rimandato a fine sviluppo.
+> **Changelog v1.2 (7 mag 2026):** **UX/UI restyle** — palette ridefinita attorno al colore del logo (amber `#f5b921`) su neutri warm-dark, sostituendo la precedente palette blu-nero + ocra antico. Aggiunto sistema **densità adattiva** (toggle "comoda" / "compatta" in `/impostazioni/aspetto`, persistenza locale, applicazione pre-paint). DashboardShell allineato Linear/Vercel: icone in sidebar, sezioni "Operativo" / "Struttura", search globale ⌘K, placeholder `presto` per Magazzino e Analytics. Mobile (`apps/mobile`) allineato 1:1 al nuovo theme. Ambito: solo area autenticata; landing/marketing prendono solo la palette via cascade. Token gap risolti (`--danger`, `--space-5`, `.h4`, `.card-body`, `.eyebrow`, `.pill-*`). Vedi `docs/STYLE_TOKENS.md` per il dettaglio.
+>
+> **Changelog v1.1 (29 apr 2026):** Piantina dichiarata feature opzionale a pagamento (non più obbligatoria); chiarito che il Platform Admin nella piantina mette zone/oggetti ma **non** i tavoli (i tavoli li aggiunge il locale dal catalogo o nella serata); aggiunta presenza già implementata del campo PR sulla prenotazione; Magazzino riformulato come gestione **post-serata** con un solo Bar di default (rinominabile, espandibile); Pricing rimandato a fine sviluppo.
 
 > Questo documento è il gemello operativo del file `Tavo_Roadmap_Master.docx`. Le due versioni vanno tenute sempre allineate: ogni modifica (spostamento, completamento, aggiunta, rimozione di un task) va riflessa in entrambi i file nella stessa sessione.
 

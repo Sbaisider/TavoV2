@@ -28,7 +28,7 @@
 .backButton:hover {
   color: var(--text);
   opacity: 1;
-  text-shadow: 0 0 12px rgba(212, 175, 55, 0.35);
+  text-shadow: 0 0 12px rgba(245, 185, 33, 0.35);
 }
 
 .backButton:focus-visible {
@@ -97,13 +97,13 @@
 }
 
 .input:hover {
-  border-color: rgba(212, 175, 55, 0.25);
+  border-color: rgba(245, 185, 33, 0.25);
 }
 
 .input:focus {
   outline: none;
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px rgba(212, 175, 55, 0.18);
+  box-shadow: 0 0 0 3px rgba(245, 185, 33, 0.18);
 }
 
 .input:disabled {
@@ -156,14 +156,14 @@
   border: none;
   border-radius: 999px;
   background: linear-gradient(180deg, var(--accent), var(--accent-2));
-  box-shadow: 0 10px 34px rgba(212, 175, 55, 0.28);
+  box-shadow: 0 10px 34px rgba(245, 185, 33, 0.28);
   cursor: pointer;
   transition: transform 0.15s, box-shadow 0.2s, opacity 0.2s;
 }
 
 .submitBtn:hover:not(:disabled) {
   transform: translateY(-1px);
-  box-shadow: 0 0 18px rgba(212, 175, 55, 0.45), 0 10px 34px rgba(212, 175, 55, 0.28);
+  box-shadow: 0 0 18px rgba(245, 185, 33, 0.45), 0 10px 34px rgba(245, 185, 33, 0.28);
 }
 
 .submitBtn:active:not(:disabled) {
@@ -197,7 +197,7 @@
 
 .footer a:hover {
   color: var(--accent);
-  text-shadow: 0 0 12px rgba(212, 175, 55, 0.35);
+  text-shadow: 0 0 12px rgba(245, 185, 33, 0.35);
 }
 
 .backToCredentials {

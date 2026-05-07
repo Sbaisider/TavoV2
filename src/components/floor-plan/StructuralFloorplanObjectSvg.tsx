@@ -10,7 +10,7 @@ import { parseObjectMeta, parseLabelFontSize, polygonPointsToPathD } from "./flo
 export function StructuralFloorplanObjectSvg({ o }: { o: FloorplanObject }) {
   const strokeDefault = "var(--muted)";
   const sw = 1;
-  const structuralFill = "rgba(212,175,55,0.2)";
+  const structuralFill = "rgba(245, 185, 33,0.2)";
   const cx = o.width / 2;
   const cy = o.height / 2;
   const rot = `translate(${o.x}, ${o.y}) rotate(${o.rotation} ${cx} ${cy})`;

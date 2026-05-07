@@ -1,14 +1,7 @@
 /* Directory discoteche pubblica — layout e schede */
 
 .page {
-  min-height: 100vh;
-  padding: var(--space-8) 0 var(--space-16);
-}
-
-@media (min-width: 768px) {
-  .page {
-    padding-top: var(--space-10);
-  }
+  /* deprecated: il layout /discoteche ora gestisce shell + padding */
 }
 
 .containerWide {

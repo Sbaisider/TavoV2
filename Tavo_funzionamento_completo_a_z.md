@@ -1,10 +1,16 @@
 # Tavò — Funzionamento completo dalla A alla Z
 
-**Versione 1.1 — 30 aprile 2026**
+**Versione 1.2 — 7 maggio 2026**
 **Documento operativo sintetico ma completo: prodotto, ruoli, flussi, dati, API, sicurezza, live event, Cambusa, Magazzino, analytics e roadmap. Preparato per orientare sviluppo, QA, onboarding e decisioni di prodotto senza dover sacrificare un capretto al caos dei gestionali.**
 
 > Questo documento è il gemello operativo del file `Tavo_funzionamento_completo_a_z.docx` e descrive la spec funzionale del prodotto. Le due versioni vanno tenute sempre allineate. È inoltre legato alla `Tavo_Roadmap_Master.{md,docx}`: ogni cambiamento funzionale qui dentro deve riflettersi nella roadmap, e viceversa.
 
+> **Changelog v1.2 (7 mag 2026):**
+> - **Identità visiva** ridefinita attorno al colore del logo (amber `#f5b921`) con neutri warm-dark; theme dark unico, nessun light mode. Vedi `docs/STYLE_TOKENS.md`.
+> - Nuova area **Impostazioni → Aspetto** (`/impostazioni/aspetto`): toggle **densità interfaccia** ("comoda" default vs "compatta" per chi sta in console durante la serata). Preferenza salvata localmente (per dispositivo) e applicata prima del paint.
+> - Dashboard del locale (area autenticata) allineata al pattern **Linear/Vercel**: sidebar fissa con icone, sezioni divise (Operativo / Struttura), placeholder `presto` per Magazzino e Analytics, topbar con search globale `⌘K`.
+> - App **mobile** (`apps/mobile`) allineata 1:1 al nuovo theme web (theme TS `colors / spacing / typography`, gradient warm-dark in `Screen`).
+>
 > **Changelog v1.1 (30 apr 2026):**
 > - Piantina dichiarata feature **opzionale** del piano premium (non obbligatoria) — §6 aggiornata.
 > - Chiarito che il Platform Admin nella piantina disegna **solo zone, bancone, dancefloor, decorazioni**: i tavoli li aggiunge il locale (catalogo strutturale o tavoli extra serata) — §5 e §6 aggiornate.

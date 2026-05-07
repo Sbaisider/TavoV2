@@ -5,6 +5,7 @@ import { ClubAccountMenu } from "./ClubAccountMenu";
 import { ClubNav } from "./ClubNav";
 import { ClubSpaceSwitcher } from "./ClubSpaceSwitcher";
 import { ClubToastHost } from "./ClubToastHost";
+import { SearchBar } from "./SearchBar";
 import styles from "./club.module.css";
 
 const STORAGE_KEY = "tavo-club-sidebar-collapsed";
@@ -69,6 +70,9 @@ export function ClubCollapsibleShell({ clubSlug, clubName, children }: Props) {
               Menu
             </span>
           </button>
+        </div>
+        <div className={styles.clubHeaderCenter}>
+          <SearchBar />
         </div>
         <ClubAccountMenu />
       </header>

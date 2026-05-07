@@ -526,7 +526,7 @@ export function ClubFloorplanEditor({
         const isLocked = o.isLocked;
         const strokeDefault = isLocked ? "var(--muted)" : isSelected ? "var(--accent)" : "var(--line)";
         const sw = isSelected ? 2 : 1;
-        const structuralFill = "rgba(212,175,55,0.2)";
+        const structuralFill = "rgba(245, 185, 33,0.2)";
         const cx = o.width / 2;
         const cy = o.height / 2;
         const rot = `translate(${o.x}, ${o.y}) rotate(${o.rotation} ${cx} ${cy})`;

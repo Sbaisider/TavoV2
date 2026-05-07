@@ -88,12 +88,12 @@
 
 .navLinkActive {
   color: var(--accent);
-  background: rgba(212, 175, 55, 0.08);
+  background: rgba(245, 185, 33, 0.08);
 }
 
 .navLinkActive:hover {
   color: var(--accent);
-  background: rgba(212, 175, 55, 0.12);
+  background: rgba(245, 185, 33, 0.12);
 }
 
 /* Dashboard cards */

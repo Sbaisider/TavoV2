@@ -22,12 +22,14 @@ export async function upsertPendingUserByEmail(
       passwordHash: data.passwordHash,
       displayName: data.displayName,
       createdAt: data.createdAt,
+      marketingOptIn: data.marketingOptIn ?? false,
     })
     .onConflictDoUpdate({
       target: pendingUsers.email,
       set: {
         passwordHash: data.passwordHash,
         displayName: data.displayName,
+        marketingOptIn: data.marketingOptIn ?? false,
       },
     });
 

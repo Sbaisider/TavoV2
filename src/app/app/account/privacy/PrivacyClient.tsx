@@ -1,11 +1,73 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import styles from "../account.module.css";
 
+type AuditEntry = {
+  action: string;
+  entityType: string;
+  entityId: string | null;
+  createdAt: string;
+};
+
+const ACTION_LABELS: Record<string, string> = {
+  "auth.login": "Accesso effettuato",
+  "auth.logout": "Disconnessione",
+  "auth.password_changed": "Password modificata",
+  "auth.email_changed": "Email modificata",
+  "auth.email_change_requested": "Richiesta cambio email",
+  "auth.2fa_enabled": "2FA attivata",
+  "auth.2fa_disabled": "2FA disattivata",
+  "auth.recovery_codes_regenerated": "Codici di backup rigenerati",
+  "auth.oauth_linked": "Provider OAuth collegato",
+  "auth.oauth_unlinked": "Provider OAuth scollegato",
+  "auth.profile_updated": "Profilo aggiornato",
+  "auth.account_exported": "Dati esportati",
+  "auth.account_deleted": "Account eliminato",
+};
+
+function formatAuditAction(action: string): string {
+  return ACTION_LABELS[action] ?? action;
+}
+
+function formatAuditDate(iso: string): string {
+  try {
+    return new Date(iso).toLocaleString("it-IT", {
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  } catch {
+    return iso;
+  }
+}
+
 export default function PrivacyClient({ isOauthOnly }: { isOauthOnly: boolean }) {
   const router = useRouter();
+
+  /* ---------------- Audit log personale ---------------- */
+  const [auditEntries, setAuditEntries] = useState<AuditEntry[]>([]);
+  const [auditLoading, setAuditLoading] = useState(true);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/me/audit-log?limit=50", { credentials: "include" })
+      .then((r) => r.json())
+      .then((j) => {
+        if (cancelled) return;
+        if (j?.ok && Array.isArray(j.data?.entries)) setAuditEntries(j.data.entries);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setAuditLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   /* ---------------- Export ---------------- */
   function handleExport() {
@@ -76,6 +138,36 @@ export default function PrivacyClient({ isOauthOnly }: { isOauthOnly: boolean })
             Scarica i miei dati (.json)
           </button>
         </div>
+      </section>
+
+      {/* Audit log personale */}
+      <section className={styles.card}>
+        <div className={styles.cardHead}>
+          <div>
+            <h2 className={styles.cardTitle}>Le tue ultime azioni</h2>
+            <p className={styles.cardDesc}>
+              Storico delle ultime 50 azioni eseguite con il tuo account (modifiche profilo, sicurezza, OAuth, accessi).
+              Trasparente per GDPR e utile per debug.
+            </p>
+          </div>
+        </div>
+
+        {auditLoading ? (
+          <p className={styles.fieldHint}>Caricamento…</p>
+        ) : auditEntries.length === 0 ? (
+          <p className={styles.fieldHint}>
+            Nessuna azione registrata. Lo storico inizia da ora — modifiche al profilo e accessi compariranno qui.
+          </p>
+        ) : (
+          <div className={styles.auditList}>
+            {auditEntries.map((e, i) => (
+              <div key={`${e.createdAt}-${i}`} className={styles.auditRow}>
+                <span className={styles.auditAction}>{formatAuditAction(e.action)}</span>
+                <span className={styles.auditMeta}>{formatAuditDate(e.createdAt)}</span>
+              </div>
+            ))}
+          </div>
+        )}
       </section>
 
       {/* Danger zone */}

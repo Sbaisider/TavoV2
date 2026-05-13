@@ -1,7 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import styles from "./account.module.css";
 
 type InitialUser = {
@@ -25,11 +26,28 @@ function getInitials(name: string): string {
 }
 
 export default function ProfileClient({ initialUser }: { initialUser: InitialUser }) {
+  const searchParams = useSearchParams();
   const [displayName, setDisplayName] = useState(initialUser.displayName);
   const [phone, setPhone] = useState(initialUser.phone ?? "");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
+
+  // Cambio email
+  const [emailChangeOpen, setEmailChangeOpen] = useState(false);
+  const [newEmail, setNewEmail] = useState("");
+  const [emailSaving, setEmailSaving] = useState(false);
+  const [emailMessage, setEmailMessage] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
+
+  // Banner ritorno da cambio email completato
+  const [emailChangedBanner, setEmailChangedBanner] = useState(false);
+  useEffect(() => {
+    if (searchParams.get("email_changed") === "1") setEmailChangedBanner(true);
+  }, [searchParams]);
+
+  // Resend email verifica
+  const [resendLoading, setResendLoading] = useState(false);
+  const [resendSent, setResendSent] = useState(false);
 
   const initials = getInitials(displayName);
   const dirty =
@@ -68,17 +86,73 @@ export default function ProfileClient({ initialUser }: { initialUser: InitialUse
     }
   }
 
+  async function handleRequestEmailChange(e: React.FormEvent) {
+    e.preventDefault();
+    setEmailMessage(null);
+    if (!newEmail.trim() || newEmail.trim() === initialUser.email) {
+      setEmailMessage({ kind: "err", text: "Inserisci un nuovo indirizzo email diverso da quello attuale." });
+      return;
+    }
+    setEmailSaving(true);
+    try {
+      const res = await fetch("/api/me/email/request-change", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ newEmail: newEmail.trim().toLowerCase() }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.ok) {
+        setEmailMessage({ kind: "err", text: json?.error?.message ?? "Errore nella richiesta" });
+        return;
+      }
+      setEmailMessage({
+        kind: "ok",
+        text: `Ti abbiamo inviato un link di conferma a ${newEmail.trim().toLowerCase()}. Clicca il link per completare il cambio email (scade in 1 ora).`,
+      });
+      setNewEmail("");
+    } catch {
+      setEmailMessage({ kind: "err", text: "Errore di connessione" });
+    } finally {
+      setEmailSaving(false);
+    }
+  }
+
+  async function handleResendVerify() {
+    if (!initialUser.email) return;
+    setResendLoading(true);
+    try {
+      const res = await fetch("/api/auth/email/resend", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ email: initialUser.email }),
+      });
+      const json = await res.json().catch(() => null);
+      if (json?.ok) setResendSent(true);
+    } finally {
+      setResendLoading(false);
+    }
+  }
+
   return (
     <>
-      {/* Profilo summary card */}
+      {/* Header sezione */}
       <header className={styles.contentHeader}>
         <span className={styles.contentEyebrow}>Profilo</span>
         <h1 className={styles.contentTitle}>Il tuo profilo</h1>
         <p className={styles.contentLead}>
-          Gestisci i tuoi dati personali, l&apos;email registrata e l&apos;avatar che gli altri vedono nei locali a cui sei collegato.
+          Gestisci i tuoi dati personali, l&apos;email registrata e lo stato dell&apos;account.
         </p>
       </header>
 
+      {emailChangedBanner && (
+        <div role="status" className={styles.fieldOkBox}>
+          Email aggiornata correttamente. Le prossime comunicazioni Tavò arriveranno al nuovo indirizzo.
+        </div>
+      )}
+
+      {/* Profilo summary card con badge cliccabili */}
       <section className={styles.profileSummary} aria-label="Riepilogo profilo">
         <span className={styles.profileAvatar} aria-hidden>
           {initials}
@@ -93,10 +167,16 @@ export default function ProfileClient({ initialUser }: { initialUser: InitialUse
                 Email verificata
               </span>
             ) : (
-              <span className={`${styles.profileBadge} ${styles.profileBadgeWarn}`}>
+              <button
+                type="button"
+                className={`${styles.profileBadge} ${styles.profileBadgeWarn} ${styles.profileBadgeAction}`}
+                onClick={handleResendVerify}
+                disabled={resendLoading || resendSent}
+                title="Click per ricevere un nuovo link di verifica"
+              >
                 <span className={styles.profileBadgeDot} />
-                Email da verificare
-              </span>
+                {resendSent ? "Link inviato" : resendLoading ? "Invio…" : "Email da verificare"}
+              </button>
             )}
             {initialUser.totpEnabled ? (
               <span className={`${styles.profileBadge} ${styles.profileBadgeOk}`}>
@@ -104,13 +184,19 @@ export default function ProfileClient({ initialUser }: { initialUser: InitialUse
                 2FA attiva
               </span>
             ) : (
-              <span className={styles.profileBadge}>2FA non attiva</span>
+              <Link
+                href="/app/account/sicurezza"
+                className={`${styles.profileBadge} ${styles.profileBadgeAction}`}
+              >
+                <span className={styles.profileBadgeDot} />
+                Attiva 2FA →
+              </Link>
             )}
           </div>
         </div>
       </section>
 
-      {/* Form profilo */}
+      {/* Form informazioni personali */}
       <form className={styles.card} onSubmit={handleSave} noValidate>
         <div className={styles.cardHead}>
           <div>
@@ -152,22 +238,6 @@ export default function ProfileClient({ initialUser }: { initialUser: InitialUse
           </div>
         </div>
 
-        <div className={styles.field}>
-          <label htmlFor="email" className={styles.label}>
-            Email
-          </label>
-          <input
-            id="email"
-            type="email"
-            value={initialUser.email}
-            className={styles.input}
-            readOnly
-          />
-          <span className={styles.fieldHint}>
-            Per modificare l&apos;email contatta il supporto. La modifica self-service è in roadmap.
-          </span>
-        </div>
-
         {error && <div role="alert" className={styles.fieldErrorBox}>{error}</div>}
         {success && (
           <div role="status" className={styles.fieldOkBox}>
@@ -196,54 +266,78 @@ export default function ProfileClient({ initialUser }: { initialUser: InitialUse
         </div>
       </form>
 
-      {/* Accessi rapidi */}
-      <div className={styles.shortcutsGrid}>
-        <Link href="/app/account/sicurezza" className={styles.shortcutCard}>
-          <span className={styles.shortcutIcon} aria-hidden>
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
-              <path d="M12 22s8-4.35 8-11V5l-8-3-8 3v6c0 6.65 8 11 8 11z" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
-            </svg>
-          </span>
-          <span className={styles.shortcutBody}>
-            <span className={styles.shortcutLabel}>Sicurezza</span>
-            <span className={styles.shortcutDesc}>Cambia password, attiva 2FA, gestisci provider OAuth.</span>
-          </span>
-        </Link>
-        <Link href="/app/account/notifiche" className={styles.shortcutCard}>
-          <span className={styles.shortcutIcon} aria-hidden>
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
-              <path d="M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
-          </span>
-          <span className={styles.shortcutBody}>
-            <span className={styles.shortcutLabel}>Notifiche</span>
-            <span className={styles.shortcutDesc}>Decidi cosa ricevere via email e in app.</span>
-          </span>
-        </Link>
-        <Link href="/app/account/locali" className={styles.shortcutCard}>
-          <span className={styles.shortcutIcon} aria-hidden>
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
-              <path d="M3 21V8l7-3v16M10 21V11l11-3v13" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
-            </svg>
-          </span>
-          <span className={styles.shortcutBody}>
-            <span className={styles.shortcutLabel}>Locali e ruoli</span>
-            <span className={styles.shortcutDesc}>I tenant a cui sei collegato e il tuo ruolo.</span>
-          </span>
-        </Link>
-        <Link href="/app/account/privacy" className={styles.shortcutCard}>
-          <span className={styles.shortcutIcon} aria-hidden>
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
-              <rect x="4" y="11" width="16" height="10" rx="2" stroke="currentColor" strokeWidth="1.5" />
-              <path d="M8 11V7a4 4 0 018 0v4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-            </svg>
-          </span>
-          <span className={styles.shortcutBody}>
-            <span className={styles.shortcutLabel}>Privacy e dati</span>
-            <span className={styles.shortcutDesc}>Esporta i tuoi dati o elimina l&apos;account.</span>
-          </span>
-        </Link>
-      </div>
+      {/* Cambio email */}
+      <section className={styles.card}>
+        <div className={styles.cardHead}>
+          <div>
+            <h2 className={styles.cardTitle}>Indirizzo email</h2>
+            <p className={styles.cardDesc}>
+              L&apos;email attuale è <strong style={{ color: "var(--text)" }}>{initialUser.email}</strong>.
+              Per cambiarla riceverai un link di conferma al nuovo indirizzo.
+            </p>
+          </div>
+        </div>
+
+        {!emailChangeOpen ? (
+          <div className={styles.actionsRow}>
+            <button
+              type="button"
+              className={styles.btnSecondary}
+              onClick={() => {
+                setEmailChangeOpen(true);
+                setEmailMessage(null);
+              }}
+            >
+              Cambia email
+            </button>
+          </div>
+        ) : (
+          <form onSubmit={handleRequestEmailChange} noValidate style={{ display: "flex", flexDirection: "column", gap: "var(--space-3)" }}>
+            <div className={styles.field}>
+              <label htmlFor="newEmail" className={styles.label}>
+                Nuova email
+              </label>
+              <input
+                id="newEmail"
+                type="email"
+                autoComplete="off"
+                value={newEmail}
+                onChange={(e) => setNewEmail(e.target.value)}
+                className={styles.input}
+                placeholder="nuova@example.com"
+                required
+              />
+              <span className={styles.fieldHint}>
+                Il link di verifica arriva al nuovo indirizzo. La modifica diventa effettiva solo dopo la conferma.
+              </span>
+            </div>
+            {emailMessage && (
+              <div
+                role={emailMessage.kind === "err" ? "alert" : "status"}
+                className={emailMessage.kind === "err" ? styles.fieldErrorBox : styles.fieldOkBox}
+              >
+                {emailMessage.text}
+              </div>
+            )}
+            <div className={styles.actionsRow}>
+              <button type="submit" className={styles.btnPrimary} disabled={emailSaving || !newEmail.trim()}>
+                {emailSaving ? "Invio…" : "Invia link di conferma"}
+              </button>
+              <button
+                type="button"
+                className={styles.btnSecondary}
+                onClick={() => {
+                  setEmailChangeOpen(false);
+                  setNewEmail("");
+                  setEmailMessage(null);
+                }}
+              >
+                Annulla
+              </button>
+            </div>
+          </form>
+        )}
+      </section>
     </>
   );
 }

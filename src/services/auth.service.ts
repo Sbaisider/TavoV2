@@ -16,10 +16,18 @@ import * as pendingUsersRepo from "@/repos/pendingUsers.repo";
 import * as emailVerificationTokensRepo from "@/repos/emailVerificationTokens.repo";
 import * as oauthAccountsRepo from "@/repos/oauthAccounts.repo";
 import * as passwordResetTokensRepo from "@/repos/passwordResetTokens.repo";
+import * as emailChangeRequestsRepo from "@/repos/emailChangeRequests.repo";
+import * as recoveryCodesRepo from "@/repos/recoveryCodes.repo";
+import * as loginHistoryRepo from "@/repos/loginHistory.repo";
+import { recordAuthEvent } from "@/repos/auditLog.repo";
 import { createSessionToken } from "@/lib/auth";
 import { generateSecureToken, encryptPlaintext, decryptCiphertext } from "@/lib/crypto";
 import { hashToken } from "@/lib/tokens";
-import { sendVerificationEmail, sendPasswordResetEmail } from "@/lib/mailer";
+import {
+  sendVerificationEmail,
+  sendPasswordResetEmail,
+  sendEmailChangeVerificationEmail,
+} from "@/lib/mailer";
 import type { OAuthProvider } from "@/lib/oauth/providers";
 import { db, sqliteDb } from "@/db";
 import { users, tenants, memberships, pendingUsers, emailVerificationTokens } from "@/db/schema";
@@ -51,6 +59,10 @@ export const AuthErrorCode = {
   OAUTH_LINK_NEEDS_VERIFICATION: "OAUTH_LINK_NEEDS_VERIFICATION",
   OAUTH_PROVIDER_EMAIL_UNVERIFIED: "OAUTH_PROVIDER_EMAIL_UNVERIFIED",
   PASSWORD_RESET_TOKEN_INVALID: "PASSWORD_RESET_TOKEN_INVALID",
+  EMAIL_CHANGE_TOKEN_INVALID: "EMAIL_CHANGE_TOKEN_INVALID",
+  EMAIL_CHANGE_EMAIL_TAKEN: "EMAIL_CHANGE_EMAIL_TAKEN",
+  RECOVERY_CODE_INVALID: "RECOVERY_CODE_INVALID",
+  TWO_FA_NOT_ENABLED: "TWO_FA_NOT_ENABLED",
 } as const;
 
 export type AuthErrorCode = (typeof AuthErrorCode)[keyof typeof AuthErrorCode];
@@ -70,11 +82,16 @@ const registerSchema = z.object({
   displayName: z.string().min(1, "Nome richiesto").transform((s) => s.trim()),
   email: z.string().email("Email non valida").transform((s) => s.trim().toLowerCase()),
   password: z.string().min(8, "Password almeno 8 caratteri"),
+  /** Termini & Privacy: obbligatorio. Validato a true per accettare la registrazione. */
+  acceptTerms: z.boolean().refine((v) => v === true, "Devi accettare Termini e Privacy"),
+  /** Marketing opt-in: facoltativo, default false. */
+  acceptMarketing: z.boolean().optional().default(false),
 });
 
 const loginSchema = z.object({
   email: z.string().email("Email non valida").transform((s) => s.trim().toLowerCase()),
   password: z.string().min(1, "Password richiesta"),
+  rememberMe: z.boolean().optional().default(false),
 });
 
 export type RegisterResult = {
@@ -88,7 +105,7 @@ export async function register(input: z.infer<typeof registerSchema>): Promise<R
     const msg = Object.values(first).flat().join(" ") || "Dati non validi";
     throw new AuthError(AuthErrorCode.VALIDATION_ERROR, msg, parsed.error.flatten());
   }
-  const { displayName, email, password } = parsed.data;
+  const { displayName, email, password, acceptMarketing } = parsed.data;
 
   const existingUser = await usersRepo.findByEmail(email);
   if (existingUser) throw new AuthError(AuthErrorCode.EMAIL_EXISTS, "Email già registrata");
@@ -104,6 +121,7 @@ export async function register(input: z.infer<typeof registerSchema>): Promise<R
     passwordHash,
     displayName,
     createdAt: nowMs,
+    marketingOptIn: acceptMarketing,
   });
 
   await emailVerificationTokensRepo.createToken({
@@ -139,6 +157,8 @@ export type LoginResult =
       sessionToken: string;
       redirectTo: string;
       twoFactorRequired?: false;
+      /** True se l'utente ha selezionato "Ricordami" → cookie 30gg invece di 7gg. */
+      rememberMe?: boolean;
     }
   | {
       twoFactorRequired: true;
@@ -152,7 +172,7 @@ export async function login(input: z.infer<typeof loginSchema>): Promise<LoginRe
     const msg = Object.values(first).flat().join(" ") || "Dati non validi";
     throw new AuthError(AuthErrorCode.VALIDATION_ERROR, msg, parsed.error.flatten());
   }
-  const { email, password } = parsed.data;
+  const { email, password, rememberMe } = parsed.data;
 
   const user = await usersRepo.findByEmail(email);
   if (!user) throw new AuthError(AuthErrorCode.INVALID_CREDENTIALS, "Email o password non validi");
@@ -176,19 +196,23 @@ export async function login(input: z.infer<typeof loginSchema>): Promise<LoginRe
   const isAdmin = await platformAdminsRepo.isPlatformAdmin(user.id);
   if (isAdmin) {
     await usersRepo.resetFailedLoginAndSetLastLogin(user.id);
-    const sessionToken = await createSessionToken({
-      uid: user.id,
-      email: user.email,
-      name: user.displayName,
-      tenantId: "system",
-      role: "admin",
-    });
+    const sessionToken = await createSessionToken(
+      {
+        uid: user.id,
+        email: user.email,
+        name: user.displayName,
+        tenantId: "system",
+        role: "admin",
+      },
+      { rememberMe }
+    );
     return {
       user: { id: user.id, email: user.email, displayName: user.displayName },
       tenant: { id: "system", name: "Admin", slug: "admin", type: "club" },
       role: "admin",
       sessionToken,
       redirectTo: "/app/admin",
+      rememberMe,
     };
   }
 
@@ -203,19 +227,23 @@ export async function login(input: z.infer<typeof loginSchema>): Promise<LoginRe
 
   if (membershipsList.length === 0) {
     await usersRepo.resetFailedLoginAndSetLastLogin(user.id);
-    const sessionToken = await createSessionToken({
-      uid: user.id,
-      email: user.email,
-      name: user.displayName,
-      tenantId: "system",
-      role: "customer",
-    });
+    const sessionToken = await createSessionToken(
+      {
+        uid: user.id,
+        email: user.email,
+        name: user.displayName,
+        tenantId: "system",
+        role: "customer",
+      },
+      { rememberMe }
+    );
     return {
       user: { id: user.id, email: user.email, displayName: user.displayName },
       tenant: { id: "system", name: "Customer", slug: "customer", type: "personal" },
       role: "customer",
       sessionToken,
       redirectTo: "/app",
+      rememberMe,
     };
   }
 
@@ -235,18 +263,23 @@ export async function login(input: z.infer<typeof loginSchema>): Promise<LoginRe
       consumedAt: null,
       createdAt: now,
     });
+    // NB: rememberMe non e' propagato al flusso 2FA (il challenge non ha campo
+    // dedicato). I user con 2FA mantengono sessione default 7gg.
     return { twoFactorRequired: true as const, challengeId };
   }
 
   await usersRepo.resetFailedLoginAndSetLastLogin(user.id);
 
-  const sessionToken = await createSessionToken({
-    uid: user.id,
-    email: user.email,
-    name: user.displayName,
-    tenantId: tenant.id,
-    role: chosen.role,
-  });
+  const sessionToken = await createSessionToken(
+    {
+      uid: user.id,
+      email: user.email,
+      name: user.displayName,
+      tenantId: tenant.id,
+      role: chosen.role,
+    },
+    { rememberMe }
+  );
 
   return {
     user: { id: user.id, email: user.email, displayName: user.displayName },
@@ -259,6 +292,7 @@ export async function login(input: z.infer<typeof loginSchema>): Promise<LoginRe
     role: chosen.role,
     sessionToken,
     redirectTo: "/app",
+    rememberMe,
   };
 }
 
@@ -268,12 +302,20 @@ export type Verify2FAResult = {
   role: string;
   sessionToken: string;
   redirectTo: string;
+  /** Quale metodo e' stato usato per superare il 2FA — utile per recordLogin dalla route. */
+  method: "password" | "recovery_code";
 };
 
-const verify2faSchema = z.object({
-  challengeId: z.string().uuid(),
-  code: z.string().length(6, "Codice a 6 cifre"),
-});
+const verify2faSchema = z
+  .object({
+    challengeId: z.string().uuid(),
+    code: z.string().optional(),
+    recoveryCode: z.string().optional(),
+  })
+  .refine((d) => Boolean(d.code || d.recoveryCode), {
+    message: "Inserisci un codice 2FA o un codice di backup",
+    path: ["code"],
+  });
 
 export async function verify2fa(input: z.infer<typeof verify2faSchema>): Promise<Verify2FAResult> {
   const parsed = verify2faSchema.safeParse(input);
@@ -281,7 +323,7 @@ export async function verify2fa(input: z.infer<typeof verify2faSchema>): Promise
     const msg = parsed.error.flatten().fieldErrors.code?.join(" ") || "Codice non valido";
     throw new AuthError(AuthErrorCode.VALIDATION_ERROR, msg);
   }
-  const { challengeId, code } = parsed.data;
+  const { challengeId, code, recoveryCode } = parsed.data;
 
   const challenge = await authChallengesRepo.findById(challengeId);
   if (!challenge || challenge.type !== "2fa") {
@@ -299,16 +341,28 @@ export async function verify2fa(input: z.infer<typeof verify2faSchema>): Promise
     throw new AuthError(AuthErrorCode.TWO_FACTOR_INVALID, "Configurazione 2FA non valida.");
   }
 
-  let secret: string;
-  try {
-    secret = decryptCiphertext(user.totpSecretEnc);
-  } catch {
-    throw new AuthError(AuthErrorCode.TWO_FACTOR_INVALID, "Configurazione 2FA non valida.");
-  }
-
-  const result = await verify({ token: code, secret });
-  if (!result.valid) {
-    throw new AuthError(AuthErrorCode.TWO_FACTOR_INVALID, "Codice non valido.");
+  // Branch: recovery code (fallback) o TOTP standard?
+  let methodUsed: "password" | "recovery_code" = "password";
+  if (recoveryCode) {
+    const ok = await useRecoveryCode(user.id, recoveryCode);
+    if (!ok) {
+      throw new AuthError(AuthErrorCode.RECOVERY_CODE_INVALID, "Codice di backup non valido o già usato.");
+    }
+    methodUsed = "recovery_code";
+  } else {
+    if (!code || code.length !== 6 || !/^\d{6}$/.test(code)) {
+      throw new AuthError(AuthErrorCode.VALIDATION_ERROR, "Codice a 6 cifre richiesto");
+    }
+    let secret: string;
+    try {
+      secret = decryptCiphertext(user.totpSecretEnc);
+    } catch {
+      throw new AuthError(AuthErrorCode.TWO_FACTOR_INVALID, "Configurazione 2FA non valida.");
+    }
+    const result = await verify({ token: code, secret });
+    if (!result.valid) {
+      throw new AuthError(AuthErrorCode.TWO_FACTOR_INVALID, "Codice non valido.");
+    }
   }
 
   await authChallengesRepo.consumeChallenge(challengeId);
@@ -329,6 +383,7 @@ export async function verify2fa(input: z.infer<typeof verify2faSchema>): Promise
       role: "admin",
       sessionToken,
       redirectTo: "/app/admin",
+      method: methodUsed,
     };
   }
 
@@ -355,6 +410,7 @@ export async function verify2fa(input: z.infer<typeof verify2faSchema>): Promise
       role: "customer",
       sessionToken,
       redirectTo: "/app",
+      method: methodUsed,
     };
   }
 
@@ -378,6 +434,7 @@ export async function verify2fa(input: z.infer<typeof verify2faSchema>): Promise
     role: chosen.role,
     sessionToken,
     redirectTo: "/app",
+    method: methodUsed,
   };
 }
 
@@ -556,10 +613,10 @@ export async function verifyEmail(token: string): Promise<VerifyEmailResult> {
       // 3. Get pending user (must exist for valid signup)
       const pending = sqliteDb
         .prepare(
-          `SELECT id, email, password_hash, display_name FROM pending_users WHERE id = ?`
+          `SELECT id, email, password_hash, display_name, marketing_opt_in FROM pending_users WHERE id = ?`
         )
         .get(tokenRow.pending_user_id) as
-        | { id: string; email: string; password_hash: string; display_name: string }
+        | { id: string; email: string; password_hash: string; display_name: string; marketing_opt_in: number | null }
         | undefined;
       if (!pending) throw { [sentinel]: "INVALID" as ClaimFailureStatus };
 
@@ -568,6 +625,7 @@ export async function verifyEmail(token: string): Promise<VerifyEmailResult> {
       const membershipId = randomUUID();
       const nowIso = new Date().toISOString();
       const personalSlug = `u-${userId}`;
+      const marketingOptInAt = pending.marketing_opt_in ? now : null;
 
       // 4. Insert users -> tenant -> membership -> delete pending_user
       stepFailed = STEP.INSERT_USERS;
@@ -576,8 +634,9 @@ export async function verifyEmail(token: string): Promise<VerifyEmailResult> {
           `INSERT INTO users (
           id, email, password_hash, display_name, phone, created_at, disabled_at,
           email_verified_at, email_verify_token_hash, email_verify_token_expires_at,
-          totp_enabled, totp_secret_enc, totp_verified_at, failed_login_count, locked_until, last_login_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          totp_enabled, totp_secret_enc, totp_verified_at, failed_login_count, locked_until, last_login_at,
+          marketing_opt_in_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         )
         .run(
           userId,
@@ -595,7 +654,8 @@ export async function verifyEmail(token: string): Promise<VerifyEmailResult> {
           null,
           0,
           null,
-          null
+          null,
+          marketingOptInAt
         );
 
       stepFailed = STEP.INSERT_TENANT;
@@ -672,6 +732,7 @@ export async function twoFAEnable(userId: string, code: string): Promise<void> {
   const result = await verify({ token: code, secret });
   if (!result.valid) throw new AuthError(AuthErrorCode.TWO_FACTOR_INVALID, "Codice non valido.");
   await usersRepo.setTotpEnabled(userId, true);
+  await recordAuthEvent(userId, "auth.2fa_enabled");
 }
 
 export async function twoFADisable(userId: string, code: string): Promise<void> {
@@ -688,6 +749,7 @@ export async function twoFADisable(userId: string, code: string): Promise<void> 
   const result = await verify({ token: code, secret });
   if (!result.valid) throw new AuthError(AuthErrorCode.TWO_FACTOR_INVALID, "Codice non valido.");
   await usersRepo.setTotpEnabled(userId, false);
+  await recordAuthEvent(userId, "auth.2fa_disabled");
 }
 
 /* ============================================================
@@ -769,6 +831,7 @@ export async function oauthLogin(input: OAuthLoginInput): Promise<LoginResult> {
       createdAt: now,
       lastUsedAt: now,
     });
+    await recordAuthEvent(userByEmail.id, "auth.oauth_linked", { provider });
     return buildLoginResultForUser(userByEmail.id);
   }
 
@@ -806,6 +869,7 @@ export async function oauthLogin(input: OAuthLoginInput): Promise<LoginResult> {
     createdAt: nowMs,
     lastUsedAt: nowMs,
   });
+  await recordAuthEvent(newUserId, "auth.oauth_linked", { provider, firstSignup: true });
 
   return buildLoginResultForUser(newUserId);
 }
@@ -1045,6 +1109,7 @@ export async function changePassword(
   await usersRepo.updatePassword(user.id, passwordHash);
   // Best-effort: invalida tutti i token reset esistenti (sanitario).
   await passwordResetTokensRepo.invalidateAllForUser(user.id, Date.now());
+  await recordAuthEvent(user.id, "auth.password_changed");
 }
 
 const updateProfileSchema = z.object({
@@ -1080,6 +1145,9 @@ export async function updateProfile(
     displayName: parsed.data.displayName,
     phone: parsed.data.phone === undefined ? undefined : parsed.data.phone || null,
   });
+  await recordAuthEvent(user.id, "auth.profile_updated", {
+    changedFields: Object.keys(parsed.data),
+  });
 }
 
 const deleteAccountSchema = z.object({
@@ -1112,4 +1180,204 @@ export async function deleteAccount(
   }
 
   await usersRepo.softDelete(user.id, new Date().toISOString());
+  await recordAuthEvent(user.id, "auth.account_deleted");
+}
+
+/* ============================================================
+ * Email change (con verifica sul nuovo indirizzo)
+ * ============================================================ */
+
+const requestEmailChangeSchema = z.object({
+  newEmail: z.string().email("Email non valida").transform((s) => s.trim().toLowerCase()),
+});
+
+/**
+ * Genera token cambio email e invia il link al NUOVO indirizzo.
+ * Anti-enumeration: ritorna successo silenziosamente se la nuova email e' gia'
+ * presa da un altro utente, ma non spedisce l'email (logga lato server).
+ */
+export async function requestEmailChange(
+  userId: string,
+  input: z.infer<typeof requestEmailChangeSchema>
+): Promise<void> {
+  const parsed = requestEmailChangeSchema.safeParse(input);
+  if (!parsed.success) {
+    throw new AuthError(AuthErrorCode.VALIDATION_ERROR, "Email non valida");
+  }
+  const { newEmail } = parsed.data;
+
+  const user = await usersRepo.findById(userId);
+  if (!user || user.disabledAt) {
+    throw new AuthError(AuthErrorCode.INVALID_CREDENTIALS, "Utente non valido");
+  }
+  if (user.email === newEmail) {
+    throw new AuthError(AuthErrorCode.VALIDATION_ERROR, "Stesso indirizzo email corrente");
+  }
+
+  // Check email gia' usata da un altro utente
+  const existing = await usersRepo.findByEmail(newEmail);
+  if (existing && existing.id !== userId) {
+    // Soft-fail: rispondiamo ok ma non spediamo l'email.
+    console.warn("[auth] requestEmailChange: target email already taken", { userId, newEmail });
+    return;
+  }
+
+  const now = Date.now();
+  const expiresAt = now + 60 * 60 * 1000; // 1h
+  const token = generateSecureToken(32);
+  const tokenHash = hashToken(token);
+
+  await emailChangeRequestsRepo.createRequest({
+    id: randomUUID(),
+    userId: user.id,
+    newEmail,
+    tokenHash,
+    expiresAt,
+    usedAt: null,
+    createdAt: now,
+  });
+
+  const baseUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
+  const verifyUrl = `${baseUrl}/api/auth/email/change/verify?token=${encodeURIComponent(token)}`;
+  try {
+    await sendEmailChangeVerificationEmail({
+      to: newEmail,
+      verifyUrl,
+      displayName: user.displayName,
+      currentEmail: user.email,
+    });
+  } catch (err) {
+    console.error("[auth] sendEmailChangeVerificationEmail failed:", err);
+  }
+  await recordAuthEvent(user.id, "auth.email_change_requested", { to: newEmail });
+}
+
+/** Conferma il cambio email: token valido + nuova email ancora libera → aggiorna users.email. */
+export async function confirmEmailChange(token: string): Promise<{ userId: string; newEmail: string }> {
+  const tokenHash = hashToken(token);
+  const row = await emailChangeRequestsRepo.findByTokenHash(tokenHash);
+  if (!row) throw new AuthError(AuthErrorCode.EMAIL_CHANGE_TOKEN_INVALID, "Link non valido");
+  if (row.usedAt) throw new AuthError(AuthErrorCode.EMAIL_CHANGE_TOKEN_INVALID, "Link gia' utilizzato");
+  if (row.expiresAt < Date.now()) {
+    throw new AuthError(AuthErrorCode.EMAIL_CHANGE_TOKEN_INVALID, "Link scaduto. Richiedi un nuovo cambio email.");
+  }
+
+  // Verifica race: l'email potrebbe essere stata presa da un altro utente nel frattempo.
+  const conflict = await usersRepo.findByEmail(row.newEmail);
+  if (conflict && conflict.id !== row.userId) {
+    throw new AuthError(AuthErrorCode.EMAIL_CHANGE_EMAIL_TAKEN, "Questa email e' gia' associata a un altro account");
+  }
+
+  await usersRepo.updateEmail(row.userId, row.newEmail);
+  await emailChangeRequestsRepo.markUsed(row.id, Date.now());
+  await emailChangeRequestsRepo.invalidatePendingForUser(row.userId, Date.now());
+  await recordAuthEvent(row.userId, "auth.email_changed", { newEmail: row.newEmail });
+
+  return { userId: row.userId, newEmail: row.newEmail };
+}
+
+/* ============================================================
+ * Recovery codes 2FA
+ * ============================================================ */
+
+/** Formato del codice in chiaro mostrato all'utente: 4-4 (8 caratteri base36 maiuscolo + dash). */
+function formatRecoveryCode(raw: string): string {
+  const clean = raw.replace(/[^a-z0-9]/gi, "").toUpperCase().slice(0, 8);
+  if (clean.length < 8) return clean;
+  return `${clean.slice(0, 4)}-${clean.slice(4, 8)}`;
+}
+
+/** Hash di un recovery code (case-insensitive, no dash). */
+function hashRecoveryCode(raw: string): string {
+  return hashToken(raw.replace(/[^a-z0-9]/gi, "").toUpperCase());
+}
+
+/**
+ * Genera 10 nuovi recovery codes per l'utente. Cancella i precedenti.
+ * Ritorna i codici in chiaro per essere mostrati una sola volta.
+ */
+export async function generateRecoveryCodes(userId: string): Promise<string[]> {
+  const user = await usersRepo.findById(userId);
+  if (!user || user.disabledAt) {
+    throw new AuthError(AuthErrorCode.INVALID_CREDENTIALS, "Utente non valido");
+  }
+  if (!user.totpEnabled) {
+    throw new AuthError(AuthErrorCode.TWO_FA_NOT_ENABLED, "Attiva prima la 2FA");
+  }
+
+  await recoveryCodesRepo.deleteAllForUser(userId);
+
+  const now = Date.now();
+  const plainCodes: string[] = [];
+  const rows = Array.from({ length: 10 }, () => {
+    const plain = formatRecoveryCode(generateSecureToken(8));
+    plainCodes.push(plain);
+    return {
+      id: randomUUID(),
+      userId,
+      codeHash: hashRecoveryCode(plain),
+      usedAt: null as number | null,
+      createdAt: now,
+    };
+  });
+  await recoveryCodesRepo.insertBatch(rows);
+  await recordAuthEvent(userId, "auth.recovery_codes_regenerated");
+  return plainCodes;
+}
+
+/**
+ * Usa un recovery code per completare un challenge 2FA.
+ * Ritorna true se il codice e' valido e viene consumato.
+ */
+export async function useRecoveryCode(userId: string, rawCode: string): Promise<boolean> {
+  if (!rawCode?.trim()) return false;
+  const codeHash = hashRecoveryCode(rawCode);
+  const match = await recoveryCodesRepo.findUnusedByHash(userId, codeHash);
+  if (!match) return false;
+  await recoveryCodesRepo.markUsed(match.id, Date.now());
+  return true;
+}
+
+/** Numero di recovery codes ancora utilizzabili (per UI). */
+export async function countRecoveryCodes(userId: string): Promise<number> {
+  return recoveryCodesRepo.countUnused(userId);
+}
+
+/* ============================================================
+ * Login history
+ * ============================================================ */
+
+export type LoginMethod =
+  | "password"
+  | "oauth_google"
+  | "oauth_apple"
+  | "oauth_microsoft"
+  | "recovery_code";
+
+/**
+ * Registra un evento di login (success o failure) nello storico accessi.
+ * Best-effort: non blocca il flusso di login se la write fallisce.
+ */
+export async function recordLogin(
+  userId: string,
+  method: LoginMethod,
+  context?: { ipAddress?: string | null; userAgent?: string | null; success?: boolean }
+): Promise<void> {
+  try {
+    await loginHistoryRepo.record({
+      id: randomUUID(),
+      userId,
+      loggedInAt: Date.now(),
+      method,
+      success: context?.success ?? true,
+      ipAddress: context?.ipAddress ?? null,
+      userAgent: context?.userAgent ?? null,
+    });
+  } catch (err) {
+    console.warn("[auth] recordLogin failed (best-effort)", { userId, method, err });
+  }
+}
+
+export async function getRecentLoginHistory(userId: string, limit = 20) {
+  return loginHistoryRepo.findRecentForUser(userId, limit);
 }

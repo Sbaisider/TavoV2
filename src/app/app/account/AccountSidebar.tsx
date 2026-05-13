@@ -30,12 +30,6 @@ const SECTIONS: {
     Icon: IconBell,
   },
   {
-    href: "/app/account/aspetto",
-    label: "Aspetto",
-    desc: "Densità interfaccia",
-    Icon: IconSliders,
-  },
-  {
     href: "/app/account/locali",
     label: "Locali e ruoli",
     desc: "Tenant collegati",
@@ -114,17 +108,6 @@ function IconBell() {
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden>
       <path d="M12 22a2.5 2.5 0 0 0 2.45-2h-4.9A2.5 2.5 0 0 0 12 22z" fill="currentColor" opacity="0.45" />
       <path d="M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
-function IconSliders() {
-  return (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden>
-      <path d="M4 6h12M4 12h7M4 18h16" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-      <circle cx="18" cy="6" r="2" stroke="currentColor" strokeWidth="1.4" />
-      <circle cx="13" cy="12" r="2" stroke="currentColor" strokeWidth="1.4" />
-      <circle cx="8" cy="18" r="2" stroke="currentColor" strokeWidth="1.4" />
     </svg>
   );
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import styles from "../auth.module.css";
 
 type Props = {
@@ -13,13 +13,50 @@ type Props = {
   placeholder?: string;
   /** Se true il toggle parte gia' su "show" (utile in pagine reset). */
   initialShow?: boolean;
+  /**
+   * Quando true e il campo non e' vuoto, mostra:
+   * - barra di forza password (debole / media / buona / forte)
+   * - badge Caps Lock attivo (sempre quando applicabile, anche password vuota)
+   * Default: dedotto da autoComplete === "new-password".
+   */
+  showStrength?: boolean;
 };
+
+const STRENGTH_LABELS = ["Troppo corta", "Debole", "Media", "Buona", "Forte"] as const;
+const STRENGTH_KEYS = ["weak0", "weak1", "med", "good", "strong"] as const;
+
+/**
+ * Score 0-4 della password, calcolato lato client.
+ * - 0: < 8 caratteri
+ * - 1: solo una classe di caratteri (es. solo lettere minuscole)
+ * - 2: due classi
+ * - 3: tre classi + lunghezza >= 10
+ * - 4: tutte le classi + lunghezza >= 12
+ *
+ * Non e' un cracking estimator serio (zxcvbn) — e' un hint UX.
+ */
+function scorePassword(pwd: string): number {
+  if (!pwd) return 0;
+  if (pwd.length < 8) return 0;
+  let classes = 0;
+  if (/[a-z]/.test(pwd)) classes++;
+  if (/[A-Z]/.test(pwd)) classes++;
+  if (/[0-9]/.test(pwd)) classes++;
+  if (/[^a-zA-Z0-9]/.test(pwd)) classes++;
+  if (pwd.length >= 12 && classes === 4) return 4;
+  if (pwd.length >= 10 && classes >= 3) return 3;
+  if (classes >= 2) return 2;
+  return 1;
+}
 
 /**
  * Input password con bottone occhio cliccabile a destra dentro il campo.
  * Quando l'occhio è aperto (show=true) la pupilla segue il cursore in modo
  * fluido (interpolazione lineare con requestAnimationFrame). Quando chiuso
  * (occhio barrato) la pupilla è fissa e non traccia il mouse.
+ *
+ * Se showStrength=true (o autoComplete === "new-password") mostra anche barra
+ * di forza password e warning Caps Lock attivo.
  */
 export default function PasswordInput({
   id,
@@ -30,8 +67,23 @@ export default function PasswordInput({
   minLength,
   placeholder,
   initialShow = false,
+  showStrength,
 }: Props) {
   const [show, setShow] = useState(initialShow);
+  const [capsLock, setCapsLock] = useState(false);
+  const [focused, setFocused] = useState(false);
+
+  const renderStrength = showStrength ?? autoComplete === "new-password";
+  const score = useMemo(() => scorePassword(value), [value]);
+  const strengthLabel = STRENGTH_LABELS[score] ?? "—";
+  const strengthKey = STRENGTH_KEYS[score] ?? "weak0";
+
+  function handleKey(e: React.KeyboardEvent<HTMLInputElement>) {
+    // getModifierState e' supportato su tutti i browser moderni
+    if ("getModifierState" in e) {
+      setCapsLock(e.getModifierState("CapsLock"));
+    }
+  }
 
   return (
     <div className={styles.passwordWrap}>
@@ -41,6 +93,10 @@ export default function PasswordInput({
         autoComplete={autoComplete}
         value={value}
         onChange={(e) => onChange(e.target.value)}
+        onKeyDown={handleKey}
+        onKeyUp={handleKey}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
         className={styles.input}
         required={required}
         minLength={minLength}
@@ -56,6 +112,35 @@ export default function PasswordInput({
       >
         {show ? <EyeOpenTracking /> : <EyeOffIcon />}
       </button>
+
+      {/* Caps Lock warning — visibile durante focus quando attivo */}
+      {focused && capsLock && (
+        <span className={styles.capsLockBadge} role="status" aria-live="polite">
+          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+            <path d="M12 4l8 8h-4v6H8v-6H4l8-8z" />
+          </svg>
+          Caps Lock attivo
+        </span>
+      )}
+
+      {/* Strength bar — solo per new-password e con campo non vuoto */}
+      {renderStrength && value.length > 0 && (
+        <div className={styles.strengthWrap} aria-live="polite">
+          <div className={styles.strengthBars} aria-hidden>
+            {[0, 1, 2, 3].map((i) => (
+              <span
+                key={i}
+                className={styles.strengthSegment}
+                data-active={i < Math.max(1, score) && score > 0 ? "true" : "false"}
+                data-level={strengthKey}
+              />
+            ))}
+          </div>
+          <span className={styles.strengthLabel} data-level={strengthKey}>
+            {strengthLabel}
+          </span>
+        </div>
+      )}
     </div>
   );
 }

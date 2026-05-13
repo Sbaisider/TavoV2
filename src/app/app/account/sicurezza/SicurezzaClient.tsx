@@ -19,6 +19,15 @@ type OAuthAccount = {
   lastUsedAt: number | null;
 };
 
+type LoginEntry = {
+  id: string;
+  loggedInAt: number;
+  method: string;
+  success: boolean;
+  ipAddress: string | null;
+  userAgent: string | null;
+};
+
 const PROVIDER_LABEL: Record<OAuthAccount["provider"], string> = {
   google: "Google",
   apple: "Apple",
@@ -26,7 +35,7 @@ const PROVIDER_LABEL: Record<OAuthAccount["provider"], string> = {
 };
 
 export default function SicurezzaClient({ initial }: Props) {
-  const [emailVerified, setEmailVerified] = useState(initial.emailVerified);
+  const [emailVerified] = useState(initial.emailVerified);
   const [totpEnabled, setTotpEnabled] = useState(initial.totpEnabled);
   const isOauthOnly = initial.isOauthOnly;
 
@@ -161,6 +170,91 @@ export default function SicurezzaClient({ initial }: Props) {
     }
   }
 
+  /* ---------------- Recovery codes ---------------- */
+  const [recoveryCount, setRecoveryCount] = useState<number | null>(null);
+  const [recoveryCodes, setRecoveryCodes] = useState<string[] | null>(null);
+  const [recoveryLoading, setRecoveryLoading] = useState(false);
+  const [recoveryError, setRecoveryError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!totpEnabled) {
+      setRecoveryCount(null);
+      return;
+    }
+    let cancelled = false;
+    fetch("/api/me/2fa/recovery-codes", { credentials: "include" })
+      .then((r) => r.json())
+      .then((j) => {
+        if (cancelled) return;
+        if (j?.ok && typeof j.data?.remaining === "number") setRecoveryCount(j.data.remaining);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [totpEnabled]);
+
+  async function generateRecoveryCodes() {
+    if (!confirm("Generare nuovi codici di backup? I codici esistenti saranno invalidati.")) return;
+    setRecoveryLoading(true);
+    setRecoveryError(null);
+    try {
+      const res = await fetch("/api/me/2fa/recovery-codes", {
+        method: "POST",
+        credentials: "include",
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.ok) {
+        setRecoveryError(json?.error?.message ?? "Errore nella generazione");
+        return;
+      }
+      setRecoveryCodes(json.data.codes as string[]);
+      setRecoveryCount(json.data.codes.length);
+    } catch {
+      setRecoveryError("Errore di connessione");
+    } finally {
+      setRecoveryLoading(false);
+    }
+  }
+
+  function copyRecoveryCodes() {
+    if (!recoveryCodes) return;
+    navigator.clipboard?.writeText(recoveryCodes.join("\n")).catch(() => {});
+  }
+
+  function downloadRecoveryCodes() {
+    if (!recoveryCodes) return;
+    const text = `Codici di backup Tavò\nGenerati il ${new Date().toLocaleString("it-IT")}\n\n${recoveryCodes.join("\n")}\n\nConserva questi codici in un posto sicuro. Ogni codice è monouso. Quando li avrai usati tutti, rigenerali da Account → Sicurezza.\n`;
+    const blob = new Blob([text], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `tavo-recovery-codes-${Date.now()}.txt`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  /* ---------------- Login history ---------------- */
+  const [loginHistory, setLoginHistory] = useState<LoginEntry[]>([]);
+  const [loginHistoryLoading, setLoginHistoryLoading] = useState(true);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/me/login-history?limit=10", { credentials: "include" })
+      .then((r) => r.json())
+      .then((j) => {
+        if (cancelled) return;
+        if (j?.ok && Array.isArray(j.data?.entries)) setLoginHistory(j.data.entries);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setLoginHistoryLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   /* ---------------- OAuth providers ---------------- */
   const [providers, setProviders] = useState<OAuthAccount[]>([]);
   const [providersLoading, setProvidersLoading] = useState(true);
@@ -202,7 +296,6 @@ export default function SicurezzaClient({ initial }: Props) {
     }
   }
 
-  const linkedProviders = new Set(providers.map((p) => p.provider));
   const allProviders: OAuthAccount["provider"][] = ["google", "apple", "microsoft"];
 
   return (
@@ -211,7 +304,7 @@ export default function SicurezzaClient({ initial }: Props) {
         <span className={styles.contentEyebrow}>Sicurezza</span>
         <h1 className={styles.contentTitle}>Sicurezza dell&apos;account</h1>
         <p className={styles.contentLead}>
-          Password, autenticazione a due fattori e provider OAuth collegati. Tieni il tuo account al sicuro.
+          Password, autenticazione a due fattori, codici di backup, provider OAuth e storico accessi. Tieni il tuo account al sicuro.
         </p>
       </header>
 
@@ -329,19 +422,10 @@ export default function SicurezzaClient({ initial }: Props) {
               </div>
               {totpError && <div role="alert" className={styles.fieldErrorBox}>{totpError}</div>}
               <div className={styles.actionsRow}>
-                <button
-                  type="button"
-                  onClick={handle2FADisable}
-                  className={styles.btnDanger}
-                  disabled={totpLoading || totpCode.length !== 6}
-                >
+                <button type="button" onClick={handle2FADisable} className={styles.btnDanger} disabled={totpLoading || totpCode.length !== 6}>
                   {totpLoading ? "Verifica…" : "Disattiva 2FA"}
                 </button>
-                <button
-                  type="button"
-                  className={styles.btnSecondary}
-                  onClick={() => { setTwoFAMode("idle"); setTotpCode(""); setTotpError(null); }}
-                >
+                <button type="button" className={styles.btnSecondary} onClick={() => { setTwoFAMode("idle"); setTotpCode(""); setTotpError(null); }}>
                   Annulla
                 </button>
               </div>
@@ -394,6 +478,102 @@ export default function SicurezzaClient({ initial }: Props) {
               </button>
             </div>
           </>
+        )}
+      </section>
+
+      {/* ============== Recovery codes 2FA ============== */}
+      {totpEnabled && (
+        <section className={styles.card}>
+          <div className={styles.cardHead}>
+            <div>
+              <h2 className={styles.cardTitle}>Codici di backup</h2>
+              <p className={styles.cardDesc}>
+                Codici monouso per accedere se perdi l&apos;app authenticator. Generane 10, salvali in un posto sicuro
+                (gestore password o stampa) e usali al posto del codice TOTP durante il login.
+              </p>
+            </div>
+            {recoveryCount !== null && (
+              <span className={`${styles.profileBadge} ${recoveryCount > 3 ? styles.profileBadgeOk : styles.profileBadgeWarn}`}>
+                <span className={styles.profileBadgeDot} />
+                {recoveryCount}/10 ancora validi
+              </span>
+            )}
+          </div>
+
+          {recoveryCodes ? (
+            <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-3)" }}>
+              <div className={styles.fieldOkBox}>
+                <strong style={{ color: "var(--text)" }}>Salva subito questi codici.</strong> Non potrai più vederli dopo aver chiuso o ricaricato la pagina. Ogni codice è utilizzabile una sola volta.
+              </div>
+              <div className={styles.recoveryCodesGrid}>
+                {recoveryCodes.map((c) => (
+                  <code key={c} className={styles.recoveryCodeChip}>{c}</code>
+                ))}
+              </div>
+              <div className={styles.actionsRow}>
+                <button type="button" className={styles.btnSecondary} onClick={copyRecoveryCodes}>
+                  Copia tutti
+                </button>
+                <button type="button" className={styles.btnSecondary} onClick={downloadRecoveryCodes}>
+                  Scarica .txt
+                </button>
+                <button type="button" className={styles.btnSecondary} onClick={() => setRecoveryCodes(null)}>
+                  Ho salvato i codici
+                </button>
+              </div>
+            </div>
+          ) : (
+            <>
+              {recoveryError && <div role="alert" className={styles.fieldErrorBox}>{recoveryError}</div>}
+              <div className={styles.actionsRow}>
+                <button type="button" className={styles.btnPrimary} onClick={generateRecoveryCodes} disabled={recoveryLoading}>
+                  {recoveryLoading ? "Generazione…" : recoveryCount && recoveryCount > 0 ? "Rigenera codici" : "Genera codici di backup"}
+                </button>
+                {recoveryCount === 0 && (
+                  <span className={styles.fieldHint} style={{ color: "#f8b4b4" }}>
+                    Hai esaurito tutti i codici. Rigenerali per non perdere accesso in caso di perdita dell&apos;app TOTP.
+                  </span>
+                )}
+              </div>
+            </>
+          )}
+        </section>
+      )}
+
+      {/* ============== Login history ============== */}
+      <section className={styles.card}>
+        <div className={styles.cardHead}>
+          <div>
+            <h2 className={styles.cardTitle}>Accessi recenti</h2>
+            <p className={styles.cardDesc}>
+              Ultimi 10 accessi al tuo account. Se vedi un login che non riconosci, cambia subito la password e attiva 2FA.
+            </p>
+          </div>
+        </div>
+
+        {loginHistoryLoading ? (
+          <p className={styles.fieldHint}>Caricamento…</p>
+        ) : loginHistory.length === 0 ? (
+          <p className={styles.fieldHint}>Nessun accesso registrato (lo storico parte da oggi).</p>
+        ) : (
+          <div className={styles.loginHistoryList}>
+            {loginHistory.map((entry) => (
+              <div key={entry.id} className={styles.loginHistoryRow}>
+                <div className={styles.loginHistoryMeta}>
+                  <span className={styles.loginHistoryDate}>{formatDate(entry.loggedInAt)}</span>
+                  <span className={styles.loginHistoryMethod}>{formatMethod(entry.method)}</span>
+                </div>
+                <div className={styles.loginHistoryDetails}>
+                  {entry.ipAddress && <span>{entry.ipAddress}</span>}
+                  {entry.userAgent && (
+                    <span className={styles.loginHistoryUa} title={entry.userAgent}>
+                      {shortUa(entry.userAgent)}
+                    </span>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
         )}
       </section>
 
@@ -458,6 +638,58 @@ export default function SicurezzaClient({ initial }: Props) {
     </>
   );
 }
+
+/* ============================================================ Helpers ============================================================ */
+
+function formatDate(ms: number): string {
+  try {
+    return new Date(ms).toLocaleString("it-IT", {
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  } catch {
+    return new Date(ms).toISOString();
+  }
+}
+
+function formatMethod(method: string): string {
+  switch (method) {
+    case "password":
+      return "Email + password";
+    case "oauth_google":
+      return "Google";
+    case "oauth_apple":
+      return "Apple";
+    case "oauth_microsoft":
+      return "Microsoft";
+    case "recovery_code":
+      return "Codice di backup";
+    default:
+      return method;
+  }
+}
+
+function shortUa(ua: string): string {
+  // Parsing minimo: estraggo browser + OS in modo leggibile
+  const isMobile = /Mobile|Android|iPhone|iPad/.test(ua);
+  let browser = "Browser";
+  if (/Edg\//.test(ua)) browser = "Edge";
+  else if (/Chrome\//.test(ua)) browser = "Chrome";
+  else if (/Firefox\//.test(ua)) browser = "Firefox";
+  else if (/Safari\//.test(ua) && !/Chrome\//.test(ua)) browser = "Safari";
+  let os = "—";
+  if (/Windows/.test(ua)) os = "Windows";
+  else if (/Mac OS X|Macintosh/.test(ua)) os = "macOS";
+  else if (/Android/.test(ua)) os = "Android";
+  else if (/iPhone|iPad|iOS/.test(ua)) os = "iOS";
+  else if (/Linux/.test(ua)) os = "Linux";
+  return `${browser} · ${os}${isMobile ? " · Mobile" : ""}`;
+}
+
+/* ============================================================ ProviderIcon ============================================================ */
 
 function ProviderIcon({ provider }: { provider: OAuthAccount["provider"] }) {
   if (provider === "google") {

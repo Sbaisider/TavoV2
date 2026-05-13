@@ -7,6 +7,7 @@ const userColumns = {
   id: true,
   email: true,
   displayName: true,
+  phone: true,
   passwordHash: true,
   createdAt: true,
   disabledAt: true,
@@ -19,6 +20,7 @@ const userColumns = {
   failedLoginCount: true,
   lockedUntil: true,
   lastLoginAt: true,
+  marketingOptInAt: true,
 } as const;
 
 export async function createUser(data: NewUser) {
@@ -174,4 +176,21 @@ export async function updateProfile(
  */
 export async function softDelete(userId: string, atIso: string) {
   await db.update(users).set({ disabledAt: atIso }).where(eq(users.id, userId));
+}
+
+/**
+ * Aggiorna l'email dell'utente. Chiamato solo da confirmEmailChange dopo
+ * verifica del token via link al nuovo indirizzo.
+ * Setta anche emailVerifiedAt = now (la verifica e' implicita nel flow).
+ */
+export async function updateEmail(userId: string, newEmail: string) {
+  await db
+    .update(users)
+    .set({
+      email: newEmail,
+      emailVerifiedAt: Date.now(),
+      emailVerifyTokenHash: null,
+      emailVerifyTokenExpiresAt: null,
+    })
+    .where(eq(users.id, userId));
 }

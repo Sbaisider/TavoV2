@@ -30,6 +30,7 @@ export default function AccediClient() {
   const searchParams = useSearchParams();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [rememberMe, setRememberMe] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [verifiedSuccess, setVerifiedSuccess] = useState(false);
@@ -53,6 +54,8 @@ export default function AccediClient() {
   const [code, setCode] = useState("");
   const [codeError, setCodeError] = useState<string | null>(null);
   const [codeLoading, setCodeLoading] = useState(false);
+  const [useRecovery, setUseRecovery] = useState(false);
+  const [recoveryCode, setRecoveryCode] = useState("");
 
   // Se OAuth ha richiesto 2FA, attiva subito lo step 2FA con il challengeId.
   useEffect(() => {
@@ -72,7 +75,7 @@ export default function AccediClient() {
       const res = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({ email, password, rememberMe }),
         credentials: "include",
       });
       const json = await res.json();
@@ -127,10 +130,13 @@ export default function AccediClient() {
     setCodeError(null);
     setCodeLoading(true);
     try {
+      const body = useRecovery
+        ? { challengeId, recoveryCode: recoveryCode.trim() }
+        : { challengeId, code: code.trim() };
       const res = await fetch("/api/auth/2fa/verify", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ challengeId, code: code.trim() }),
+        body: JSON.stringify(body),
         credentials: "include",
       });
       const json = await res.json();
@@ -150,42 +156,84 @@ export default function AccediClient() {
   }
 
   if (step === "2fa") {
+    const canSubmit = useRecovery ? recoveryCode.trim().length >= 8 : code.length === 6;
     return (
       <>
-        <h1 className={`h1 ${styles.title}`}>Codice a 6 cifre</h1>
+        <h1 className={`h1 ${styles.title}`}>
+          {useRecovery ? "Codice di backup" : "Codice a 6 cifre"}
+        </h1>
         <p className={`lead ${styles.subtitle}`}>
-          Inserisci il codice generato dalla tua app di autenticazione.
+          {useRecovery
+            ? "Inserisci uno dei codici di backup salvati. Ogni codice è utilizzabile una sola volta."
+            : "Inserisci il codice generato dalla tua app di autenticazione."}
         </p>
         <form onSubmit={handle2FASubmit} className={styles.form}>
           <div className={styles.field}>
             <label htmlFor="code" className={styles.label}>
-              Codice
+              {useRecovery ? "Codice di backup" : "Codice"}
             </label>
-            <input
-              id="code"
-              type="text"
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              value={code}
-              onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
-              className={styles.input}
-              placeholder="000000"
-              maxLength={6}
-              required
-            />
+            {useRecovery ? (
+              <input
+                id="code"
+                type="text"
+                autoComplete="off"
+                value={recoveryCode}
+                onChange={(e) => setRecoveryCode(e.target.value.toUpperCase().slice(0, 16))}
+                className={styles.input}
+                placeholder="XXXX-XXXX"
+                maxLength={16}
+                required
+                style={{ fontFamily: "ui-monospace, monospace", letterSpacing: "0.05em" }}
+              />
+            ) : (
+              <input
+                id="code"
+                type="text"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                value={code}
+                onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                className={styles.input}
+                placeholder="000000"
+                maxLength={6}
+                required
+              />
+            )}
           </div>
           {codeError && (
             <div role="alert" className={styles.errorBox}>
               {codeError}
             </div>
           )}
-          <button type="submit" className={styles.submitBtn} disabled={codeLoading || code.length !== 6}>
+          <button type="submit" className={styles.submitBtn} disabled={codeLoading || !canSubmit}>
             {codeLoading ? "Verifica…" : "Verifica"}
           </button>
         </form>
         <button
           type="button"
-          onClick={() => { setStep("credentials"); setChallengeId(null); setCode(""); setCodeError(null); }}
+          onClick={() => {
+            setUseRecovery((v) => !v);
+            setCode("");
+            setRecoveryCode("");
+            setCodeError(null);
+          }}
+          className={styles.backToCredentials}
+          style={{ marginTop: "var(--space-3)" }}
+        >
+          {useRecovery
+            ? "← Usa il codice dell'app authenticator"
+            : "Hai perso l'app? Usa un codice di backup →"}
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setStep("credentials");
+            setChallengeId(null);
+            setCode("");
+            setRecoveryCode("");
+            setUseRecovery(false);
+            setCodeError(null);
+          }}
           className={styles.backToCredentials}
         >
           ← Torna a email e password
@@ -244,8 +292,19 @@ export default function AccediClient() {
             required
           />
         </div>
-        <div className={styles.forgotLink}>
-          <Link href="/password/dimenticata">Password dimenticata?</Link>
+        <div className={styles.loginRowMeta}>
+          <label className={styles.checkboxRowInline}>
+            <input
+              type="checkbox"
+              checked={rememberMe}
+              onChange={(e) => setRememberMe(e.target.checked)}
+              className={styles.checkbox}
+            />
+            <span className={styles.checkboxLabelInline}>Ricordami</span>
+          </label>
+          <Link href="/password/dimenticata" className={styles.forgotLinkInline}>
+            Password dimenticata?
+          </Link>
         </div>
         {error && (
           <div role="alert" className={styles.errorBox}>

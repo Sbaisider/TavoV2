@@ -26,6 +26,38 @@ This document maps the current codebase to **TAVO_SYSTEM_SPEC.md**, lists what t
 
 - **Step 12A–12B: Admin floorplan layout domain** — **Status: DEPRECATED (removed 2026-04-30).** Originally a separate per-tenant editorial layout domain (`floorplan_layouts`, `floorplan_layout_tables`, JSON publish flow). Superseded by the operational floorplan binario A (`global_floorplan_layouts` + `floorplan-editor` UI + `admin-floorplan-assignment` materialization). All code, routes, repos, service, schema, and DB tables removed; see §6 deprecation block.
 
+- **Step 13: Auth foundation completa + area Account 360° + redesign /app** — **Status: Completed (2026-05-08).** Sprint che chiude il cerchio sulle pagine `/registrati`, `/accedi` e introduce un'area Account self-service estesa.
+
+  **13.1 — Schema DB e migration.** Migration `0040_oauth_and_password_reset.sql` introduce 3 tabelle nuove: `oauth_accounts` (link tra `users` e provider OAuth, unique `(provider, provider_account_id)`), `oauth_states` (state CSRF + PKCE code_verifier monouso, durata 10 min) e `password_reset_tokens` (token monouso, durata 1h, hash SHA-256). Migration `0041_marketing_opt_in.sql` aggiunge `users.marketing_opt_in_at` (timestamp consenso) e `pending_users.marketing_opt_in` (booleano propagato al user dopo verify email).
+
+  **13.2 — OAuth (Google / Apple / Microsoft).** Helper unificato in `src/lib/oauth/providers.ts` con flusso OpenID Connect + PKCE S256 per Google e Microsoft; Apple usa `response_mode=form_post` con `client_secret` JWT firmato ES256 generato al volo via `jose.importPKCS8`. Coppia di route dinamiche `src/app/api/auth/oauth/[provider]/{start,callback}/route.ts` gestisce sia GET (Google/MS) che POST (Apple form_post). Service `auth.service.ts → oauthLogin` con politica di **auto-link su email verificata**: 1) se l'account OAuth (provider, sub) esiste già → login utente collegato; 2) se non esiste → cerca user per email — se verificata e `emailVerified` del provider = true → linka, altrimenti rifiuta; 3) se l'utente non esiste → crea nuovo user con `password_hash = "oauth-only:noop"` (placeholder non matchabile da bcrypt) e `email_verified_at = now`. 2FA TOTP rispettata anche su flusso OAuth (challenge separato). Setup credenziali documentato in `docs/AUTH_SETUP.md`.
+
+  **13.3 — Password reset.** Pagine `/password/dimenticata` e `/password/reset?token=...` sotto group `(auth)`. Endpoint `/api/auth/password/{forgot,reset}/route.ts`. Anti-enumeration: forgot ritorna sempre 200 anche se l'email non esiste. Reset valido 1h, monouso, dopo conferma invalida tutti gli altri token reset dell'utente e resetta lockout. Per utenti OAuth-only (placeholder password) il reset marca anche l'email come verificata. Endpoint autenticato `/api/auth/password/change` per cambio password con verifica della corrente.
+
+  **13.4 — Marketing opt-in GDPR-compliant.** Checkbox separato e non pre-flaggato in `/registrati`. Backend persiste in `pending_users.marketing_opt_in` e propaga ad `users.marketing_opt_in_at` al verify email. Endpoint admin/self-service per toggle pianificato in iterazione successiva quando integri provider mailing list (Brevo/Resend Audience).
+
+  **13.5 — Ricordami + sicurezza password.** Login accetta `rememberMe`: cookie + JWT exp passano da 7gg (default) a 30gg. Per utenti con 2FA il flag è ignorato (sessione 7gg sempre) — limitazione documentata, richiede campo dedicato sul `auth_challenges` per essere superata. Componente `PasswordInput` esteso con indicatore forza password (4 livelli, calcolo client-side basato su lunghezza + classi caratteri), Caps Lock warning durante focus, toggle occhio con pupilla che segue il cursore in modo fluido (rAF + lerp).
+
+  **13.6 — Area /app/account 360°.** Layout con sidebar fissa a sinistra (collapsa in tab orizzontali su mobile) + content a destra. 6 sezioni:
+  - `/app/account` (Profilo): summary con avatar amber, badge stati (email verificata, 2FA attiva), form modifica nome + telefono, email read-only.
+  - `/app/account/sicurezza`: cambio password autenticato, 2FA setup/disable, lista provider OAuth collegati con link/unlink (guard "ultimo metodo di accesso" per utenti OAuth-only).
+  - `/app/account/notifiche`: toggle email/push per 5 categorie (sicurezza, attività locali, prenotazioni, aggiornamenti prodotto, marketing). Persist localStorage (backend definitivo arriva col sistema notifiche).
+  - `/app/account/aspetto`: densità interfaccia (porta `/impostazioni/aspetto` in area authenticated con UI ricoerente).
+  - `/app/account/locali`: lista memberships con ruolo, link diretto a `/app/club/[slug]`, CTA nuova affiliazione.
+  - `/app/account/privacy`: export dati GDPR (`/api/me/export` ritorna JSON con profilo + memberships + oauth_accounts), danger zone soft-delete account (`/api/me/delete` setta `users.disabled_at`).
+
+  **13.7 — Pagine legali.** `/termini` e `/privacy` (group `(legal)`) con scaffold DRAFT GDPR-friendly in italiano. Da revisionare da legale prima della pubblicazione produzione. Tipografia coerente con design v2.
+
+  **13.8 — Redesign /app split fullscreen.** `/app/page.tsx` riscritta come 2 aree fullscreen (Customer Area sinistra | Locale destra) con animazione hover via `:has()` (flex-basis 56/44, glow amber, icona scale + rotation, CTA arrow shift). Su mobile stack verticale. Pattern HTML "cover link" perché `<Link>` dentro `<Link>` non è HTML valido.
+
+  **13.9 — Restyle navbar /app.** `AppHeader` con branding Tavò a sinistra (logo + wordmark) + space switcher come pill ghost Linear/Vercel; `ShellAccountMenu` con avatar circolare amber con iniziali del nome + chevron; dropdown account con header (avatar grande + nome + email) e 5 voci collegate alle nuove sezioni `/app/account/*` + logout in stile danger.
+
+  **13.10 — SMTP e setup.** `src/lib/mailer.ts` esteso con `sendPasswordResetEmail`. `.env.example` esteso con vars OAuth (3 provider) + SMTP completo + `NEXT_PUBLIC_APP_URL`. `docs/AUTH_SETUP.md` riscritto con quick checklist + guide passo-passo per Google Cloud Console / Microsoft Azure AD / Apple Developer Program.
+
+  **Stato setup operativo (8 mag 2026):** Google OAuth attivo end-to-end (Client OAuth in progetto "TavoAuth", Test users configurati, flusso login verificato). SMTP Resend attivo (sandbox, invia solo al proprio account fino a verifica dominio). Microsoft OAuth rimandato (subscription Azure bloccata lato Omar). Apple OAuth rimandato a quando il dominio prod `tavo.app` sarà attivo (Apple non accetta `localhost` né `http://`). Pagine `/termini` e `/privacy` DRAFT in attesa di revisione legale.
+
+  **File toccati (high level):** `src/db/schema.ts`, `src/services/auth.service.ts`, `src/lib/auth.ts`, `src/lib/oauth/{providers,pkce}.ts`, `src/lib/mailer.ts`, `src/repos/{users,userTenants,pendingUsers,oauthAccounts,oauthStates,passwordResetTokens}.repo.ts`, `src/app/(auth)/**`, `src/app/(legal)/**`, `src/app/app/account/**`, `src/app/app/{AppHeader,AppSpaceSwitcher,ShellAccountMenu,layout,page}.tsx`, `src/app/app/app.module.css`, `src/app/api/auth/oauth/[provider]/**`, `src/app/api/auth/password/{change,forgot,reset}/route.ts`, `src/app/api/me/{profile,oauth-accounts/**,export,delete}/route.ts`, `drizzle/0040*.sql`, `drizzle/0041*.sql`, `docs/AUTH_SETUP.md`, `.env.example`. Migrazioni applicate e typecheck pulito (`npm run typecheck:scoped` passing).
+
 ### Canonical club routing (current behaviour)
 
 - **Canonical routes:** `/app/club/[clubSlug]` (dashboard), `/app/club/[clubSlug]/serate` (event list), `/app/club/[clubSlug]/serate/[eventId]` (event detail), `/app/club/[clubSlug]/layout-request`. Context from URL; layout resolves tenant by slug and enforces membership; only `type === "club"` allowed.

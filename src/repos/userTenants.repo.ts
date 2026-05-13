@@ -39,6 +39,13 @@ export async function findAllByUserId(userId: string) {
       eq(memberships.userId, userId),
       sql`${memberships.revokedAt} IS NULL`
     ),
-    columns: { tenantId: true, role: true },
+    columns: {
+      tenantId: true,
+      role: true,
+      scopeType: true,
+      scopeLocationIdsJson: true,
+      createdAt: true,
+      revokedAt: true,
+    },
   });
 }

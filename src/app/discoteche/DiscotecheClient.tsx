@@ -15,16 +15,6 @@ type Club = {
 
 type SortMode = "name-asc" | "name-desc" | "recent" | "oldest";
 
-function parseLocalDateStart(ymd: string): number {
-  const [y, m, d] = ymd.split("-").map((x) => parseInt(x, 10));
-  return new Date(y, m - 1, d, 0, 0, 0, 0).getTime();
-}
-
-function localDayEndTs(ymd: string): number {
-  const [y, m, d] = ymd.split("-").map((x) => parseInt(x, 10));
-  return new Date(y, m - 1, d, 23, 59, 59, 999).getTime();
-}
-
 function monogram(name: string): string {
   const t = name.trim();
   if (!t) return "?";
@@ -48,9 +38,6 @@ export function DiscotecheClient() {
   const [loading, setLoading] = useState(true);
   const [q, setQ] = useState("");
   const [sort, setSort] = useState<SortMode>("name-asc");
-  const [dateFrom, setDateFrom] = useState("");
-  const [dateTo, setDateTo] = useState("");
-
   useEffect(() => {
     let cancelled = false;
     fetch("/api/public/clubs?limit=200")
@@ -73,22 +60,12 @@ export function DiscotecheClient() {
 
   const filtered = useMemo(() => {
     const needle = q.trim().toLowerCase();
-    let effFrom = dateFrom;
-    let effTo = dateTo;
-    if (effFrom && effTo && effFrom > effTo) {
-      [effFrom, effTo] = [effTo, effFrom];
-    }
-    const fromTs = effFrom ? parseLocalDateStart(effFrom) : null;
-    const toTs = effTo ? localDayEndTs(effTo) : null;
 
     let rows = clubs.filter((c) => {
       if (needle) {
         const hay = `${c.displayName} ${c.slug}`.toLowerCase();
         if (!hay.includes(needle)) return false;
       }
-      const t = new Date(c.createdAt).getTime();
-      if (fromTs !== null && t < fromTs) return false;
-      if (toTs !== null && t > toTs) return false;
       return true;
     });
 
@@ -107,25 +84,17 @@ export function DiscotecheClient() {
         sorted.sort((a, b) => a.displayName.localeCompare(b.displayName, "it"));
     }
     return sorted;
-  }, [clubs, q, sort, dateFrom, dateTo]);
+  }, [clubs, q, sort]);
 
   function resetFilters() {
     setQ("");
     setSort("name-asc");
-    setDateFrom("");
-    setDateTo("");
   }
 
-  const filtersActive =
-    q.trim() !== "" || sort !== "name-asc" || dateFrom !== "" || dateTo !== "";
+  const filtersActive = q.trim() !== "" || sort !== "name-asc";
 
   return (
     <>
-      <Link href="/" className={styles.back}>
-        <span aria-hidden>←</span>
-        Torna alla home
-      </Link>
-
       <div className={styles.shell}>
         {!loading && clubs.length > 0 ? (
           <div className={styles.toolbarStrip}>
@@ -159,31 +128,6 @@ export function DiscotecheClient() {
                   <option value="recent">Più recenti in piattaforma</option>
                   <option value="oldest">Meno recenti in piattaforma</option>
                 </select>
-              </div>
-              <div className={styles.dateRow} role="group" aria-label="Filtra per data di affiliazione">
-                <div className={styles.dateField}>
-                  <span>Affiliato dal</span>
-                  <input
-                    type="date"
-                    className={styles.dateInput}
-                    value={dateFrom}
-                    onChange={(e) => setDateFrom(e.target.value)}
-                    aria-label="Data inizio affiliazione"
-                  />
-                </div>
-                <span className={styles.dateSep} aria-hidden>
-                  —
-                </span>
-                <div className={styles.dateField}>
-                  <span>fino al</span>
-                  <input
-                    type="date"
-                    className={styles.dateInput}
-                    value={dateTo}
-                    onChange={(e) => setDateTo(e.target.value)}
-                    aria-label="Data fine affiliazione"
-                  />
-                </div>
               </div>
             </div>
           </div>

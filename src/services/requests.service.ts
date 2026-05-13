@@ -562,18 +562,30 @@ export async function listPendingAffiliationRequests(): Promise<StaffAccessReque
 /** Latest AFFILIATE_CLUB request for a user (for client status display). Uses sqliteDb so reads see the same DB as approveRequest writes. */
 export async function getLatestAffiliationRequestForUser(
   userId: string
-): Promise<{ id: string; status: string; clubName: string | null; createdAt: string } | null> {
+): Promise<{
+  id: string;
+  status: string;
+  clubName: string | null;
+  noteFromAdmin: string | null;
+  createdAt: string;
+} | null> {
   if (process.env.NODE_ENV !== "production") {
     console.log("[requests] getLatestAffiliationRequestForUser using sqliteDb, path:", dbPathForLogging, "userId:", userId);
   }
   const stmt = sqliteDb.prepare(`
-    SELECT id, status, club_name AS clubName, created_at AS createdAt
+    SELECT id, status, club_name AS clubName, note_from_admin AS noteFromAdmin, created_at AS createdAt
     FROM access_requests
     WHERE requested_by_user_id = ? AND type = 'AFFILIATE_CLUB'
     ORDER BY created_at DESC, id DESC
     LIMIT 1
   `);
-  const row = stmt.get(userId) as { id: string; status: string; clubName: string | null; createdAt: string } | undefined;
+  const row = stmt.get(userId) as {
+    id: string;
+    status: string;
+    clubName: string | null;
+    noteFromAdmin: string | null;
+    createdAt: string;
+  } | undefined;
   if (process.env.NODE_ENV !== "production") {
     console.log("[requests] getLatestAffiliationRequestForUser result:", row ? { id: row.id, status: row.status } : null);
   }

@@ -1,7 +1,21 @@
-# Setup auth: OAuth + password reset
+# Setup auth — checklist finale per chiusura /registrati e /accedi
 
 Guida per configurare i provider OAuth (Google, Apple, Microsoft) e l'invio email
-per il flusso di verifica email + password reset.
+per i flussi di verifica email, password reset, e marketing opt-in.
+
+## Quick checklist (da fare prima del lancio)
+
+- [ ] **DB**: `npm run db:migrate` (applica `0040_oauth_and_password_reset` e `0041_marketing_opt_in`).
+- [ ] **Typecheck**: `npm run typecheck:scoped` deve passare senza errori.
+- [ ] **Env**: `.env.local` popolato con `AUTH_SECRET` (>= 32 char), `AUTH_ENC_KEY` (>= 32 char hex), `NEXT_PUBLIC_APP_URL`.
+- [ ] **SMTP** configurato (Resend/Postmark/SendGrid/Brevo): senza, le email di verifica e reset password sono solo loggate in dev e falliscono silenziosamente in prod.
+- [ ] **Google OAuth** registrato e popolato in `.env.local` (vedi sotto). Bottone "Continua con Google" funzionante end-to-end.
+- [ ] **Microsoft OAuth** registrato (opzionale ma consigliato per clienti aziendali).
+- [ ] **Apple OAuth** registrato (richiede dominio HTTPS pubblico, rimanda al lancio se in dev locale).
+- [ ] **Termini e Privacy**: i contenuti di `src/app/(legal)/{termini,privacy}/page.tsx` sono **DRAFT**. Farli revisionare da un legale prima della pubblicazione live.
+- [ ] **Test end-to-end manuale** sui flussi: registrazione → email verifica → login → 2FA → password forgot/reset → OAuth login → /app/account modifiche profilo → unlink provider OAuth → soft-delete account.
+
+
 
 ## SMTP (verifica email + password reset)
 

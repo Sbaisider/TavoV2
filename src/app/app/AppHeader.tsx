@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { AppSpaceSwitcher } from "./AppSpaceSwitcher";
 import headerStyles from "./appHeader.module.css";
 import { ShellAccountMenu } from "./ShellAccountMenu";
 
@@ -24,8 +23,6 @@ export function AppHeader() {
           />
           <span className={headerStyles.appHeaderBrandText}>Tavò</span>
         </Link>
-        <span className={headerStyles.appHeaderSep} aria-hidden />
-        <AppSpaceSwitcher />
       </div>
       <ShellAccountMenu menuIdPrefix="app" />
     </header>

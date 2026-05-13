@@ -3,12 +3,30 @@ import { z } from "zod";
 import { jsonSuccess, jsonErrorStructured, jsonError } from "@/lib/api-response";
 import { getOrCreateRequestId } from "@/lib/request-id";
 import { getCookieName, getCookieOptions } from "@/lib/auth";
-import { verify2fa as verify2faService, AuthError, AuthErrorCode } from "@/services/auth.service";
+import {
+  verify2fa as verify2faService,
+  recordLogin,
+  AuthError,
+  AuthErrorCode,
+} from "@/services/auth.service";
 
-const bodySchema = z.object({
-  challengeId: z.string().uuid(),
-  code: z.string().length(6, "Codice a 6 cifre"),
-});
+const bodySchema = z
+  .object({
+    challengeId: z.string().uuid(),
+    code: z.string().optional(),
+    recoveryCode: z.string().optional(),
+  })
+  .refine((d) => Boolean(d.code || d.recoveryCode), {
+    message: "Inserisci un codice 2FA o un codice di backup",
+    path: ["code"],
+  });
+
+function readContext(request: NextRequest): { ipAddress: string | null; userAgent: string | null } {
+  const xfwd = request.headers.get("x-forwarded-for");
+  const ipAddress = xfwd ? xfwd.split(",")[0]?.trim() ?? null : request.headers.get("x-real-ip");
+  const userAgent = request.headers.get("user-agent");
+  return { ipAddress, userAgent };
+}
 
 export async function POST(request: NextRequest) {
   const requestId = getOrCreateRequestId(request.headers);
@@ -23,7 +41,10 @@ export async function POST(request: NextRequest) {
   }
   const parsed = bodySchema.safeParse(body);
   if (!parsed.success) {
-    const msg = parsed.error.flatten().fieldErrors.code?.join(" ") || "Codice non valido";
+    const msg =
+      parsed.error.flatten().fieldErrors.code?.join(" ") ||
+      parsed.error.flatten().formErrors.join(" ") ||
+      "Codice non valido";
     return NextResponse.json(
       jsonErrorStructured("VALIDATION_ERROR", msg, requestId, parsed.error.flatten()),
       { status: 400 }
@@ -31,6 +52,8 @@ export async function POST(request: NextRequest) {
   }
   try {
     const result = await verify2faService(parsed.data);
+    const ctx = readContext(request);
+    await recordLogin(result.user.id, result.method, { ...ctx, success: true });
     const response = NextResponse.json(
       jsonSuccess(
         { user: result.user, tenant: result.tenant, role: result.role, redirectTo: result.redirectTo },
@@ -44,6 +67,7 @@ export async function POST(request: NextRequest) {
     if (e instanceof AuthError) {
       if (
         e.code === AuthErrorCode.TWO_FACTOR_INVALID ||
+        e.code === AuthErrorCode.RECOVERY_CODE_INVALID ||
         e.code === AuthErrorCode.CHALLENGE_EXPIRED ||
         e.code === AuthErrorCode.VALIDATION_ERROR
       ) {

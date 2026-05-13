@@ -1,8 +1,19 @@
 # Tavò — Roadmap Master
 
-**Versione 1.2 — 7 maggio 2026**
+**Versione 1.3 — 8 maggio 2026**
 **Documento di analisi stato + roadmap multi-piattaforma (web, desktop, iOS, Android)**
 
+> **Changelog v1.3 (8 mag 2026):** **Step 13 — Auth foundation completa + Area Account 360° + redesign /app.** Sprint corposo che chiude il cerchio sulle pagine pubbliche `/registrati`, `/accedi` e introduce un'area Account self-service estesa per utenti autenticati.
+> - **OAuth (Google/Apple/Microsoft):** codice end-to-end pronto (provider helpers + start/callback routes + auto-link su email verificata + 2FA rispettata). Google attivo in dev. Microsoft rimandato (subscription Azure bloccata). Apple rimandato a lancio prod (richiede dominio HTTPS pubblico + Apple Developer Program 99 USD/anno).
+> - **Password reset:** flusso end-to-end `/password/dimenticata` → email → `/password/reset?token=...` con token monouso 1h + anti-enumeration. Endpoint dedicato `/api/auth/password/change` per cambio password autenticato.
+> - **Pagine legali pubbliche:** `/termini` e `/privacy` con scaffold DRAFT GDPR-friendly (12 e 13 sezioni con TOC), da revisionare lato legale prima del go-live.
+> - **Area `/app/account` a 360°:** sidebar con 6 sezioni (Profilo, Sicurezza, Notifiche, Aspetto, Locali e ruoli, Privacy e dati). Include: cambio password con verifica corrente, 2FA setup, gestione provider OAuth collegati con link/unlink, export dati GDPR JSON, soft-delete account, vista memberships con ruolo, preferenze notifiche per categoria/canale, toggle densità interfaccia.
+> - **Redesign `/app`:** rimossi hero + grid card; sostituiti con split fullscreen 50/50 (Customer Area | Locale del user) con animazione hover (flex-basis, glow, icona scale). Navbar /app ridisegnata: avatar circolare amber con iniziali, space switcher come pill ghost Linear-style.
+> - **Marketing opt-in GDPR-compliant** persistito a DB (`users.marketing_opt_in_at` + `pending_users.marketing_opt_in`). UX include: forza password 4 livelli, Caps Lock warning, toggle occhio con pupilla che segue il cursore, checkbox Termini & Privacy obbligatoria, Ricordami 7gg / 30gg.
+> - **SMTP transazionale attivo:** Resend in sandbox configurato (verifica email + password reset funzionanti end-to-end). Verifica dominio in attesa di `tavo.app` registrato in DNS.
+> - **Auth foundation passa da 90% → 100% sui flussi core.** Restano marginalità: passkeys/WebAuthn, magic link passwordless, 2FA combinato a Ricordami (richiede campo dedicato su `auth_challenges`).
+> - **Migration:** `0040_oauth_and_password_reset.sql`, `0041_marketing_opt_in.sql`. Schema esteso con `oauth_accounts`, `oauth_states`, `password_reset_tokens`, `users.marketing_opt_in_at`.
+>
 > **Changelog v1.2 (7 mag 2026):** **UX/UI restyle** — palette ridefinita attorno al colore del logo (amber `#f5b921`) su neutri warm-dark, sostituendo la precedente palette blu-nero + ocra antico. Aggiunto sistema **densità adattiva** (toggle "comoda" / "compatta" in `/impostazioni/aspetto`, persistenza locale, applicazione pre-paint). DashboardShell allineato Linear/Vercel: icone in sidebar, sezioni "Operativo" / "Struttura", search globale ⌘K, placeholder `presto` per Magazzino e Analytics. Mobile (`apps/mobile`) allineato 1:1 al nuovo theme. Ambito: solo area autenticata; landing/marketing prendono solo la palette via cascade. Token gap risolti (`--danger`, `--space-5`, `.h4`, `.card-body`, `.eyebrow`, `.pill-*`). Vedi `docs/STYLE_TOKENS.md` per il dettaglio.
 >
 > **Changelog v1.1 (29 apr 2026):** Piantina dichiarata feature opzionale a pagamento (non più obbligatoria); chiarito che il Platform Admin nella piantina mette zone/oggetti ma **non** i tavoli (i tavoli li aggiunge il locale dal catalogo o nella serata); aggiunta presenza già implementata del campo PR sulla prenotazione; Magazzino riformulato come gestione **post-serata** con un solo Bar di default (rinominabile, espandibile); Pricing rimandato a fine sviluppo.
@@ -71,7 +82,9 @@ Decisione presa dopo aver visto: webapp Next.js già matura, `apps/mobile/` con 
 
 | Modulo | Stato | % | Cosa c'è | Cosa manca |
 |---|---|---|---|---|
-| Auth + 2FA + email verify | ✅ Solido | 90% | login, signup, JWT, 2FA TOTP, email verify, lockout | UI gestione 2FA polish, recovery codes |
+| Auth (email/pwd + OAuth + reset + 2FA) | ✅ Completo | 100% | login email/pwd, signup double opt-in, JWT 7gg/30gg con Ricordami, 2FA TOTP, email verify, lockout, **OAuth Google/Apple/Microsoft con auto-link su email verificata**, **password forgot/reset** con token monouso 1h, **PasswordInput con forza/Caps Lock/occhio pupilla animata**, **checkbox T&C obbligatoria + marketing opt-in GDPR-compliant** | Magic link passwordless, passkeys/WebAuthn, 2FA combinato a Ricordami (richiede campo dedicato) |
+| Area /app/account (self-service) | ✅ Completo | 100% | 6 sezioni: Profilo (form modifica + avatar), Sicurezza (change pwd + 2FA + OAuth providers), Notifiche (toggle 5 categorie email/push), Aspetto (densità), Locali e ruoli (memberships), Privacy e dati (export JSON GDPR + soft-delete account) | Persistenza notifiche backend (oggi localStorage), 2FA recovery codes |
+| Pagine legali pubbliche | 🟡 DRAFT | 50% | `/termini` (12 sezioni con TOC) e `/privacy` (13 sezioni GDPR-friendly) | Revisione legale prima della pubblicazione produzione |
 | Multi-tenancy + Membership | ✅ Solido | 95% | tenants, memberships, RBAC con 8 ruoli, slug routing | UI per invite/revoca ruoli completa |
 | Serate / Eventi | ✅ Solido | 85% | lifecycle draft→scheduled→open→closed, one-open-per-tenant, audit | Archive UI, calendar view, dettaglio 5-sezioni |
 | Tavoli + Prenotazioni | ✅ Solido | 88% | table_reservations + extra tables serata, status machine, optimistic concurrency, **campo PR (`prName`) già presente in prenotazione, live row e extra table** | Pagamenti integrati, ricevute, gestione no-show automatica |

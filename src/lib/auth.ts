@@ -9,7 +9,10 @@ import type { SessionPayload } from "./session";
 
 const COOKIE_NAME = "tavo_session";
 const AUTH_SECRET_ENV = "AUTH_SECRET";
-const MAX_AGE_DAYS = 7;
+/** Sessione standard. */
+const MAX_AGE_DAYS_DEFAULT = 7;
+/** Sessione "Ricordami". */
+const MAX_AGE_DAYS_REMEMBER = 30;
 
 function getSecret(): Uint8Array {
   const secret = process.env[AUTH_SECRET_ENV];
@@ -29,13 +32,20 @@ export function getCookieName(): string {
   return COOKIE_NAME;
 }
 
-export function getCookieOptions(): { httpOnly: boolean; sameSite: "lax"; secure: boolean; path: string; maxAge: number } {
+export function getCookieOptions(opts?: { rememberMe?: boolean }): {
+  httpOnly: boolean;
+  sameSite: "lax";
+  secure: boolean;
+  path: string;
+  maxAge: number;
+} {
+  const days = opts?.rememberMe ? MAX_AGE_DAYS_REMEMBER : MAX_AGE_DAYS_DEFAULT;
   return {
     httpOnly: true,
     sameSite: "lax",
     secure: process.env.NODE_ENV === "production",
     path: "/",
-    maxAge: MAX_AGE_DAYS * 24 * 60 * 60,
+    maxAge: days * 24 * 60 * 60,
   };
 }
 
@@ -49,12 +59,16 @@ export function getClearCookieOptions(): { httpOnly: boolean; sameSite: "lax"; s
 /**
  * Create a session token for the given payload. Route sets cookie with this value.
  */
-export async function createSessionToken(payload: Omit<SessionPayload, "exp" | "iat">): Promise<string> {
+export async function createSessionToken(
+  payload: Omit<SessionPayload, "exp" | "iat">,
+  opts?: { rememberMe?: boolean }
+): Promise<string> {
   const secret = getSecret();
+  const days = opts?.rememberMe ? MAX_AGE_DAYS_REMEMBER : MAX_AGE_DAYS_DEFAULT;
   return new jose.SignJWT({ ...payload })
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt()
-    .setExpirationTime(`${MAX_AGE_DAYS}d`)
+    .setExpirationTime(`${days}d`)
     .sign(secret);
 }
 

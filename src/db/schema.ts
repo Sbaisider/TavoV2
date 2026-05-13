@@ -30,6 +30,9 @@ export const users = sqliteTable("users", {
   failedLoginCount: integer("failed_login_count").notNull().default(0),
   lockedUntil: integer("locked_until"),
   lastLoginAt: integer("last_login_at"),
+  // Marketing opt-in (timestamp del consenso; null = mai optato).
+  // Revoca: si setta a null. Audit del cambio: tabella audit_log.
+  marketingOptInAt: integer("marketing_opt_in_at"),
 });
 
 export const pendingUsers = sqliteTable("pending_users", {
@@ -38,6 +41,8 @@ export const pendingUsers = sqliteTable("pending_users", {
   passwordHash: text("password_hash").notNull(),
   displayName: text("display_name").notNull(),
   createdAt: integer("created_at").notNull(),
+  /** Marketing opt-in espresso al signup (booleano 0/1). Propagato all'utente dopo verifica email. */
+  marketingOptIn: integer("marketing_opt_in", { mode: "boolean" }).notNull().default(false),
 });
 
 export const emailVerificationTokens = sqliteTable("email_verification_tokens", {
@@ -575,6 +580,75 @@ export const passwordResetTokens = sqliteTable(
   })
 );
 
+// --- Email change requests ---
+
+/**
+ * Cambio email: l'utente conferma cliccando il link inviato al NUOVO indirizzo.
+ * Una volta confermato, users.email viene aggiornato. Token monouso 1h.
+ */
+export const emailChangeRequests = sqliteTable(
+  "email_change_requests",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id").notNull().references(() => users.id),
+    newEmail: text("new_email").notNull(),
+    tokenHash: text("token_hash").notNull().unique(),
+    expiresAt: integer("expires_at").notNull(),
+    usedAt: integer("used_at"),
+    createdAt: integer("created_at").notNull(),
+  },
+  (table) => ({
+    userIdIdx: index("email_change_requests_user_id_idx").on(table.userId),
+  })
+);
+
+// --- Recovery codes 2FA ---
+
+/**
+ * Codici di backup monouso per 2FA. Generati a batch di 10 quando l'utente
+ * abilita 2FA o clicca "Rigenera codici". Salvati come hash; mostrati in chiaro
+ * solo una volta al momento della generazione.
+ */
+export const recoveryCodes = sqliteTable(
+  "recovery_codes",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id").notNull().references(() => users.id),
+    codeHash: text("code_hash").notNull(),
+    usedAt: integer("used_at"),
+    createdAt: integer("created_at").notNull(),
+  },
+  (table) => ({
+    userIdIdx: index("recovery_codes_user_id_idx").on(table.userId),
+    codeHashIdx: index("recovery_codes_code_hash_idx").on(table.codeHash),
+  })
+);
+
+// --- Login history ---
+
+/**
+ * Storico accessi (anche fallimentari). Mostrato nell'area Sicurezza dell'utente.
+ * Method: 'password' | 'oauth_google' | 'oauth_apple' | 'oauth_microsoft' | 'recovery_code'.
+ */
+export const loginHistory = sqliteTable(
+  "login_history",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id").notNull().references(() => users.id),
+    loggedInAt: integer("logged_in_at").notNull(),
+    method: text("method").notNull(),
+    success: integer("success", { mode: "boolean" }).notNull().default(true),
+    ipAddress: text("ip_address"),
+    userAgent: text("user_agent"),
+  },
+  (table) => ({
+    userIdLoggedAtIdx: index("login_history_user_id_logged_at_idx").on(
+      table.userId,
+      table.loggedInAt
+    ),
+  })
+);
+
 // --- Audit log ---
 
 export const auditLog = sqliteTable("audit_log", {
@@ -660,3 +734,9 @@ export type OAuthState = typeof oauthStates.$inferSelect;
 export type NewOAuthState = typeof oauthStates.$inferInsert;
 export type PasswordResetToken = typeof passwordResetTokens.$inferSelect;
 export type NewPasswordResetToken = typeof passwordResetTokens.$inferInsert;
+export type EmailChangeRequest = typeof emailChangeRequests.$inferSelect;
+export type NewEmailChangeRequest = typeof emailChangeRequests.$inferInsert;
+export type RecoveryCode = typeof recoveryCodes.$inferSelect;
+export type NewRecoveryCode = typeof recoveryCodes.$inferInsert;
+export type LoginHistoryEntry = typeof loginHistory.$inferSelect;
+export type NewLoginHistoryEntry = typeof loginHistory.$inferInsert;

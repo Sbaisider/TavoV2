@@ -1,10 +1,27 @@
 # Tavò — Funzionamento completo dalla A alla Z
 
-**Versione 1.2 — 7 maggio 2026**
+**Versione 1.3 — 8 maggio 2026**
 **Documento operativo sintetico ma completo: prodotto, ruoli, flussi, dati, API, sicurezza, live event, Cambusa, Magazzino, analytics e roadmap. Preparato per orientare sviluppo, QA, onboarding e decisioni di prodotto senza dover sacrificare un capretto al caos dei gestionali.**
 
 > Questo documento è il gemello operativo del file `Tavo_funzionamento_completo_a_z.docx` e descrive la spec funzionale del prodotto. Le due versioni vanno tenute sempre allineate. È inoltre legato alla `Tavo_Roadmap_Master.{md,docx}`: ogni cambiamento funzionale qui dentro deve riflettersi nella roadmap, e viceversa.
 
+> **Changelog v1.3 (8 mag 2026): Auth foundation completa, area Account 360°, pagine legali, redesign `/app`.**
+> - **Accesso multi-metodo:** registrazione e login ora supportano email/password **e** OAuth (Google, Apple, Microsoft). Auto-link su email verificata: chi si è già registrato via email/password può cliccare "Continua con Google" sulla stessa email e i due metodi si collegano automaticamente. Gli utenti che si iscrivono solo via OAuth ricevono una password placeholder non utilizzabile finché non la impostano via flusso "Password dimenticata".
+> - **Password reset autonomo:** pagina `/password/dimenticata` per richiedere il link di reset, pagina `/password/reset?token=...` per impostare la nuova password. Token monouso valido 1 ora, dopo l'uso vengono invalidati tutti gli altri reset token attivi dell'utente. Endpoint `/api/auth/password/change` per il cambio password autenticato (richiede verifica password corrente).
+> - **Sicurezza UX:** indicatore di forza password al signup (4 livelli: troppo corta / debole / media / buona / forte), Caps Lock warning quando il campo è in focus, mostra/nascondi password con icona occhio e pupilla che segue il cursore in modo fluido quando aperta.
+> - **Termini & Privacy:** pagine pubbliche `/termini` e `/privacy` (versione bozza in italiano, da revisionare lato legale prima del lancio). Checkbox **obbligatoria** al signup con link diretto alle due pagine. Checkbox **marketing opt-in facoltativa** e non pre-flaggata, GDPR-compliant: il consenso viene persistito come timestamp su `users.marketing_opt_in_at`. Revoca via `Account → Notifiche` (UI da completare con persistenza backend).
+> - **"Ricordami":** checkbox sul form `/accedi` che estende la sessione da 7 giorni (default) a 30 giorni. Disattivata in presenza di 2FA per ora (limitazione documentata).
+> - **Area `/app/account` self-service a 360°:** 6 sezioni con sidebar dedicata.
+>   - **Profilo** (`/app/account`): modifica nome visualizzato e telefono; email read-only; avatar generato dalle iniziali; badge stato email verificata + 2FA attiva; accessi rapidi alle altre sezioni.
+>   - **Sicurezza** (`/app/account/sicurezza`): cambio password autenticato; setup/disable 2FA TOTP con QR; lista provider OAuth collegati (Google/Apple/Microsoft) con bottoni Collega/Scollega; guard "ultimo metodo di accesso" che impedisce di scollegare l'ultimo provider OAuth se l'utente non ha mai impostato una password.
+>   - **Notifiche** (`/app/account/notifiche`): toggle email/push per 5 categorie (sicurezza, attività locali, prenotazioni, aggiornamenti prodotto, marketing). Persistenza localStorage in attesa del sistema notifiche definitivo.
+>   - **Aspetto** (`/app/account/aspetto`): densità interfaccia comoda/compatta (porta `/impostazioni/aspetto` dentro l'area autenticata).
+>   - **Locali e ruoli** (`/app/account/locali`): lista dei tenant club a cui l'utente è collegato con ruolo + link diretto allo shell del locale.
+>   - **Privacy e dati** (`/app/account/privacy`): esporta dati personali in JSON (compatibile GDPR art. 20 portabilità); danger zone soft-delete account (richiede password + scrittura "ELIMINA").
+> - **Redesign `/app` (hub autenticato):** rimossi hero + grid card precedenti. Ora due grosse aree fullscreen 50/50 — Customer Area a sinistra, Locale del user a destra — con animazione hover che espande l'area sotto il cursore (56/44), glow amber, icona scale + leggera rotazione. Su mobile stack verticale.
+> - **Restyle navbar autenticata:** AppHeader sticky con backdrop-blur. Brand Tavò a sinistra (logo + wordmark, link alla home). Pill "Spazi" come ghost Linear/Vercel-style. Bottone Account come avatar circolare amber con le iniziali del nome + chevron; dropdown account include header (avatar grande + nome + email) e 5 voci (Profilo, Sicurezza, Notifiche, Aspetto, Privacy) + logout in stile danger.
+> - **SMTP transazionale:** email di verifica registrazione e password reset ora vengono effettivamente inviate (Resend in sandbox; passaggio a dominio verificato `tavo.app` quando il DNS sarà pronto).
+>
 > **Changelog v1.2 (7 mag 2026):**
 > - **Identità visiva** ridefinita attorno al colore del logo (amber `#f5b921`) con neutri warm-dark; theme dark unico, nessun light mode. Vedi `docs/STYLE_TOKENS.md`.
 > - Nuova area **Impostazioni → Aspetto** (`/impostazioni/aspetto`): toggle **densità interfaccia** ("comoda" default vs "compatta" per chi sta in console durante la serata). Preferenza salvata localmente (per dispositivo) e applicata prima del paint.
@@ -304,6 +321,40 @@ La sicurezza non è "mettere un controllo nel bottone". I controlli UI aiutano, 
 - Separazione tra Admin Tavò e area club/customer.
 - Nessuna fiducia cieca nei dati arrivati dal client.
 - Audit trail per operazioni sensibili: cancellazioni, budget, ordini, stati critici, modifiche ruoli.
+
+### 14.1 Registrazione e login
+
+Tavò supporta due metodi di accesso che convivono:
+
+- **Email + password.** Registrazione con double opt-in: l'utente inserisce nome, email, password (min 8 caratteri), accetta i Termini e la Privacy (obbligatorio), riceve una email con link di verifica valido 24h. L'account diventa attivo solo dopo conferma. La password viene salvata come hash bcrypt; l'email come testo lowercased univoco. Il signup include barra di forza password (4 livelli), Caps Lock warning, mostra/nascondi password con icona occhio.
+- **OAuth (Google / Apple / Microsoft).** Click su "Continua con &lt;provider&gt;" → redirect al provider → consenso utente → Tavò riceve email + nome + un identificativo stabile (`sub`). Auto-link su email verificata: se esiste già un account Tavò con quell'email **verificata**, il provider OAuth viene collegato automaticamente; altrimenti viene creato un nuovo account con `email_verified_at = now` (perché il provider ha già verificato l'email). Gli utenti OAuth-only ricevono una password placeholder non utilizzabile finché non la impostano tramite il flusso "Password dimenticata".
+
+Login: lo stesso form `/accedi` accetta sia email/password che bottoni OAuth. Sessione JWT firmata HS256 in cookie httpOnly `tavo_session`. Checkbox "Ricordami" estende la sessione da 7 giorni (default) a 30 giorni; ignorato in presenza di 2FA per ora (limitazione documentata, va aggiunto un campo dedicato su `auth_challenges` per rimuoverla). Lockout dopo 5 tentativi falliti consecutivi.
+
+2FA TOTP (Google Authenticator, Authy, 1Password) opzionale; quando attiva, dopo password (o dopo OAuth) viene richiesto il codice a 6 cifre. Setup tramite QR code dalla sezione Account → Sicurezza.
+
+### 14.2 Password reset
+
+Pagina pubblica `/password/dimenticata`: l'utente inserisce l'email, riceve un link valido 1 ora con token monouso (32 byte hex, salvato in DB come hash SHA-256). Anti-enumeration: la risposta è sempre 200 anche se l'email non esiste, per non rivelare l'esistenza degli account.
+
+Pagina pubblica `/password/reset?token=...`: form per impostare la nuova password (min 8 caratteri, conferma). Al successo il token viene marcato come usato, **tutti gli altri token reset attivi dell'utente vengono invalidati**, il lockout viene resettato. Per utenti OAuth-only il reset marca anche l'email come verificata (l'utente ha dimostrato di controllare l'inbox).
+
+Cambio password da utente già loggato: endpoint dedicato `/api/auth/password/change` che richiede la password corrente come conferma; raggiungibile da Account → Sicurezza.
+
+### 14.3 Area Account self-service
+
+L'utente autenticato accede a `/app/account` con sidebar dedicata e 6 sezioni:
+
+- **Profilo:** modifica nome visualizzato e telefono; email read-only (modifica self-service in roadmap); avatar generato dalle iniziali; badge stato (email verificata, 2FA attiva).
+- **Sicurezza:** cambio password autenticato; attivazione/disattivazione 2FA TOTP con QR; lista provider OAuth collegati con bottoni Collega / Scollega. Guard "ultimo metodo di accesso": un utente OAuth-only non può scollegare l'unico provider rimasto senza prima impostare una password.
+- **Notifiche:** toggle email/push per 5 categorie (sicurezza, attività dei locali, prenotazioni, aggiornamenti prodotto, marketing). Sicurezza sempre attiva. Persistenza locale per ora, sistema notifiche definitivo in roadmap.
+- **Aspetto:** densità interfaccia comoda/compatta.
+- **Locali e ruoli:** lista tenant club a cui l'utente è collegato con ruolo (Owner, Manager, Staff, PR, ecc.) + link diretto allo shell del locale.
+- **Privacy e dati:** **esporta dati** in formato JSON (compatibile GDPR art. 20 portabilità — include profilo, memberships, oauth_accounts, niente password che non è leggibile né dall'utente né da Tavò); **danger zone soft-delete**: l'account viene disabilitato (`users.disabled_at` settato) e l'utente non può più fare login; le righe storiche (ordini, audit log) restano per integrità contabile e di audit.
+
+### 14.4 Pagine legali pubbliche
+
+`/termini` (12 sezioni con table of contents) e `/privacy` (13 sezioni GDPR-friendly) sono pubblicate per accettazione contrattuale al signup e per consultazione libera. **Contenuti in stato DRAFT** finché non passano revisione legale: lo scaffold è stato redatto seguendo la prassi B2B SaaS in Italia e include diritti GDPR (accesso, rettifica, cancellazione, portabilità, opposizione, reclamo all'Autorità Garante), trasferimenti extra-UE, basi giuridiche per finalità, retention dei dati, cookie esclusivamente tecnici (nessun cookie di profilazione).
 
 ---
 

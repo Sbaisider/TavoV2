@@ -69,6 +69,71 @@ export async function sendVerificationEmail(params: SendVerificationEmailParams)
 }
 
 /**
+ * Email di conferma cambio indirizzo email.
+ * Spedita al NUOVO indirizzo. L'utente clicca il link e l'email del suo account
+ * viene aggiornata.
+ */
+export type SendEmailChangeVerificationParams = {
+  to: string;
+  verifyUrl: string;
+  displayName?: string;
+  currentEmail?: string;
+};
+
+export async function sendEmailChangeVerificationEmail(
+  params: SendEmailChangeVerificationParams
+): Promise<{ sent: boolean; error?: string }> {
+  const { to, verifyUrl, displayName, currentEmail } = params;
+  const from = process.env.SMTP_FROM || "Tavò <noreply@tavo.local>";
+  const subject = "Conferma il cambio email — Tavò";
+  const html = `
+<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"><title>Conferma cambio email</title></head>
+<body style="font-family: system-ui, sans-serif; line-height: 1.6; color: #333; max-width: 520px; margin: 0 auto;">
+  <p>Ciao${displayName ? ` ${displayName}` : ""},</p>
+  <p>Hai richiesto di cambiare l'indirizzo email del tuo account Tavò${currentEmail ? ` da <strong>${currentEmail}</strong> a <strong>${to}</strong>` : ""}.</p>
+  <p>Per confermare clicca il link qui sotto:</p>
+  <p><a href="${verifyUrl}" style="color: #f5b921;">${verifyUrl}</a></p>
+  <p>Il link scade dopo 1 ora ed è utilizzabile una sola volta. Se non hai richiesto questa modifica, ignora questa email — la tua email resta invariata.</p>
+  <p>— Il team Tavò</p>
+</body>
+</html>`;
+
+  if (!hasSmtpConfig()) {
+    if (process.env.NODE_ENV === "production") {
+      return { sent: false, error: "SMTP not configured" };
+    }
+    console.log("[mailer] SMTP not configured — email change verification link (dev only):", verifyUrl);
+    return { sent: true };
+  }
+
+  try {
+    const transporter = nodemailer.createTransport({
+      host: process.env.SMTP_HOST,
+      port: Number(process.env.SMTP_PORT),
+      secure: process.env.SMTP_SECURE === "true",
+      auth:
+        process.env.SMTP_USER && process.env.SMTP_PASS
+          ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS }
+          : undefined,
+    });
+    await transporter.sendMail({
+      from,
+      to,
+      subject,
+      html,
+      text: `Conferma il cambio email Tavò.\n\nClicca il link: ${verifyUrl}\n\nIl link scade dopo 1 ora.`,
+    });
+    return { sent: true };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    console.error("[mailer] sendEmailChangeVerificationEmail failed:", message);
+    return { sent: false, error: message };
+  }
+}
+
+/**
  * Email per password reset.
  * Stesso approccio di sendVerificationEmail: in dev senza SMTP logga il link in console.
  */

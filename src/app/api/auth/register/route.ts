@@ -10,6 +10,8 @@ const bodySchema = z.object({
   displayName: z.string().min(1, "Nome richiesto").transform((s) => s.trim()),
   email: z.string().email("Email non valida").transform((s) => s.trim().toLowerCase()),
   password: z.string().min(8, "Password almeno 8 caratteri"),
+  acceptTerms: z.boolean().refine((v) => v === true, "Devi accettare Termini e Privacy"),
+  acceptMarketing: z.boolean().optional().default(false),
 });
 
 export async function POST(request: NextRequest) {

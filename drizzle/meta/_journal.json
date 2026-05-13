@@ -246,6 +246,20 @@
       "when": 1772071800000,
       "tag": "0040_oauth_and_password_reset",
       "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1772071900000,
+      "tag": "0041_marketing_opt_in",
+      "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1772072000000,
+      "tag": "0042_email_change_recovery_codes_login_history",
+      "breakpoints": true
     }
   ]
 }

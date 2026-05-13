@@ -27,6 +27,12 @@ export async function POST(request: NextRequest) {
       displayName: String(displayName),
       email: String(email),
       password: String(password),
+      // Endpoint legacy: i client che lo usano non passano dai checkbox del form
+      // /registrati. Trattiamo l'invocazione come implicitamente consenziente ai
+      // Termini (per es. registrazione interna admin / migrazioni). Per l'opt-in
+      // marketing default false.
+      acceptTerms: true,
+      acceptMarketing: false,
     });
     return NextResponse.json(
       jsonSuccess({ status: result.status }, requestId),

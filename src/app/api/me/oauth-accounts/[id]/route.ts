@@ -11,6 +11,7 @@ import { getOrCreateRequestId } from "@/lib/request-id";
 import { getSessionFromRequest } from "@/lib/auth";
 import * as oauthAccountsRepo from "@/repos/oauthAccounts.repo";
 import * as usersRepo from "@/repos/users.repo";
+import { recordAuthEvent } from "@/repos/auditLog.repo";
 
 export const runtime = "nodejs";
 
@@ -58,6 +59,7 @@ export async function DELETE(
       );
     }
     await oauthAccountsRepo.unlinkAccount(id);
+    await recordAuthEvent(session.uid, "auth.oauth_unlinked", { provider: target.provider });
     return NextResponse.json(jsonSuccess({ ok: true }, requestId), { status: 200 });
   } catch (e) {
     console.error("[/api/me/oauth-accounts/[id]] error", { requestId, error: e });

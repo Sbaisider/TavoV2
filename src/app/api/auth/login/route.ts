@@ -3,11 +3,19 @@ import { z } from "zod";
 import { jsonSuccess, jsonErrorStructured, jsonError } from "@/lib/api-response";
 import { getOrCreateRequestId } from "@/lib/request-id";
 import { getCookieName, getCookieOptions } from "@/lib/auth";
-import { login as loginService, AuthError, AuthErrorCode } from "@/services/auth.service";
+import { login as loginService, recordLogin, AuthError, AuthErrorCode } from "@/services/auth.service";
+
+function readContext(request: NextRequest): { ipAddress: string | null; userAgent: string | null } {
+  const xfwd = request.headers.get("x-forwarded-for");
+  const ipAddress = xfwd ? xfwd.split(",")[0]?.trim() ?? null : request.headers.get("x-real-ip");
+  const userAgent = request.headers.get("user-agent");
+  return { ipAddress, userAgent };
+}
 
 const bodySchema = z.object({
   email: z.string().email("Email non valida").transform((s) => s.trim().toLowerCase()),
   password: z.string().min(1, "Password richiesta"),
+  rememberMe: z.boolean().optional().default(false),
 });
 
 export async function POST(request: NextRequest) {
@@ -33,11 +41,14 @@ export async function POST(request: NextRequest) {
   try {
     const result = await loginService(parsed.data);
     if ("twoFactorRequired" in result && result.twoFactorRequired) {
+      // Lo step 2FA viene registrato come login completo in /api/auth/2fa/verify
       return NextResponse.json(
         jsonSuccess({ twoFactorRequired: true, challengeId: result.challengeId }, requestId),
         { status: 200 }
       );
     }
+    const ctx = readContext(request);
+    await recordLogin(result.user.id, "password", { ...ctx, success: true });
     const response = NextResponse.json(
       jsonSuccess(
         { user: result.user, tenant: result.tenant, role: result.role, redirectTo: result.redirectTo },
@@ -45,7 +56,11 @@ export async function POST(request: NextRequest) {
       ),
       { status: 200 }
     );
-    response.cookies.set(getCookieName(), result.sessionToken, getCookieOptions());
+    response.cookies.set(
+      getCookieName(),
+      result.sessionToken,
+      getCookieOptions({ rememberMe: result.rememberMe })
+    );
     return response;
   } catch (e) {
     if (e instanceof AuthError) {

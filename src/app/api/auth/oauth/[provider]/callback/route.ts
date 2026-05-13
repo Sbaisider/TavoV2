@@ -14,10 +14,18 @@ import * as oauthStatesRepo from "@/repos/oauthStates.repo";
 import { exchangeCode, type OAuthProvider } from "@/lib/oauth/providers";
 import {
   oauthLogin,
+  recordLogin,
   AuthError,
   AuthErrorCode,
 } from "@/services/auth.service";
 import { getCookieName, getCookieOptions } from "@/lib/auth";
+
+function readContext(req: NextRequest): { ipAddress: string | null; userAgent: string | null } {
+  const xfwd = req.headers.get("x-forwarded-for");
+  const ipAddress = xfwd ? xfwd.split(",")[0]?.trim() ?? null : req.headers.get("x-real-ip");
+  const userAgent = req.headers.get("user-agent");
+  return { ipAddress, userAgent };
+}
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -128,6 +136,15 @@ async function handle(
       `${baseUrl}/accedi?oauth_2fa=${encodeURIComponent(result.challengeId)}`
     );
   }
+
+  // Record login history (best-effort, non blocca redirect)
+  const ctx = readContext(request);
+  const methodMap = {
+    google: "oauth_google",
+    apple: "oauth_apple",
+    microsoft: "oauth_microsoft",
+  } as const;
+  await recordLogin(result.user.id, methodMap[provider], { ...ctx, success: true });
 
   const redirectTo =
     stored.redirectTo && stored.redirectTo.startsWith("/")

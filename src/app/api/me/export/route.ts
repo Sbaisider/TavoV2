@@ -9,6 +9,7 @@ import * as usersRepo from "@/repos/users.repo";
 import * as userTenantsRepo from "@/repos/userTenants.repo";
 import * as tenantsRepo from "@/repos/tenants.repo";
 import * as oauthAccountsRepo from "@/repos/oauthAccounts.repo";
+import { recordAuthEvent } from "@/repos/auditLog.repo";
 
 export const runtime = "nodejs";
 
@@ -62,6 +63,8 @@ export async function GET(request: NextRequest) {
       lastUsedAt: a.lastUsedAt,
     })),
   };
+
+  await recordAuthEvent(user.id, "auth.account_exported");
 
   const filename = `tavo-export-${user.id}-${Date.now()}.json`;
   return new NextResponse(JSON.stringify(payload, null, 2), {

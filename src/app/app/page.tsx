@@ -2,6 +2,7 @@ import Link from "next/link";
 import { requireSession } from "@/lib/auth";
 import * as userTenantsRepo from "@/repos/userTenants.repo";
 import * as tenantsRepo from "@/repos/tenants.repo";
+import { AmbientBackground } from "@/app/components/AmbientBackground";
 import styles from "./app.module.css";
 
 type SpaceItem = { slug: string; name: string; type: string };
@@ -37,19 +38,6 @@ function IconDiscoBall() {
   );
 }
 
-function IconAffiliate() {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" aria-hidden>
-      <path
-        d="M12 2l3 5.5 6 .5-4.5 4 1.5 6.5L12 16l-6 2.5L7.5 12 3 7.5l6-.5L12 2z"
-        stroke="currentColor"
-        strokeWidth="1.4"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
 function IconArrowRight() {
   return (
     <svg viewBox="0 0 24 24" fill="none" aria-hidden>
@@ -74,6 +62,7 @@ export default async function AppHubPage() {
 
   return (
     <main className={styles.page}>
+      <AmbientBackground />
       <section className={styles.splitHero} aria-label="Scegli dove andare">
         {/* ============== Sinistra: Customer Area ============== */}
         <div className={styles.splitArea} data-variant="personal">
@@ -83,10 +72,6 @@ export default async function AppHubPage() {
             aria-label="Vai alla Customer Area"
           />
           <div className={styles.splitContent}>
-            <span className={styles.splitEyebrow}>
-              <span className={styles.splitEyebrowDot} aria-hidden />
-              Profilo personale
-            </span>
             <span className={styles.splitIcon} aria-hidden>
               <IconUser />
             </span>
@@ -112,10 +97,6 @@ export default async function AppHubPage() {
               aria-label={`Apri ${primaryClub.name}`}
             />
             <div className={styles.splitContent}>
-              <span className={styles.splitEyebrow}>
-                <span className={styles.splitEyebrowDot} aria-hidden />
-                Operativo locale
-              </span>
               <span className={styles.splitIcon} aria-hidden>
                 <IconDiscoBall />
               </span>
@@ -156,12 +137,8 @@ export default async function AppHubPage() {
               aria-label="Richiedi affiliazione del tuo locale"
             />
             <div className={styles.splitContent}>
-              <span className={styles.splitEyebrow}>
-                <span className={styles.splitEyebrowDot} aria-hidden />
-                Affilia il tuo locale
-              </span>
               <span className={styles.splitIcon} aria-hidden>
-                <IconAffiliate />
+                <IconDiscoBall />
               </span>
               <h2 className={styles.splitTitle}>Apri il tuo locale</h2>
               <p className={styles.splitLead}>

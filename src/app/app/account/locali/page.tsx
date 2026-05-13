@@ -52,19 +52,13 @@ export default async function LocaliPage() {
             <h2 className={styles.cardTitle}>Locali collegati</h2>
             <p className={styles.cardDesc}>
               {clubs.length === 0
-                ? "Non sei ancora collegato a nessun locale."
-                : `${clubs.length} ${clubs.length === 1 ? "locale" : "locali"} collegati al tuo account.`}
+                ? "Non sei ancora collegato a nessun locale. Invia una richiesta di affiliazione per il tuo: il team di Tavò la rivede e ti contatta."
+                : `${clubs.length} ${clubs.length === 1 ? "locale collegato" : "locali collegati"} al tuo account. Apri lo shell del locale per gestire serate, tavoli, liste PR e team.`}
             </p>
           </div>
         </div>
 
-        {clubs.length === 0 ? (
-          <div className={styles.actionsRow}>
-            <Link href="/app/affiliazione" className={styles.btnPrimary}>
-              Richiedi affiliazione
-            </Link>
-          </div>
-        ) : (
+        {clubs.length > 0 && (
           <div className={styles.tenantList}>
             {clubs.map(({ membership, tenant }) =>
               tenant ? (
@@ -87,20 +81,13 @@ export default async function LocaliPage() {
             )}
           </div>
         )}
-      </section>
 
-      <section className={styles.card}>
-        <div className={styles.cardHead}>
-          <div>
-            <h2 className={styles.cardTitle}>Vuoi collegare un altro locale?</h2>
-            <p className={styles.cardDesc}>
-              Invia una richiesta di affiliazione per un nuovo locale: il team di Tavò la rivede e ti contatta.
-            </p>
-          </div>
-        </div>
         <div className={styles.actionsRow}>
-          <Link href="/app/affiliazione" className={styles.btnSecondary}>
-            Nuova richiesta affiliazione
+          <Link
+            href="/app/affiliazione"
+            className={clubs.length === 0 ? styles.btnPrimary : styles.btnSecondary}
+          >
+            {clubs.length === 0 ? "Richiedi affiliazione" : "Affilia un altro locale"}
           </Link>
         </div>
       </section>

@@ -57,6 +57,7 @@ export default function RegistratiClient() {
           displayName,
           email,
           password,
+          acceptTerms,
           acceptMarketing,
         }),
         credentials: "include",

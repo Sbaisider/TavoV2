@@ -31,17 +31,6 @@ function IconBell() {
   );
 }
 
-function IconSliders() {
-  return (
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden>
-      <path d="M4 6h12M4 12h7M4 18h16" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-      <circle cx="18" cy="6" r="2" stroke="currentColor" strokeWidth="1.4" />
-      <circle cx="13" cy="12" r="2" stroke="currentColor" strokeWidth="1.4" />
-      <circle cx="8" cy="18" r="2" stroke="currentColor" strokeWidth="1.4" />
-    </svg>
-  );
-}
-
 function IconLock() {
   return (
     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden>
@@ -225,13 +214,6 @@ export function ShellAccountMenu({ showPersonalSpace = false, menuIdPrefix }: Pr
               <IconBell />
             </span>
             <span>Notifiche</span>
-          </Link>
-
-          <Link href="/app/account/aspetto" role="menuitem" className={styles.clubSpaceMenuItem} onClick={() => setOpen(false)}>
-            <span className={styles.clubSpaceMenuItemIcon}>
-              <IconSliders />
-            </span>
-            <span>Aspetto</span>
           </Link>
 
           <Link href="/app/account/privacy" role="menuitem" className={styles.clubSpaceMenuItem} onClick={() => setOpen(false)}>

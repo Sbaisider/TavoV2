@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import headerStyles from "./appHeader.module.css";
 import { ShellAccountMenu } from "./ShellAccountMenu";
+import { NotificationBell } from "./NotificationBell";
 
 export function AppHeader() {
   const pathname = usePathname();
@@ -24,7 +25,10 @@ export function AppHeader() {
           <span className={headerStyles.appHeaderBrandText}>Tavò</span>
         </Link>
       </div>
-      <ShellAccountMenu menuIdPrefix="app" />
+      <div className={headerStyles.appHeaderRight}>
+        <NotificationBell />
+        <ShellAccountMenu menuIdPrefix="app" />
+      </div>
     </header>
   );
 }

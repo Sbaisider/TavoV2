@@ -120,13 +120,7 @@ export default function AffiliazionePage() {
           </Link>
 
           <header className={styles.contentHeader}>
-            <span className={styles.contentEyebrow}>Affiliazione</span>
             <h1 className={styles.contentTitle}>Affilia il tuo locale</h1>
-            <p className={styles.contentLead}>
-              Compila il modulo per inviarci la richiesta. Il team di Tavò la rivede e ti
-              contatta entro pochi giorni. Una volta approvata avrai accesso a serate, tavoli,
-              liste PR e cambusa.
-            </p>
           </header>
 
           {/* ============== Stato PENDING ============== */}
@@ -141,10 +135,6 @@ export default function AffiliazionePage() {
                     un aggiornamento.
                   </p>
                 </div>
-                <span className={`${styles.profileBadge} ${styles.profileBadgeWarn}`}>
-                  <span className={styles.profileBadgeDot} />
-                  In revisione
-                </span>
               </div>
               <div className={styles.fieldOkBox}>
                 <strong style={{ color: "var(--text)" }}>Cosa succede ora?</strong>
@@ -223,10 +213,6 @@ export default function AffiliazionePage() {
               <div className={styles.cardHead}>
                 <div>
                   <h2 className={styles.cardTitle}>Dati del locale</h2>
-                  <p className={styles.cardDesc}>
-                    Solo il nome è obbligatorio. Gli altri dati ci aiutano a verificarti più
-                    rapidamente.
-                  </p>
                 </div>
               </div>
 
@@ -242,7 +228,7 @@ export default function AffiliazionePage() {
                   className={styles.input}
                   autoComplete="organization"
                   required
-                  placeholder="Es. Caffè Sirio"
+                  placeholder="Es. Bohemia"
                 />
               </div>
 

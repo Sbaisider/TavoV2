@@ -10,7 +10,7 @@ import {
   users,
 } from "@/db/schema";
 import { and, eq, sql, desc } from "drizzle-orm";
-import { sendAffiliationRejectionEmail } from "@/lib/mailer";
+import { sendAffiliationRejectionEmail, sendAffiliationApprovalEmail } from "@/lib/mailer";
 import * as usersRepo from "@/repos/users.repo";
 
 const MAX_PENDING_PER_USER = 3;
@@ -382,6 +382,29 @@ export async function approveRequest(
       null,
       ts
     );
+
+    // Email di conferma approvazione al richiedente — fire-and-forget.
+    // La transazione DB è già committata: un fallimento SMTP non deve far fallire l'endpoint.
+    const requesterRow = sqliteDb.prepare(
+      `SELECT email, display_name AS displayName FROM users WHERE id = ?`
+    ).get(req.requestedByUserId) as { email: string; displayName: string } | undefined;
+    if (requesterRow?.email) {
+      sendAffiliationApprovalEmail({
+        to: requesterRow.email,
+        displayName: requesterRow.displayName,
+        clubName: req.clubName,
+      })
+        .then((res) => {
+          if (process.env.NODE_ENV !== "production") {
+            console.log("[approveRequest] sendAffiliationApprovalEmail result:", res);
+          }
+        })
+        .catch((err) => {
+          console.error("[approveRequest] sendAffiliationApprovalEmail failed:", err);
+        });
+    } else {
+      console.warn("[approveRequest] requester email non trovata — email approvazione NON inviata", req.requestedByUserId);
+    }
 
     if (process.env.NODE_ENV !== "production") {
       console.log("[approveRequest] AFFILIATE_CLUB success:", { requestId: afterRow.id, target_tenant_id: afterRow.target_tenant_id, membershipId: membershipRow.id });

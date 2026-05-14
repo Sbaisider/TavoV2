@@ -37,3 +37,24 @@ export function markRead(id: string, userId: string): void {
   const ts = new Date().toISOString();
   sqliteDb.prepare("UPDATE notifications SET read_at = ? WHERE id = ? AND user_id = ?").run(ts, id, userId);
 }
+
+/**
+ * Mark ALL unread notifications of a user as read. Returns the count of affected rows.
+ */
+export function markAllRead(userId: string): number {
+  const ts = new Date().toISOString();
+  const r = sqliteDb
+    .prepare("UPDATE notifications SET read_at = ? WHERE user_id = ? AND read_at IS NULL")
+    .run(ts, userId);
+  return Number(r.changes ?? 0);
+}
+
+/**
+ * Count unread notifications for a user. Used by the header bell badge.
+ */
+export function countUnread(userId: string): number {
+  const row = sqliteDb
+    .prepare("SELECT COUNT(*) AS n FROM notifications WHERE user_id = ? AND read_at IS NULL")
+    .get(userId) as { n?: number } | undefined;
+  return row?.n ?? 0;
+}

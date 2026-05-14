@@ -31,6 +31,13 @@
   flex: 1 1 auto;
 }
 
+.appHeaderRight {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-shrink: 0;
+}
+
 /* Brand a sinistra: logo + wordmark Tavò, link alla home */
 .appHeaderBrand {
   display: inline-flex;

@@ -1,34 +1,58 @@
 import Link from "next/link";
 import styles from "./admin.module.css";
+import { sqliteDb } from "@/db";
+import { AdminDashboardAutoRefresh } from "./AdminDashboardAutoRefresh";
 
-export default function AdminDashboardPage() {
+/** Sempre dati freschi: la dashboard mostra contatori in tempo reale. */
+export const dynamic = "force-dynamic";
+
+function countScalar(sql: string, ...params: unknown[]): number {
+  try {
+    const row = sqliteDb.prepare(sql).get(...params) as { n?: number } | undefined;
+    return row?.n ?? 0;
+  } catch {
+    return 0;
+  }
+}
+
+export default async function AdminDashboardPage() {
+  const pendingAffiliations = countScalar(
+    `SELECT COUNT(*) AS n FROM access_requests WHERE status = 'PENDING' AND type = 'AFFILIATE_CLUB'`
+  );
+  const pendingFloorplanRequests = countScalar(
+    `SELECT COUNT(*) AS n FROM floorplan_requests WHERE status = 'PENDING'`
+  );
+  const affiliatedClubs = countScalar(
+    `SELECT COUNT(*) AS n FROM tenants WHERE type = 'club' AND status = 'active'`
+  );
+  // Esclude i platform admin: nel contatore "Utenti" si mostrano solo gli utenti finali della piattaforma.
+  const totalUsers = countScalar(
+    `SELECT COUNT(*) AS n FROM users u WHERE NOT EXISTS (SELECT 1 FROM platform_admins pa WHERE pa.user_id = u.id)`
+  );
+
+  const cards: Array<{ href: string; title: string; value: number }> = [
+    { href: "/app/admin/affiliations", title: "Richieste di affiliazione", value: pendingAffiliations },
+    { href: "/app/admin/floorplan-requests", title: "Richieste piantina", value: pendingFloorplanRequests },
+    { href: "/app/admin/clubs", title: "Club affiliati", value: affiliatedClubs },
+    { href: "/app/admin/users", title: "Utenti", value: totalUsers },
+  ];
+
   return (
     <>
-      <h1 className={`h1 ${styles.pageTitle}`}>Area amministrativa Tavò</h1>
-      <p className={styles.pageDesc}>
-        Panoramica della piattaforma: richieste di affiliazione, richieste piantina, club affiliati e utenze. Gestisci tutto da qui.
-      </p>
+      <AdminDashboardAutoRefresh />
+      <h1 className={styles.pageTitle}>Panoramica</h1>
       <div className={styles.dashboardGrid}>
-        <Link href="/app/admin/affiliations" className={styles.dashboardCard} style={{ textDecoration: "none", color: "inherit" }}>
-          <span className={styles.dashboardCardTitle}>Richieste di affiliazione in attesa</span>
-          <span className={styles.dashboardCardValue}>—</span>
-          <span className={styles.dashboardCardDesc}>Richieste da esaminare e approvare o rifiutare</span>
-        </Link>
-        <Link href="/app/admin/layout-requests" className={styles.dashboardCard} style={{ textDecoration: "none", color: "inherit" }}>
-          <span className={styles.dashboardCardTitle}>Nuove richieste piantina</span>
-          <span className={styles.dashboardCardValue}>—</span>
-          <span className={styles.dashboardCardDesc}>Piantina locale o sala privata, sopralluogo o materiale remoto</span>
-        </Link>
-        <Link href="/app/admin/clubs" className={styles.dashboardCard} style={{ textDecoration: "none", color: "inherit" }}>
-          <span className={styles.dashboardCardTitle}>Club affiliati</span>
-          <span className={styles.dashboardCardValue}>—</span>
-          <span className={styles.dashboardCardDesc}>Locali affiliati alla piattaforma</span>
-        </Link>
-        <Link href="/app/admin/users" className={styles.dashboardCard} style={{ textDecoration: "none", color: "inherit" }}>
-          <span className={styles.dashboardCardTitle}>Utenti</span>
-          <span className={styles.dashboardCardValue}>—</span>
-          <span className={styles.dashboardCardDesc}>Account registrati sulla piattaforma</span>
-        </Link>
+        {cards.map((c) => (
+          <Link
+            key={c.href}
+            href={c.href}
+            className={styles.dashboardCard}
+            style={{ textDecoration: "none", color: "inherit" }}
+          >
+            <span className={styles.dashboardCardTitle}>{c.title}</span>
+            <span className={styles.dashboardCardValue}>{c.value}</span>
+          </Link>
+        ))}
       </div>
     </>
   );

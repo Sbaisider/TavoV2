@@ -199,28 +199,7 @@ export function ShellAccountMenu({ showPersonalSpace = false, menuIdPrefix }: Pr
             <span className={styles.clubSpaceMenuItemIcon}>
               <IconUser />
             </span>
-            <span>Profilo</span>
-          </Link>
-
-          <Link href="/app/account/sicurezza" role="menuitem" className={styles.clubSpaceMenuItem} onClick={() => setOpen(false)}>
-            <span className={styles.clubSpaceMenuItemIcon}>
-              <IconShield />
-            </span>
-            <span>Sicurezza e 2FA</span>
-          </Link>
-
-          <Link href="/app/account/notifiche" role="menuitem" className={styles.clubSpaceMenuItem} onClick={() => setOpen(false)}>
-            <span className={styles.clubSpaceMenuItemIcon}>
-              <IconBell />
-            </span>
-            <span>Notifiche</span>
-          </Link>
-
-          <Link href="/app/account/privacy" role="menuitem" className={styles.clubSpaceMenuItem} onClick={() => setOpen(false)}>
-            <span className={styles.clubSpaceMenuItemIcon}>
-              <IconLock />
-            </span>
-            <span>Privacy e dati</span>
+            <span>Profilo e impostazioni</span>
           </Link>
 
           <div className={styles.clubSpaceMenuDivider} />

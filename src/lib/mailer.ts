@@ -12,6 +12,35 @@ function hasSmtpConfig(): boolean {
   return Boolean(host && port);
 }
 
+/**
+ * In ambienti non-production, se EMAIL_DEV_OVERRIDE_TO è settata, dirotta TUTTE
+ * le email verso quell'indirizzo. Utile quando il provider (es. Resend in
+ * modalità testing senza dominio verificato) accetta come destinatario solo
+ * l'email dell'account.
+ *
+ * Il destinatario originale viene preservato come prefisso nel subject così
+ * resta chiaro a chi sarebbe stata inviata in produzione.
+ *
+ * In production la variabile è ignorata: NON deve mai dirottare email reali.
+ */
+function resolveRecipient(to: string, subject: string): { to: string; subject: string; redirected: boolean } {
+  if (process.env.NODE_ENV === "production") {
+    return { to, subject, redirected: false };
+  }
+  const override = process.env.EMAIL_DEV_OVERRIDE_TO?.trim();
+  if (!override) {
+    return { to, subject, redirected: false };
+  }
+  if (override.toLowerCase() === to.toLowerCase()) {
+    return { to, subject, redirected: false };
+  }
+  return {
+    to: override,
+    subject: `[dev → ${to}] ${subject}`,
+    redirected: true,
+  };
+}
+
 export type SendVerificationEmailParams = {
   to: string;
   verifyUrl: string;
@@ -19,9 +48,12 @@ export type SendVerificationEmailParams = {
 };
 
 export async function sendVerificationEmail(params: SendVerificationEmailParams): Promise<{ sent: boolean; error?: string }> {
-  const { to, verifyUrl, displayName } = params;
+  const { to: originalTo, verifyUrl, displayName } = params;
   const from = process.env.SMTP_FROM || "Tavò <noreply@tavo.local>";
-  const subject = "Verifica il tuo indirizzo email — Tavò";
+  const { to, subject, redirected } = resolveRecipient(originalTo, "Verifica il tuo indirizzo email — Tavò");
+  if (redirected) {
+    console.log("[mailer] dev override: verification email per", originalTo, "→ inviata a", to);
+  }
   const html = `
 <!DOCTYPE html>
 <html>
@@ -83,16 +115,19 @@ export type SendEmailChangeVerificationParams = {
 export async function sendEmailChangeVerificationEmail(
   params: SendEmailChangeVerificationParams
 ): Promise<{ sent: boolean; error?: string }> {
-  const { to, verifyUrl, displayName, currentEmail } = params;
+  const { to: originalTo, verifyUrl, displayName, currentEmail } = params;
   const from = process.env.SMTP_FROM || "Tavò <noreply@tavo.local>";
-  const subject = "Conferma il cambio email — Tavò";
+  const { to, subject, redirected } = resolveRecipient(originalTo, "Conferma il cambio email — Tavò");
+  if (redirected) {
+    console.log("[mailer] dev override: email change verification per", originalTo, "→ inviata a", to);
+  }
   const html = `
 <!DOCTYPE html>
 <html>
 <head><meta charset="utf-8"><title>Conferma cambio email</title></head>
 <body style="font-family: system-ui, sans-serif; line-height: 1.6; color: #333; max-width: 520px; margin: 0 auto;">
   <p>Ciao${displayName ? ` ${displayName}` : ""},</p>
-  <p>Hai richiesto di cambiare l'indirizzo email del tuo account Tavò${currentEmail ? ` da <strong>${currentEmail}</strong> a <strong>${to}</strong>` : ""}.</p>
+  <p>Hai richiesto di cambiare l'indirizzo email del tuo account Tavò${currentEmail ? ` da <strong>${currentEmail}</strong> a <strong>${originalTo}</strong>` : ""}.</p>
   <p>Per confermare clicca il link qui sotto:</p>
   <p><a href="${verifyUrl}" style="color: #f5b921;">${verifyUrl}</a></p>
   <p>Il link scade dopo 1 ora ed è utilizzabile una sola volta. Se non hai richiesto questa modifica, ignora questa email — la tua email resta invariata.</p>
@@ -146,9 +181,12 @@ export type SendPasswordResetEmailParams = {
 export async function sendPasswordResetEmail(
   params: SendPasswordResetEmailParams
 ): Promise<{ sent: boolean; error?: string }> {
-  const { to, resetUrl, displayName } = params;
+  const { to: originalTo, resetUrl, displayName } = params;
   const from = process.env.SMTP_FROM || "Tavò <noreply@tavo.local>";
-  const subject = "Reimposta la tua password — Tavò";
+  const { to, subject, redirected } = resolveRecipient(originalTo, "Reimposta la tua password — Tavò");
+  if (redirected) {
+    console.log("[mailer] dev override: password reset per", originalTo, "→ inviata a", to);
+  }
   const html = `
 <!DOCTYPE html>
 <html>
@@ -196,6 +234,78 @@ export async function sendPasswordResetEmail(
 }
 
 /**
+ * Send confirmation email when a user submits an affiliation request.
+ * Sent from the configured noreply address to the requester to confirm receipt.
+ * If SMTP is configured, sends the email; otherwise no-op (or log in dev).
+ */
+export type SendAffiliationRequestReceivedParams = {
+  to: string;
+  displayName?: string;
+  clubName: string;
+  city?: string | null;
+  address?: string | null;
+};
+
+export async function sendAffiliationRequestReceivedEmail(
+  params: SendAffiliationRequestReceivedParams
+): Promise<{ sent: boolean; error?: string }> {
+  const { to: originalTo, displayName, clubName, city, address } = params;
+  const from = process.env.SMTP_FROM || "Tavò <noreply@tavo.local>";
+  const { to, subject, redirected } = resolveRecipient(originalTo, "Richiesta di affiliazione ricevuta — Tavò");
+  if (redirected) {
+    console.log("[mailer] dev override: affiliation request received per", originalTo, "→ inviata a", to);
+  }
+  const locationParts = [city?.trim(), address?.trim()].filter(Boolean) as string[];
+  const locationLine = locationParts.length > 0 ? locationParts.join(" — ") : null;
+  const html = `
+<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"><title>Richiesta affiliazione ricevuta</title></head>
+<body style="font-family: system-ui, sans-serif; line-height: 1.6; color: #333; max-width: 520px; margin: 0 auto;">
+  <p>Ciao${displayName ? ` ${displayName}` : ""},</p>
+  <p>Abbiamo ricevuto la tua richiesta di affiliazione per <strong>${clubName}</strong>${locationLine ? ` (${locationLine})` : ""}.</p>
+  <p>Il nostro team la esaminerà a breve. Riceverai una nuova email non appena ci sarà un aggiornamento.</p>
+  <p>Questa è una notifica automatica, non rispondere a questa email.</p>
+  <p>— Il team Tavò</p>
+</body>
+</html>`;
+  const text = `Abbiamo ricevuto la tua richiesta di affiliazione per "${clubName}"${locationLine ? ` (${locationLine})` : ""}.\n\nIl nostro team la esaminerà a breve. Riceverai una nuova email non appena ci sarà un aggiornamento.\n\nQuesta è una notifica automatica, non rispondere a questa email.\n\n— Il team Tavò`;
+
+  if (!hasSmtpConfig()) {
+    if (process.env.NODE_ENV === "production") {
+      return { sent: false, error: "SMTP not configured" };
+    }
+    console.log("[mailer] SMTP not configured — affiliation request received email (dev only) to:", to);
+    return { sent: true };
+  }
+
+  try {
+    const transporter = nodemailer.createTransport({
+      host: process.env.SMTP_HOST,
+      port: Number(process.env.SMTP_PORT),
+      secure: process.env.SMTP_SECURE === "true",
+      auth:
+        process.env.SMTP_USER && process.env.SMTP_PASS
+          ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS }
+          : undefined,
+    });
+    await transporter.sendMail({
+      from,
+      to,
+      subject,
+      html,
+      text,
+      replyTo: from,
+    });
+    return { sent: true };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    console.error("[mailer] sendAffiliationRequestReceivedEmail failed:", message);
+    return { sent: false, error: message };
+  }
+}
+
+/**
  * Send email when an affiliation request is rejected.
  * If SMTP is configured, sends the email; otherwise no-op (or log in dev).
  */
@@ -209,9 +319,12 @@ export type SendAffiliationRejectionParams = {
 export async function sendAffiliationRejectionEmail(
   params: SendAffiliationRejectionParams
 ): Promise<{ sent: boolean; error?: string }> {
-  const { to, displayName, clubName, noteFromAdmin } = params;
+  const { to: originalTo, displayName, clubName, noteFromAdmin } = params;
   const from = process.env.SMTP_FROM || "Tavò <noreply@tavo.local>";
-  const subject = "Richiesta di affiliazione — Tavò";
+  const { to, subject, redirected } = resolveRecipient(originalTo, "Richiesta di affiliazione — Tavò");
+  if (redirected) {
+    console.log("[mailer] dev override: affiliation rejection per", originalTo, "→ inviata a", to);
+  }
   const clubLine = clubName ? ` per "${clubName}"` : "";
   const noteLine = noteFromAdmin?.trim() ? `\n\nNote dal team: ${noteFromAdmin}` : "";
   const html = `
@@ -271,9 +384,12 @@ export type SendAffiliationApprovalParams = {
 export async function sendAffiliationApprovalEmail(
   params: SendAffiliationApprovalParams
 ): Promise<{ sent: boolean; error?: string }> {
-  const { to, displayName, clubName } = params;
+  const { to: originalTo, displayName, clubName } = params;
   const from = process.env.SMTP_FROM || "Tavò <noreply@tavo.local>";
-  const subject = "Affiliazione approvata — Tavò";
+  const { to, subject, redirected } = resolveRecipient(originalTo, "Affiliazione approvata — Tavò");
+  if (redirected) {
+    console.log("[mailer] dev override: affiliation approval per", originalTo, "→ inviata a", to);
+  }
   const clubLine = clubName ? ` per "${clubName}"` : "";
   const html = `
 <!DOCTYPE html>

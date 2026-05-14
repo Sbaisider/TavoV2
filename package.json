@@ -21,6 +21,7 @@
     "db:migrate:formats-recovery": "tsx scripts/migrate-formats-recovery.ts",
     "db:verify": "tsx scripts/verify-db.ts",
     "db:studio": "drizzle-kit studio",
+    "wipe:discoteche": "tsx scripts/wipe-discoteche.ts",
     "test:integration": "vitest run --config vitest.config.mjs",
     "mobile:dev": "pnpm --filter mobile dev",
     "mobile:android": "pnpm --filter mobile android",

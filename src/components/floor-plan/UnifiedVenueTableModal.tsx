@@ -15,7 +15,6 @@ import { buildPaymentSummaryForLiveFromReservation } from "@/lib/reservation-liv
 import { parsePaxPaymentMethodsFromJson, type PaxPaymentMethod } from "@/lib/pax-payment";
 import { parsePaxPaidFromJson } from "@/lib/pax-paid";
 import { useBodyScrollLock } from "@/lib/body-scroll-lock";
-import { showSerataClosedOrderToast } from "@/lib/orders/show-serata-closed-order-toast";
 import { clubMutationFailure, clubMutationSuccessNotify } from "@/lib/club-mutation-handlers";
 import type { OptimisticTelemetryContext } from "@/lib/optimistic-write-telemetry";
 
@@ -854,18 +853,17 @@ export function UnifiedVenueTableModal(props: UnifiedVenueTableModalProps) {
           )}
           extraActions={
             <>
+              {/* «Crea ordine» visibile SOLO a serata aperta: a serata chiusa
+                  il bottone scompare del tutto, non resta in stato disabled. */}
               {props.reservation &&
               props.reservation.operationalMatter === "ACTIVE" &&
+              props.serataIsOpen &&
               props.onRequestCreateOrder ? (
                 <button
                   type="button"
                   className={`btn small ${serateDash.actNeutral}`}
                   disabled={submitting || deletingReservation}
                   onClick={() => {
-                    if (!props.serataIsOpen) {
-                      showSerataClosedOrderToast();
-                      return;
-                    }
                     props.onRequestCreateOrder?.(props.reservation!.id);
                     props.onClose();
                   }}

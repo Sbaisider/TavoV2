@@ -2,6 +2,8 @@ import * as tenantsRepo from "@/repos/tenants.repo";
 import * as locationsRepo from "@/repos/locations.repo";
 import * as globalFloorplanLayoutsRepo from "@/repos/global-floorplan-layouts.repo";
 import * as floorplanAssignmentsRepo from "@/repos/floorplan-assignments.repo";
+import * as floorplansRepo from "@/repos/floorplans.repo";
+import { sqliteDb } from "@/db";
 import {
   materializeGlobalLayoutSnapshot,
   unassignAndRemoveSnapshot,
@@ -18,18 +20,25 @@ export const ADMIN_ASSIGNMENT_CODES = {
 export type AdminAssignmentCode =
   (typeof ADMIN_ASSIGNMENT_CODES)[keyof typeof ADMIN_ASSIGNMENT_CODES];
 
-export type AssignmentStatus = "assigned" | "not_assigned";
+/**
+ * "assigned" = vincolata via flusso assegnazioni (riga in floorplan_assignments)
+ * "legacy"   = floorplans row creata via richiesta approvata (vecchio flusso), senza assignment
+ * "not_assigned" = nessuna piantina
+ */
+export type AssignmentStatus = "assigned" | "legacy" | "not_assigned";
 
 export type ClubLocationAssignmentRow = {
   id: string;
   name: string;
   assignment: {
     status: AssignmentStatus;
-    /** Global library layout id */
+    /** Global library layout id (presente solo per status="assigned") */
     layoutId: string | null;
     layoutName: string | null;
     sourceLayoutUpdatedAt: string | null;
     materializedFloorplanId: string | null;
+    /** Id del floorplan visibile lato club (presente per "assigned" e "legacy") */
+    floorplanId: string | null;
   };
 };
 
@@ -67,27 +76,74 @@ export async function listLocationsForClub(
     };
   }
 
-  const [locations, globalLayouts, assigns] = await Promise.all([
+  const [locations, globalLayouts, assigns, floorplans] = await Promise.all([
     locationsRepo.listByTenantId(club.id),
     globalFloorplanLayoutsRepo.listAll(),
     floorplanAssignmentsRepo.listByTenantId(club.id),
+    floorplansRepo.listByTenantId(club.id),
   ]);
 
   const layoutById = new Map(globalLayouts.map((g) => [g.id, g]));
+  // Mappa locationId → floorplan (per riconoscere piantine "legacy" create via
+  // approvazione richiesta che non hanno una riga in floorplan_assignments).
+  // NON filtro `isActive`: una unassign precedente può aver settato is_active=0
+  // sulla floorplans row senza cancellarla, ma il listing lato club non filtra
+  // is_active, quindi resta visibile. L'admin deve poterla rimuovere comunque.
+  const floorplanByLocation = new Map<string, (typeof floorplans)[number]>();
+  for (const fp of floorplans) {
+    if (!floorplanByLocation.has(fp.locationId)) {
+      floorplanByLocation.set(fp.locationId, fp);
+    }
+  }
 
   const locationRows: ClubLocationAssignmentRow[] = locations.map((loc) => {
     const row = assigns.find((a) => a.locationId === loc.id) ?? null;
     const g =
       row?.isActive && row.layoutId ? (layoutById.get(row.layoutId) ?? null) : null;
+
+    if (g) {
+      return {
+        id: loc.id,
+        name: loc.name,
+        assignment: {
+          status: "assigned",
+          layoutId: row?.isActive && row.layoutId ? row.layoutId : null,
+          layoutName: g.name,
+          sourceLayoutUpdatedAt: row?.sourceLayoutUpdatedAt ?? null,
+          materializedFloorplanId: row?.materializedFloorplanId ?? null,
+          floorplanId: row?.materializedFloorplanId ?? null,
+        },
+      };
+    }
+
+    // Nessuna assignment attiva: controlla se esiste un floorplan "legacy"
+    // (creato via flusso richiesta approvata). Lato club è comunque visibile.
+    const legacy = floorplanByLocation.get(loc.id);
+    if (legacy) {
+      return {
+        id: loc.id,
+        name: loc.name,
+        assignment: {
+          status: "legacy",
+          layoutId: null,
+          layoutName: legacy.name,
+          sourceLayoutUpdatedAt: null,
+          materializedFloorplanId: null,
+          floorplanId: legacy.id,
+        },
+      };
+    }
+
     return {
       id: loc.id,
       name: loc.name,
       assignment: {
-        status: g ? "assigned" : "not_assigned",
-        layoutId: row?.isActive && row.layoutId ? row.layoutId : null,
-        layoutName: g?.name ?? null,
-        sourceLayoutUpdatedAt: row?.sourceLayoutUpdatedAt ?? null,
-        materializedFloorplanId: row?.materializedFloorplanId ?? null,
+        status: "not_assigned",
+        layoutId: null,
+        layoutName: null,
+        sourceLayoutUpdatedAt: null,
+        materializedFloorplanId: null,
+        floorplanId: null,
       },
     };
   });
@@ -236,7 +292,46 @@ export async function unassignLayoutFromLocation(input: {
 
   try {
     await unassignAndRemoveSnapshot({ tenantId: club.id, locationId: location.id });
-  } catch {
+    // Cleanup aggiuntivo: floorplans "legacy" (creati via flusso richiesta approvata)
+    // non hanno una riga di assignment, quindi unassignAndRemoveSnapshot non li
+    // tocca. Cancello qui esplicitamente i floorplan attivi rimasti per la sede,
+    // insieme ai loro floorplan_objects e ai riferimenti in venue_tables. Tutto
+    // dentro una transazione sincrona per atomicità.
+    const now = new Date().toISOString();
+    const cleanup = sqliteDb.transaction(() => {
+      const legacyRows = sqliteDb
+        .prepare(
+          `SELECT id FROM floorplans
+           WHERE tenant_id = ? AND location_id = ?`
+        )
+        .all(club.id, location.id) as Array<{ id: string }>;
+      for (const fp of legacyRows) {
+        // 1) Sgancia venue_tables che referenziano il floorplan o i suoi oggetti.
+        sqliteDb
+          .prepare(
+            `UPDATE venue_tables
+             SET floorplan_id = NULL, floorplan_object_id = NULL, updated_at = ?
+             WHERE tenant_id = ? AND location_id = ? AND floorplan_id = ?`
+          )
+          .run(now, club.id, location.id, fp.id);
+        // 2) Sgancia floorplan_requests.created_floorplan_id (FK verso floorplans.id).
+        //    Necessario o il DELETE seguente fallisce con FOREIGN KEY constraint.
+        //    Le richieste restano (con lo storico), perdono solo il riferimento.
+        sqliteDb
+          .prepare(
+            `UPDATE floorplan_requests
+             SET created_floorplan_id = NULL
+             WHERE created_floorplan_id = ?`
+          )
+          .run(fp.id);
+        // 3) Cancella oggetti + floorplan.
+        sqliteDb.prepare(`DELETE FROM floorplan_objects WHERE floorplan_id = ?`).run(fp.id);
+        sqliteDb.prepare(`DELETE FROM floorplans WHERE id = ?`).run(fp.id);
+      }
+    });
+    cleanup();
+  } catch (err) {
+    console.error("[admin-floorplan-assignment] unassign failed:", err);
     return {
       ok: false,
       code: ADMIN_ASSIGNMENT_CODES.ASSIGNMENT_FAILED,

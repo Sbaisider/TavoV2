@@ -42,7 +42,11 @@ export async function GET(
     );
   }
 
-  const floorplans = await floorplansRepo.listByTenantId(tenant.id);
+  // Solo piantine attive: una unassign lato admin imposta is_active=0 sulle
+  // floorplans rows ma non sempre le cancella → senza questo filtro restano
+  // visibili lato club anche dopo essere state rimosse.
+  const allFloorplans = await floorplansRepo.listByTenantId(tenant.id);
+  const floorplans = allFloorplans.filter((fp) => fp.isActive);
   const locationIds = [...new Set(floorplans.map((fp) => fp.locationId))];
   const locations = await Promise.all(locationIds.map((id) => locationsRepo.getById(id)));
   const locationMap = new Map(locations.filter(Boolean).map((loc) => [loc!.id, loc!]));

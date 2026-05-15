@@ -4,17 +4,19 @@ import { useCallback, useEffect, useState } from "react";
 import styles from "../admin.module.css";
 
 type Club = { id: string; slug: string; name: string };
+type AssignmentStatus = "assigned" | "legacy" | "not_assigned";
 type SelectedClubSnapshot = {
   club: Club;
   locations: Array<{
     id: string;
     name: string;
     assignment: {
-      status: "assigned" | "not_assigned";
+      status: AssignmentStatus;
       layoutId: string | null;
       layoutName: string | null;
       sourceLayoutUpdatedAt: string | null;
       materializedFloorplanId: string | null;
+      floorplanId: string | null;
     };
   }>;
   layouts: Array<{ id: string; name: string }>;
@@ -23,6 +25,14 @@ type SelectedClubSnapshot = {
 type ApiData = {
   clubs: Club[];
   selectedClub: SelectedClubSnapshot | null;
+};
+
+type PendingConfirm = {
+  title: string;
+  message: string;
+  confirmLabel: string;
+  tone: "primary" | "danger";
+  onConfirm: () => void;
 };
 
 export function FloorplanAssignmentsClient() {
@@ -35,6 +45,21 @@ export function FloorplanAssignmentsClient() {
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const [initialFetchDone, setInitialFetchDone] = useState(false);
+  /**
+   * Modale di conferma custom (sostituisce window.confirm() che non permette
+   * di rinominare i bottoni — l'utente vuole «Continua» invece di «OK»).
+   */
+  const [pendingConfirm, setPendingConfirm] = useState<PendingConfirm | null>(null);
+
+  // ESC chiude il modale
+  useEffect(() => {
+    if (!pendingConfirm) return;
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") setPendingConfirm(null);
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [pendingConfirm]);
 
   const loadAssignments = useCallback(async (clubSlug?: string) => {
     setLoading(true);
@@ -78,11 +103,35 @@ export function FloorplanAssignmentsClient() {
     void loadAssignments(selectedClubSlug);
   };
 
-  const assign = async () => {
+  const requestAssign = () => {
     if (!selectedClubSlug || !selectedLocationId || !assignLayoutId) {
       setError("Seleziona discoteca, sede e piantina.");
       return;
     }
+    // Regola: una sede può avere una sola piantina assegnata. Se ne ha già una
+    // (assigned o legacy), blocco con messaggio chiaro. L'admin deve prima
+    // rimuovere quella esistente dalla tabella "Piantine assegnate".
+    const target = selectedClub?.locations.find((l) => l.id === selectedLocationId);
+    if (target && target.assignment.status !== "not_assigned") {
+      const existingName = target.assignment.layoutName ?? "una piantina";
+      setError(
+        `La sede «${target.name}» ha già assegnata «${existingName}». ` +
+          `Rimuovila prima dalla tabella «Piantine assegnate», poi assegna la nuova.`
+      );
+      return;
+    }
+    void performAssign({
+      clubSlug: selectedClubSlug,
+      locationId: selectedLocationId,
+      layoutId: assignLayoutId,
+    });
+  };
+
+  const performAssign = async (params: {
+    clubSlug: string;
+    locationId: string;
+    layoutId: string;
+  }) => {
     setLoading(true);
     setError(null);
     setSuccess(null);
@@ -92,9 +141,9 @@ export function FloorplanAssignmentsClient() {
         headers: { "Content-Type": "application/json" },
         credentials: "same-origin",
         body: JSON.stringify({
-          clubSlug: selectedClubSlug,
-          locationId: selectedLocationId,
-          layoutId: assignLayoutId,
+          clubSlug: params.clubSlug,
+          locationId: params.locationId,
+          layoutId: params.layoutId,
         }),
       });
       const data = (await res.json()) as {
@@ -104,20 +153,25 @@ export function FloorplanAssignmentsClient() {
       };
       if (!res.ok || !data?.ok) {
         setError(data?.error?.message ?? "Assegnazione non riuscita");
+        console.error("[admin/floorplan-assignments] POST failed:", res.status, data);
         return;
       }
       const d = data.data;
       if (d?.layoutName && d?.locationName && d?.clubName) {
         setSuccess(`«${d.layoutName}» assegnata a «${d.locationName}» (${d.clubName})`);
       }
-      await loadAssignments(selectedClubSlug);
+      await loadAssignments(params.clubSlug);
+    } catch (err) {
+      console.error("[admin/floorplan-assignments] POST exception:", err);
+      setError("Errore di rete durante l'assegnazione.");
     } finally {
       setLoading(false);
     }
   };
 
-  const unassign = async () => {
-    if (!selectedClubSlug || !selectedLocationId) return;
+  const unassign = async (locationIdOverride?: string) => {
+    const targetLocationId = locationIdOverride ?? selectedLocationId;
+    if (!selectedClubSlug || !targetLocationId) return;
     setLoading(true);
     setError(null);
     setSuccess(null);
@@ -128,7 +182,7 @@ export function FloorplanAssignmentsClient() {
         credentials: "same-origin",
         body: JSON.stringify({
           clubSlug: selectedClubSlug,
-          locationId: selectedLocationId,
+          locationId: targetLocationId,
         }),
       });
       const data = (await res.json()) as {
@@ -149,6 +203,13 @@ export function FloorplanAssignmentsClient() {
       setLoading(false);
     }
   };
+
+  // Sia "assigned" (assegnazioni nuovo flusso) sia "legacy" (floorplan creato via
+  // richiesta approvata, senza riga in floorplan_assignments) sono piantine
+  // visibili lato club → devono essere listate ed eliminabili dall'admin.
+  const assignedLocations = selectedClub?.locations.filter(
+    (loc) => loc.assignment.status !== "not_assigned"
+  ) ?? [];
 
   const currentLocationAssignment = selectedClub?.locations.find((l) => l.id === selectedLocationId);
   const hasLayouts = (selectedClub?.layouts.length ?? 0) > 0;
@@ -206,6 +267,106 @@ export function FloorplanAssignmentsClient() {
 
       {selectedClub && (
         <div style={{ marginTop: "var(--space-5)" }}>
+          {/* Piantine già assegnate alle sedi del club selezionato */}
+          <div style={{ marginBottom: "var(--space-5)" }}>
+            <h2
+              style={{
+                fontSize: 13,
+                fontWeight: 600,
+                color: "var(--muted)",
+                textTransform: "uppercase",
+                letterSpacing: "0.04em",
+                margin: 0,
+                marginBottom: "var(--space-2)",
+              }}
+            >
+              Piantine assegnate
+            </h2>
+            {assignedLocations.length === 0 ? (
+              <p className={styles.pageDesc} style={{ fontSize: 13, margin: 0 }}>
+                Nessuna piantina ancora assegnata alle sedi di {selectedClub.club.name}.
+              </p>
+            ) : (
+              <div className={styles.tableWrap}>
+                <table className={styles.table}>
+                  <thead>
+                    <tr>
+                      <th>Sede</th>
+                      <th>Piantina</th>
+                      <th className={styles.thActions}>Azioni</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {assignedLocations.map((loc) => (
+                      <tr key={loc.id}>
+                        <td className={styles.tdStrong}>{loc.name}</td>
+                        <td>
+                          {loc.assignment.layoutName ?? "—"}
+                          {loc.assignment.status === "legacy" ? (
+                            <span
+                              style={{
+                                marginLeft: 8,
+                                fontSize: 11,
+                                padding: "2px 6px",
+                                borderRadius: 6,
+                                background: "color-mix(in srgb, var(--accent) 12%, transparent)",
+                                color: "var(--accent)",
+                                border: "1px solid color-mix(in srgb, var(--accent) 35%, var(--line))",
+                                textTransform: "uppercase",
+                                letterSpacing: "0.04em",
+                                fontWeight: 600,
+                              }}
+                              title="Piantina creata via richiesta approvata (vecchio flusso); non legata a una libreria global layout."
+                            >
+                              Legacy
+                            </span>
+                          ) : null}
+                        </td>
+                        <td>
+                          <div className={styles.rowActions}>
+                            <button
+                              type="button"
+                              className={styles.btnGhost}
+                              disabled={loading}
+                              onClick={() =>
+                                setPendingConfirm({
+                                  title: "Rimuovere la piantina?",
+                                  message: `Stai per rimuovere «${loc.assignment.layoutName ?? "la piantina"}» dalla sede «${loc.name}». L'azione è definitiva.`,
+                                  confirmLabel: "Rimuovi",
+                                  tone: "danger",
+                                  onConfirm: () => {
+                                    setPendingConfirm(null);
+                                    void unassign(loc.id);
+                                  },
+                                })
+                              }
+                            >
+                              Rimuovi
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+
+          <h2
+            style={{
+              fontSize: 13,
+              fontWeight: 600,
+              color: "var(--muted)",
+              textTransform: "uppercase",
+              letterSpacing: "0.04em",
+              margin: 0,
+              marginBottom: "var(--space-2)",
+            }}
+          >
+            Nuova assegnazione
+          </h2>
+
           {/* Sede selector */}
           <div className={styles.field} style={{ maxWidth: 360 }}>
             <label className={styles.fieldLabel} htmlFor="locSelect">
@@ -236,7 +397,9 @@ export function FloorplanAssignmentsClient() {
             >
               {currentLocationAssignment.assignment.status === "assigned"
                 ? `Assegnata: ${currentLocationAssignment.assignment.layoutName ?? "—"}`
-                : "Nessuna piantina assegnata"}
+                : currentLocationAssignment.assignment.status === "legacy"
+                  ? `Piantina presente (legacy): ${currentLocationAssignment.assignment.layoutName ?? "—"}`
+                  : "Nessuna piantina assegnata"}
             </p>
           )}
 
@@ -271,8 +434,22 @@ export function FloorplanAssignmentsClient() {
             <button
               type="button"
               className={styles.btnApprove}
-              disabled={loading || !selectedLocationId || !assignLayoutId || !hasLayouts}
-              onClick={() => void assign()}
+              disabled={
+                loading ||
+                !selectedLocationId ||
+                !assignLayoutId ||
+                !hasLayouts ||
+                // Blocca se la sede ha già una piantina: prima va rimossa.
+                (currentLocationAssignment?.assignment.status === "assigned" ||
+                  currentLocationAssignment?.assignment.status === "legacy")
+              }
+              title={
+                currentLocationAssignment?.assignment.status === "assigned" ||
+                currentLocationAssignment?.assignment.status === "legacy"
+                  ? "La sede ha già una piantina assegnata. Rimuovila prima per assegnarne un'altra."
+                  : undefined
+              }
+              onClick={() => requestAssign()}
             >
               Assegna
             </button>
@@ -282,9 +459,23 @@ export function FloorplanAssignmentsClient() {
               disabled={
                 loading ||
                 !selectedLocationId ||
-                currentLocationAssignment?.assignment.status !== "assigned"
+                !currentLocationAssignment ||
+                currentLocationAssignment.assignment.status === "not_assigned"
               }
-              onClick={() => void unassign()}
+              onClick={() => {
+                const name = currentLocationAssignment?.assignment.layoutName ?? "la piantina";
+                const locName = currentLocationAssignment?.name ?? "questa sede";
+                setPendingConfirm({
+                  title: "Rimuovere la piantina?",
+                  message: `Stai per rimuovere «${name}» dalla sede «${locName}». L'azione è definitiva.`,
+                  confirmLabel: "Rimuovi",
+                  tone: "danger",
+                  onConfirm: () => {
+                    setPendingConfirm(null);
+                    void unassign();
+                  },
+                });
+              }}
             >
               Rimuovi
             </button>
@@ -313,6 +504,70 @@ export function FloorplanAssignmentsClient() {
           {success}
         </p>
       )}
+
+      {pendingConfirm ? (
+        <div
+          className={styles.modalBackdrop}
+          role="presentation"
+          onClick={() => setPendingConfirm(null)}
+        >
+          <div
+            className={styles.modal}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="confirm-modal-title"
+            onClick={(e) => e.stopPropagation()}
+            style={{ maxWidth: 480 }}
+          >
+            <div className={styles.modalHead}>
+              <div>
+                <h3 id="confirm-modal-title" className={styles.modalTitle}>
+                  {pendingConfirm.title}
+                </h3>
+              </div>
+              <button
+                type="button"
+                className={styles.modalClose}
+                onClick={() => setPendingConfirm(null)}
+                aria-label="Chiudi"
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden>
+                  <path
+                    d="M6 6l12 12M18 6L6 18"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                    strokeLinecap="round"
+                  />
+                </svg>
+              </button>
+            </div>
+            <div className={styles.modalBody}>
+              <p style={{ margin: 0, fontSize: 14, lineHeight: 1.5, color: "var(--text)" }}>
+                {pendingConfirm.message}
+              </p>
+            </div>
+            <div className={styles.modalFoot}>
+              <button
+                type="button"
+                className={styles.btnGhost}
+                onClick={() => setPendingConfirm(null)}
+              >
+                Annulla
+              </button>
+              <button
+                type="button"
+                className={
+                  pendingConfirm.tone === "danger" ? styles.btnReject : styles.btnApprove
+                }
+                onClick={() => pendingConfirm.onConfirm()}
+                autoFocus
+              >
+                {pendingConfirm.confirmLabel}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

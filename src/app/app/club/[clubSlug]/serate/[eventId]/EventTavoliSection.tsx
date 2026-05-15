@@ -19,7 +19,6 @@ import {
 import { parsePaxFromInput, type PaxPaymentMethod } from "./serataReservationFormShared";
 import { sumPaxPricesFromReservationJson } from "@/lib/pax-prices-total";
 import { countPaxPaidFromJson } from "@/lib/pax-paid";
-import { showSerataClosedOrderToast } from "@/lib/orders/show-serata-closed-order-toast";
 import { SerataOrderComposerModal } from "./SerataOrderComposerModal";
 
 function reservationStatusLabel(status: string): string {
@@ -658,16 +657,14 @@ export function EventTavoliSection({
           {(r.operationalMatter === "ACTIVE" || canManage) && (
             <div className={cardStyles.actions}>
               <span className={serateDash.cellActions}>
-                {r.operationalMatter === "ACTIVE" ? (
+                {/* «Crea ordine» visibile SOLO se la serata è aperta. A serata chiusa
+                    il bottone scompare del tutto, non resta in stato disabled. */}
+                {r.operationalMatter === "ACTIVE" && serataIsOpen ? (
                   <button
                     type="button"
                     className={`btn small ${serateDash.actNeutral}`}
                     onClick={() => {
                       setActionError(null);
-                      if (!serataIsOpen) {
-                        showSerataClosedOrderToast();
-                        return;
-                      }
                       setOrderComposer({ reservationId: r.id });
                     }}
                   >

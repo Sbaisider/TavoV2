@@ -142,7 +142,9 @@ export function OrdiniSerataReservations({
             }}
           >
             {reservations.map((r) => {
-              const canOrder = r.operationalMatter === "ACTIVE";
+              // «Crea ordine» visibile SOLO a serata aperta. A serata chiusa
+              // il bottone scompare del tutto, non resta in stato disabled.
+              const canOrder = r.operationalMatter === "ACTIVE" && serataIsOpen;
               return (
                 <li
                   key={r.id}

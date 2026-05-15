@@ -18,7 +18,7 @@ type RequestRow = {
   createdAt: string;
 };
 
-type TemplateRow = { id: string; name: string; status: string };
+type TemplateRow = { id: string; name: string };
 
 function formatDate(iso: string): string {
   try {
@@ -49,11 +49,14 @@ export function FloorplanRequestsListClient() {
   useEffect(() => {
     Promise.all([
       fetch("/api/admin/floorplan-requests", { credentials: "same-origin" }).then((r) => r.json()),
-      fetch("/api/admin/floorplan-templates", { credentials: "same-origin" }).then((r) => r.json()),
+      // Carica le piantine create (global layouts), non i vecchi template
+      fetch("/api/admin/global-floorplan-layouts", { credentials: "same-origin" }).then((r) => r.json()),
     ])
-      .then(([reqRes, tplRes]) => {
+      .then(([reqRes, layoutsRes]) => {
         if (reqRes?.ok && Array.isArray(reqRes.data)) setRequests(reqRes.data);
-        if (tplRes?.ok && Array.isArray(tplRes.data)) setTemplates(tplRes.data);
+        if (layoutsRes?.ok && Array.isArray(layoutsRes.data)) {
+          setTemplates(layoutsRes.data.map((l: { id: string; name: string }) => ({ id: l.id, name: l.name })));
+        }
       })
       .finally(() => setLoading(false));
   }, []);

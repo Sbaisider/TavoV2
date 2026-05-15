@@ -86,6 +86,26 @@ export function ClubFloorplanEditor({
     rectW: number;
     rectH: number;
   } | null>(null);
+  /**
+   * Strumento lente con Z tenuto premuto (Photoshop/Figma-style), allineato all'editor.
+   * - Z down: cursor → lente, drag orizzontale = scrubby zoom.
+   * - Lo zoom è ancorato al world point sotto il cursore iniziale (non al centro).
+   * - Z up: chiude lo strumento e qualsiasi drag in corso.
+   */
+  const [readZoomToolActive, setReadZoomToolActive] = useState(false);
+  const readZoomDragRef = useRef<{
+    pointerId: number;
+    startClientX: number;
+    startScale: number;
+    /** world point sotto il cursore al pointerdown (resta ancorato) */
+    anchorWX: number;
+    anchorWY: number;
+    /** local point nel rettangolo dell'SVG (px) */
+    anchorLX: number;
+    anchorLY: number;
+    rectW: number;
+    rectH: number;
+  } | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [newTableCodes, setNewTableCodes] = useState<Record<string, string>>({});
@@ -97,8 +117,39 @@ export function ClubFloorplanEditor({
       setReadView({ scale: 1, cx: width / 2, cy: height / 2 });
       readPanRef.current = null;
       setReadDragging(false);
+      readZoomDragRef.current = null;
+      setReadZoomToolActive(false);
     }
   }, [canEdit, width, height, floorplanId]);
+
+  // Tastiera: Z tenuto premuto → strumento lente (read-only). Stesso pattern dell'editor.
+  // Ignora se il focus è su un input/textarea (in viewer read-only non ce ne sono, ma è cintura).
+  useEffect(() => {
+    if (canEdit) return;
+    function isEditableTarget(t: EventTarget | null): boolean {
+      if (!(t instanceof HTMLElement)) return false;
+      const tag = t.tagName.toLowerCase();
+      return tag === "input" || tag === "textarea" || tag === "select" || t.isContentEditable;
+    }
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key !== "z" && e.key !== "Z") return;
+      if (isEditableTarget(e.target)) return;
+      e.preventDefault();
+      setReadZoomToolActive(true);
+    }
+    function onKeyUp(e: KeyboardEvent) {
+      if (e.key !== "z" && e.key !== "Z") return;
+      setReadZoomToolActive(false);
+      readZoomDragRef.current = null;
+    }
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+    };
+  }, [canEdit]);
 
   const allObjects = [...lockedObjects, ...unlockedObjects];
 
@@ -346,14 +397,57 @@ export function ClubFloorplanEditor({
     interactionRef.current = null;
   }, []);
 
+  /** Calcola la viewBox corrente (vbX, vbY, vbW, vbH) dal readView, clampata ai bordi. */
+  const computeViewBox = useCallback(
+    (scale: number, cx: number, cy: number) => {
+      const z = clamp(scale, READ_SCALE_MIN, READ_SCALE_MAX);
+      const vbW = width / z;
+      const vbH = height / z;
+      let vbX = cx - vbW / 2;
+      let vbY = cy - vbH / 2;
+      vbX = clamp(vbX, 0, Math.max(0, width - vbW));
+      vbY = clamp(vbY, 0, Math.max(0, height - vbH));
+      return { vbX, vbY, vbW, vbH };
+    },
+    [width, height]
+  );
+
   const handleReadPointerDown = useCallback(
     (e: React.PointerEvent) => {
       if (e.button !== 0) return;
-      const z = clamp(readView.scale, READ_SCALE_MIN, READ_SCALE_MAX);
-      if (z <= READ_SCALE_MIN + 1e-9) return;
       const el = readSvgRef.current;
       if (!el) return;
       const rect = el.getBoundingClientRect();
+      const rectW = Math.max(1, rect.width);
+      const rectH = Math.max(1, rect.height);
+
+      // Strumento lente (Z tenuto premuto): scrubby zoom ancorato al punto cliccato.
+      if (readZoomToolActive) {
+        const scale = clamp(readView.scale, READ_SCALE_MIN, READ_SCALE_MAX);
+        const { vbX, vbY, vbW, vbH } = computeViewBox(scale, readView.cx, readView.cy);
+        const localX = e.clientX - rect.left;
+        const localY = e.clientY - rect.top;
+        const anchorWX = vbX + (localX / rectW) * vbW;
+        const anchorWY = vbY + (localY / rectH) * vbH;
+        readZoomDragRef.current = {
+          pointerId: e.pointerId,
+          startClientX: e.clientX,
+          startScale: scale,
+          anchorWX,
+          anchorWY,
+          anchorLX: localX,
+          anchorLY: localY,
+          rectW,
+          rectH,
+        };
+        try { el.setPointerCapture(e.pointerId); } catch { /* */ }
+        e.preventDefault();
+        return;
+      }
+
+      // Pan classico (solo se zoomato in)
+      const z = clamp(readView.scale, READ_SCALE_MIN, READ_SCALE_MAX);
+      if (z <= READ_SCALE_MIN + 1e-9) return;
       const vbW = width / z;
       const vbH = height / z;
       readPanRef.current = {
@@ -364,17 +458,41 @@ export function ClubFloorplanEditor({
         startCy: readView.cy,
         vbW,
         vbH,
-        rectW: Math.max(1, rect.width),
-        rectH: Math.max(1, rect.height),
+        rectW,
+        rectH,
       };
       setReadDragging(true);
       el.setPointerCapture(e.pointerId);
     },
-    [readView.cx, readView.cy, readView.scale, width, height]
+    [readZoomToolActive, readView.cx, readView.cy, readView.scale, width, height, computeViewBox]
   );
 
   const handleReadPointerMove = useCallback(
     (e: React.PointerEvent) => {
+      // Scrubby zoom (Z): orizzontale = delta zoom, ancorato al world point iniziale.
+      const zd = readZoomDragRef.current;
+      if (zd && zd.pointerId === e.pointerId) {
+        const deltaX = e.clientX - zd.startClientX;
+        const nextScale = clamp(zd.startScale + deltaX * 0.005, READ_SCALE_MIN, READ_SCALE_MAX);
+        // newCx tale che anchorWX cade ancora a localX:
+        //   anchorWX = vbX + (anchorLX/rectW)*vbW
+        //   vbX = newCx - vbW/2  →  newCx = anchorWX - (anchorLX/rectW - 0.5)*vbW
+        const newVbW = width / nextScale;
+        const newVbH = height / nextScale;
+        let newCx = zd.anchorWX - ((zd.anchorLX / zd.rectW) - 0.5) * newVbW;
+        let newCy = zd.anchorWY - ((zd.anchorLY / zd.rectH) - 0.5) * newVbH;
+        // clamp così che la viewBox stia nei bordi del documento
+        newCx = clamp(newCx, newVbW / 2, width - newVbW / 2);
+        newCy = clamp(newCy, newVbH / 2, height - newVbH / 2);
+        if (nextScale <= READ_SCALE_MIN + 1e-9) {
+          setReadView({ scale: 1, cx: width / 2, cy: height / 2 });
+        } else {
+          setReadView({ scale: nextScale, cx: newCx, cy: newCy });
+        }
+        return;
+      }
+
+      // Pan
       const d = readPanRef.current;
       if (!d || d.pointerId !== e.pointerId) return;
       const rdx = (e.clientX - d.startClientX) * (d.vbW / d.rectW);
@@ -396,6 +514,13 @@ export function ClubFloorplanEditor({
   );
 
   const handleReadPointerUp = useCallback((e: React.PointerEvent) => {
+    // Chiudi prima eventuale scrubby zoom
+    const zd = readZoomDragRef.current;
+    if (zd && zd.pointerId === e.pointerId) {
+      readZoomDragRef.current = null;
+      try { readSvgRef.current?.releasePointerCapture(e.pointerId); } catch { /* */ }
+      return;
+    }
     const d = readPanRef.current;
     if (d?.pointerId !== e.pointerId) return;
     readPanRef.current = null;
@@ -722,13 +847,19 @@ export function ClubFloorplanEditor({
                 flex: "0 0 auto",
                 padding: READ_VIEWER_INSET_PX,
               }),
-          cursor:
-            !canEdit && readScaleClamped > READ_SCALE_MIN + 1e-9
-              ? readDragging
-                ? "grabbing"
-                : "grab"
+          cursor: !canEdit
+            ? readZoomToolActive
+              ? "zoom-in"
+              : readScaleClamped > READ_SCALE_MIN + 1e-9
+                ? readDragging
+                  ? "grabbing"
+                  : "grab"
+                : undefined
+            : undefined,
+          touchAction:
+            !canEdit && (readZoomToolActive || readScaleClamped > READ_SCALE_MIN + 1e-9)
+              ? "none"
               : undefined,
-          touchAction: !canEdit && readScaleClamped > READ_SCALE_MIN + 1e-9 ? "none" : undefined,
         }}
         onPointerDown={onViewportPointerDown}
         onPointerMove={onViewportPointerMove}
@@ -737,86 +868,107 @@ export function ClubFloorplanEditor({
         onWheel={onViewportWheel}
       >
         {!canEdit && (
-          <>
-            <div
-              role="toolbar"
-              aria-label="Controlli zoom piantina"
+          <div
+            role="toolbar"
+            aria-label="Controlli zoom piantina"
+            style={{
+              position: "absolute",
+              right: 16,
+              top: 16,
+              zIndex: 2,
+              display: "inline-flex",
+              alignItems: "center",
+              height: 32,
+              border: "1px solid var(--line)",
+              borderRadius: 999,
+              background: "color-mix(in srgb, var(--bg-elev) 96%, transparent)",
+              boxShadow: "0 10px 32px rgba(0, 0, 0, 0.45)",
+              backdropFilter: "blur(12px)",
+              WebkitBackdropFilter: "blur(12px)",
+              overflow: "hidden",
+              fontFamily: "inherit",
+            }}
+            onPointerDown={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={readZoomOut}
+              disabled={readScaleClamped <= READ_SCALE_MIN + 1e-9}
+              aria-label="Riduci zoom"
+              title="Zoom out"
               style={{
-                position: "absolute",
-                right: 10,
-                top: 10,
-                zIndex: 2,
                 display: "inline-flex",
                 alignItems: "center",
-                gap: 4,
-                padding: "5px 8px",
-                borderRadius: "var(--r-m)",
-                border: "1px solid var(--line)",
-                background: "var(--surface)",
-                boxShadow: "0 1px 4px rgba(0,0,0,0.07)",
-              }}
-              onPointerDown={(e) => e.stopPropagation()}
-            >
-              <button
-                type="button"
-                className="btn small"
-                onClick={readZoomOut}
-                disabled={readScaleClamped <= READ_SCALE_MIN + 1e-9}
-                aria-label="Riduci zoom"
-                style={{ minWidth: "2rem", padding: "2px 8px" }}
-              >
-                −
-              </button>
-              <span
-                style={{
-                  minWidth: "3.25rem",
-                  textAlign: "center",
-                  fontSize: 12,
-                  fontVariantNumeric: "tabular-nums",
-                  color: "var(--text)",
-                }}
-              >
-                {readZoomLabel}
-              </span>
-              <button
-                type="button"
-                className="btn small"
-                onClick={readZoomIn}
-                disabled={readScaleClamped >= READ_SCALE_MAX - 1e-9}
-                aria-label="Aumenta zoom"
-                style={{ minWidth: "2rem", padding: "2px 8px" }}
-              >
-                +
-              </button>
-              <button
-                type="button"
-                className="btn small"
-                onClick={readFit}
-                aria-label="Adatta la piantina al riquadro"
-                style={{ padding: "2px 10px", marginLeft: 2 }}
-              >
-                Adatta
-              </button>
-            </div>
-            <p
-              className="small"
-              style={{
-                position: "absolute",
-                left: 10,
-                bottom: 8,
-                margin: 0,
-                fontSize: 11,
+                justifyContent: "center",
+                width: 32,
+                height: 32,
+                background: "transparent",
+                border: "none",
                 color: "var(--muted)",
-                pointerEvents: "none",
-                zIndex: 1,
-                maxWidth: "min(280px, 70%)",
-                lineHeight: 1.35,
+                cursor: readScaleClamped <= READ_SCALE_MIN + 1e-9 ? "default" : "pointer",
+                opacity: readScaleClamped <= READ_SCALE_MIN + 1e-9 ? 0.4 : 1,
+                fontFamily: "inherit",
               }}
             >
-              Ctrl + rotella per zoom
-              {readScaleClamped > READ_SCALE_MIN + 1e-9 ? " · trascina per spostare" : ""}
-            </p>
-          </>
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" aria-hidden>
+                <path d="M5 12h14" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              onClick={readFit}
+              title="Adatta al riquadro"
+              aria-label={
+                readScaleClamped <= READ_SCALE_MIN + 1e-9
+                  ? "Adatta al riquadro"
+                  : `Zoom ${Math.round(readScaleClamped * 100)}%, click per adattare`
+              }
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
+                height: 32,
+                minWidth: 56,
+                padding: "0 10px",
+                fontSize: 12,
+                fontWeight: 600,
+                color: "var(--text)",
+                background: "transparent",
+                border: "none",
+                borderLeft: "1px solid var(--line)",
+                borderRight: "1px solid var(--line)",
+                cursor: "pointer",
+                fontVariantNumeric: "tabular-nums",
+                fontFamily: "inherit",
+              }}
+            >
+              {readZoomLabel}
+            </button>
+            <button
+              type="button"
+              onClick={readZoomIn}
+              disabled={readScaleClamped >= READ_SCALE_MAX - 1e-9}
+              aria-label="Aumenta zoom"
+              title="Zoom in"
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
+                width: 32,
+                height: 32,
+                background: "transparent",
+                border: "none",
+                color: "var(--muted)",
+                cursor: readScaleClamped >= READ_SCALE_MAX - 1e-9 ? "default" : "pointer",
+                opacity: readScaleClamped >= READ_SCALE_MAX - 1e-9 ? 0.4 : 1,
+                fontFamily: "inherit",
+              }}
+            >
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" aria-hidden>
+                <path d="M12 5v14M5 12h14" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+              </svg>
+            </button>
+          </div>
         )}
         <svg
           ref={canEdit ? undefined : readSvgRef}

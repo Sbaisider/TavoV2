@@ -467,6 +467,9 @@
   position: relative;
   display: flex;
   flex-direction: column;
+  /* Leggero spacing tra top bar editor e canvas */
+  padding-top: 12px;
+  background: var(--bg);
 }
 
 .editorLoading {
@@ -482,19 +485,19 @@
   z-index: 10;
 }
 
-/* Dimensioni canvas — collapsibile in fondo (raro uso) */
+/* Dimensioni canvas — pill discreta, è child flex del .bottomDock (FloorPlanTemplateEditor)
+   quindi la posizione "affianco alla toolbar" è gestita dal flex parent, niente position absolute qui. */
 .editorAdvanced {
-  position: absolute;
-  bottom: 12px;
-  left: 76px; /* lascia spazio alla left toolbar */
-  background: color-mix(in srgb, var(--bg-elev) 90%, transparent);
-  backdrop-filter: blur(8px);
+  background: color-mix(in srgb, var(--bg-elev) 96%, transparent);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
   border: 1px solid var(--line);
-  border-radius: 8px;
-  padding: 4px 10px;
+  border-radius: 12px;
+  padding: 6px 12px;
   font-size: 12px;
   color: var(--muted);
-  z-index: 5;
+  box-shadow: 0 10px 32px rgba(0, 0, 0, 0.45);
+  white-space: nowrap;
 }
 .editorAdvanced > summary {
   cursor: pointer;
@@ -565,7 +568,7 @@
 
 .adminTabActive {
   color: var(--text);
-  border-bottom-color: var(--accent);
+  border-bottom: 2px solid var(--accent);
   font-weight: 600;
 }
 

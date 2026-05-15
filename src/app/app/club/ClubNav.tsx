@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useParams, useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import styles from "./club.module.css";
 import {
   IconDashboard,
@@ -22,28 +22,6 @@ function IconLogout() {
       <path d="M14 4h4a2 2 0 012 2v12a2 2 0 01-2 2h-4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
       <path d="M10 16l-4-4 4-4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
       <path d="M6 12h11" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-    </svg>
-  );
-}
-
-function NavChevron({ expanded }: { expanded: boolean }) {
-  return (
-    <svg
-      width="12"
-      height="12"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      aria-hidden
-      style={{
-        flexShrink: 0,
-        transform: expanded ? "rotate(180deg)" : "rotate(0deg)",
-        transition: "transform 0.2s ease",
-        opacity: 0.6,
-      }}
-    >
-      <path d="M6 9l6 6 6-6" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
 }
@@ -74,16 +52,12 @@ export function ClubNav() {
   const sediHref = clubSlug ? `/app/club/${clubSlug}/sedi` : "/app/club";
   const piantineHref = clubSlug ? `/app/club/${clubSlug}/piantine` : "/app/club";
   const tavoliHref = clubSlug ? `/app/club/${clubSlug}/tavoli` : "/app/club";
+  // Ordini è una sola voce di navigazione: la pagina interna usa tab (Ordini serata / Storico)
+  // come Piantine. La voce sidebar punta a Ordini serata (default).
   const cambusaOrdiniHref = clubSlug ? `/app/club/${clubSlug}/cambusa/ordini-serata` : "/app/club";
-  const cambusaStoricoHref = clubSlug ? `/app/club/${clubSlug}/cambusa/storico-ordini` : "/app/club";
 
   const cambusaPrefix = clubSlug ? `/app/club/${clubSlug}/cambusa` : "";
   const cambusaActive = Boolean(cambusaPrefix && pathname.startsWith(cambusaPrefix));
-  const [cambusaExpanded, setCambusaExpanded] = useState(cambusaActive);
-
-  useEffect(() => {
-    if (cambusaActive) setCambusaExpanded(true);
-  }, [cambusaActive]);
 
   const operativi = [
     { href: dashboardHref, label: "Dashboard", icon: <IconDashboard /> },
@@ -94,11 +68,6 @@ export function ClubNav() {
   const struttura = [
     { href: sediHref, label: "Sedi", icon: <IconLocations /> },
     { href: piantineHref, label: "Piantine", icon: <IconFloorplan /> },
-  ] as const;
-
-  const cambusaSub = [
-    { href: cambusaOrdiniHref, label: "Ordini serata" },
-    { href: cambusaStoricoHref, label: "Storico ordini" },
   ] as const;
 
   const isActive = (href: string) =>
@@ -125,45 +94,16 @@ export function ClubNav() {
 
         {clubSlug ? (
           <li className={styles.navItem}>
-            <button
-              type="button"
-              className={`${styles.navSectionTrigger} ${cambusaActive ? styles.navLinkActive : ""}`}
-              aria-expanded={cambusaExpanded}
-              aria-controls="club-nav-cambusa-sub"
-              id="club-nav-cambusa-heading"
-              onClick={() => setCambusaExpanded((v) => !v)}
+            <Link
+              href={cambusaOrdiniHref}
+              className={`${styles.navLink} ${cambusaActive ? styles.navLinkActive : ""}`}
+              aria-current={cambusaActive ? "page" : undefined}
             >
               <span className={styles.navIcon}>
                 <IconCambusa />
               </span>
-              <span style={{ flex: 1, textAlign: "left" }}>Ordini</span>
-              <NavChevron expanded={cambusaExpanded} />
-            </button>
-            {cambusaExpanded ? (
-              <ul
-                id="club-nav-cambusa-sub"
-                className={styles.navSubList}
-                aria-labelledby="club-nav-cambusa-heading"
-              >
-                {cambusaSub.map(({ href, label }) => {
-                  const active =
-                    href === cambusaOrdiniHref
-                      ? pathname === href || pathname.startsWith(`${cambusaOrdiniHref}/`)
-                      : pathname.startsWith(href);
-                  return (
-                    <li key={href}>
-                      <Link
-                        href={href}
-                        className={`${styles.navSubLink} ${active ? styles.navSubLinkActive : ""}`}
-                        aria-current={active ? "page" : undefined}
-                      >
-                        {label}
-                      </Link>
-                    </li>
-                  );
-                })}
-              </ul>
-            ) : null}
+              <span>Ordini</span>
+            </Link>
           </li>
         ) : null}
 

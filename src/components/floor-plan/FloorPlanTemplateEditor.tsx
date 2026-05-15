@@ -347,13 +347,15 @@ type Props = {
   initialDocument: FloorPlanDocument;
   /** If omitted, the "Salva" button is hidden (e.g. global layout create flow uses Crea layout + ref). */
   onSave?: (doc: FloorPlanDocument) => Promise<void>;
+  /** Slot opzionale per controlli aggiuntivi che devono apparire affianco alla toolbar bottom-center. */
+  bottomDockExtras?: React.ReactNode;
 };
 
 export const FloorPlanTemplateEditor = forwardRef<FloorPlanTemplateEditorHandle, Props>(
-  function FloorPlanTemplateEditor({ templateId, initialDocument, onSave }, ref) {
+  function FloorPlanTemplateEditor({ templateId, initialDocument, onSave, bottomDockExtras }, ref) {
     const [doc, setDoc] = useState<FloorPlanDocument>(() => ({ ...initialDocument }));
     const [zoom, setZoom] = useState(1);
-    const [pan] = useState({ x: 0, y: 0 });
+    const [pan, setPan] = useState({ x: 0, y: 0 });
     const [activeTool, setActiveTool] = useState<ToolMode>("select");
     const [selectedId, setSelectedId] = useState<string | null>(null);
     const [polygonDrawingPoints, setPolygonDrawingPoints] = useState<{ x: number; y: number }[] | null>(null);
@@ -491,14 +493,16 @@ export const FloorPlanTemplateEditor = forwardRef<FloorPlanTemplateEditorHandle,
     );
 
     const createAtPoint = useCallback(
-      (tool: ToolMode, x: number, y: number) => {
+      (tool: ToolMode, x: number, y: number, w?: number, h?: number) => {
         if (tool === "rect") {
           const id = crypto.randomUUID();
+          const W = w && w >= 5 ? w : 120;
+          const H = h && h >= 5 ? h : 80;
           withHistory((d) => ({
             ...d,
             objects: [
               ...d.objects,
-              { id, type: "SHAPE", kind: "RECT", x, y, w: 120, h: 80, rotation: 0 } as DocumentObjectShape,
+              { id, type: "SHAPE", kind: "RECT", x, y, w: W, h: H, rotation: 0 } as DocumentObjectShape,
             ],
           }));
           setSelectedId(id);
@@ -507,11 +511,13 @@ export const FloorPlanTemplateEditor = forwardRef<FloorPlanTemplateEditorHandle,
         }
         if (tool === "ellipse") {
           const id = crypto.randomUUID();
+          const W = w && w >= 5 ? w : 120;
+          const H = h && h >= 5 ? h : 80;
           withHistory((d) => ({
             ...d,
             objects: [
               ...d.objects,
-              { id, type: "SHAPE", kind: "ELLIPSE", x, y, w: 120, h: 80, rotation: 0 } as DocumentObjectShape,
+              { id, type: "SHAPE", kind: "ELLIPSE", x, y, w: W, h: H, rotation: 0 } as DocumentObjectShape,
             ],
           }));
           setSelectedId(id);
@@ -579,9 +585,82 @@ export const FloorPlanTemplateEditor = forwardRef<FloorPlanTemplateEditorHandle,
       startAngleDeg?: number;
     }>({ mode: "idle" });
 
+    /**
+     * Zoom tool (Photoshop-style scrubby zoom): tutti i dati per mantenere
+     * il world point sotto il cursore iniziale fermo durante il drag.
+     */
+    const zoomDragRef = useRef<{
+      startX: number;          // clientX iniziale (per delta zoom)
+      startZoom: number;
+      startPan: { x: number; y: number };
+      localX: number;          // localX iniziale (rispetto al viewport)
+      localY: number;
+      worldX: number;          // world point sotto il cursore iniziale
+      worldY: number;
+    } | null>(null);
+
+    /**
+     * Hand tool (Space tenuto premuto, Photoshop/Figma-style): pan del canvas trascinando.
+     * Non è un ToolMode (non appare in toolbar), è un modo temporaneo modale alla tastiera.
+     */
+    const [isHandToolActive, setIsHandToolActive] = useState(false);
+    /** Zoom tool (Z tenuto premuto): scrubby zoom Photoshop-style. Stesso pattern di Space. */
+    const [isZoomToolActive, setIsZoomToolActive] = useState(false);
+    const panDragRef = useRef<{
+      startClientX: number;
+      startClientY: number;
+      startPan: { x: number; y: number };
+    } | null>(null);
+
+    /**
+     * Drag-to-create (Figma-style): per rect/ellipse, click + drag definisce dimensioni.
+     * Hold Shift = mantiene proporzione 1:1.
+     */
+    const createDragRef = useRef<{ tool: "rect" | "ellipse"; startX: number; startY: number } | null>(null);
+    const [drawingShape, setDrawingShape] = useState<
+      | { tool: "rect" | "ellipse"; x: number; y: number; w: number; h: number }
+      | null
+    >(null);
+
     const handlePointerDown = useCallback(
     (e: React.PointerEvent) => {
       if (e.button !== 0) return;
+
+      // Hand tool (M tenuto premuto): pan del canvas trascinando.
+      if (isHandToolActive) {
+        panDragRef.current = {
+          startClientX: e.clientX,
+          startClientY: e.clientY,
+          startPan: { ...pan },
+        };
+        e.currentTarget.setPointerCapture(e.pointerId);
+        e.preventDefault();
+        return;
+      }
+
+      // Zoom tool (Z tenuto premuto, Photoshop-style): tieni premuto + trascina orizzontale.
+      // Salviamo il world point sotto il cursore per ancorare lo zoom a quel punto.
+      if (isZoomToolActive) {
+        const el = viewportRef.current;
+        const rect = el?.getBoundingClientRect();
+        const localX = rect ? e.clientX - rect.left : 0;
+        const localY = rect ? e.clientY - rect.top : 0;
+        const worldX = (localX - pan.x) / zoom;
+        const worldY = (localY - pan.y) / zoom;
+        zoomDragRef.current = {
+          startX: e.clientX,
+          startZoom: zoom,
+          startPan: { ...pan },
+          localX,
+          localY,
+          worldX,
+          worldY,
+        };
+        e.currentTarget.setPointerCapture(e.pointerId);
+        e.preventDefault();
+        return;
+      }
+
       const world = getCanvasPoint(e);
       const bg = doc.background;
       const allowBackgroundInteraction = activeTool === "background";
@@ -634,8 +713,17 @@ export const FloorPlanTemplateEditor = forwardRef<FloorPlanTemplateEditorHandle,
         return;
       }
 
-      if (activeTool === "rect" || activeTool === "ellipse" || activeTool === "label") {
-        createAtPoint(activeTool, world.x, world.y);
+      // Drag-to-create Figma-style per rect/ellipse: registriamo start, preview live, finalizziamo on up.
+      if (activeTool === "rect" || activeTool === "ellipse") {
+        createDragRef.current = { tool: activeTool, startX: world.x, startY: world.y };
+        setDrawingShape({ tool: activeTool, x: world.x, y: world.y, w: 0, h: 0 });
+        e.currentTarget.setPointerCapture(e.pointerId);
+        e.preventDefault();
+        return;
+      }
+      // Label: click → crea label di default + entra in edit testo, torna a select dopo.
+      if (activeTool === "label") {
+        createAtPoint("label", world.x, world.y);
         setActiveTool("select");
         e.preventDefault();
         return;
@@ -755,11 +843,58 @@ export const FloorPlanTemplateEditor = forwardRef<FloorPlanTemplateEditorHandle,
         e.currentTarget.setPointerCapture(e.pointerId);
       }
     },
-    [doc, selectedId, zoom, getCanvasPoint, polygonDrawingPoints, activeTool, finishPolygon, createAtPoint, editingLabelId, updateObject]
+    [doc, selectedId, zoom, pan, getCanvasPoint, polygonDrawingPoints, activeTool, finishPolygon, createAtPoint, editingLabelId, updateObject, isHandToolActive, isZoomToolActive]
   );
 
     const handlePointerMove = useCallback(
     (e: React.PointerEvent) => {
+      // Drag-to-create (rect/ellipse): aggiorna live il rettangolo/ellisse di preview.
+      if (createDragRef.current) {
+        const world = getCanvasPoint(e);
+        const { tool, startX, startY } = createDragRef.current;
+        let dx = world.x - startX;
+        let dy = world.y - startY;
+        // Shift: mantiene proporzione quadrata
+        if (e.shiftKey) {
+          const m = Math.max(Math.abs(dx), Math.abs(dy));
+          dx = dx < 0 ? -m : m;
+          dy = dy < 0 ? -m : m;
+        }
+        const w = Math.abs(dx);
+        const h = Math.abs(dy);
+        const x = dx < 0 ? startX + dx : startX;
+        const y = dy < 0 ? startY + dy : startY;
+        setDrawingShape({ tool, x, y, w, h });
+        return;
+      }
+
+      // Hand tool drag: pan in tempo reale in base al delta cursore.
+      if (panDragRef.current) {
+        const { startClientX, startClientY, startPan } = panDragRef.current;
+        setPan({
+          x: startPan.x + (e.clientX - startClientX),
+          y: startPan.y + (e.clientY - startClientY),
+        });
+        return;
+      }
+
+      // Zoom tool drag (Photoshop scrubby zoom):
+      // - delta orizzontale → variazione zoom in tempo reale
+      // - lo zoom è ancorato al world point sotto il cursore INIZIALE (non sempre al centro/origine)
+      if (zoomDragRef.current) {
+        const { startX, startZoom, localX, localY, worldX, worldY } = zoomDragRef.current;
+        const deltaX = e.clientX - startX;
+        const next = startZoom + deltaX * 0.005;
+        const clamped = Math.max(0.1, Math.min(4, next));
+        // Mantiene il world point fisso sotto il punto del click iniziale:
+        //   worldX = (localX - pan.x) / zoom  →  pan.x = localX - worldX * zoom
+        const newPanX = localX - worldX * clamped;
+        const newPanY = localY - worldY * clamped;
+        setZoom(clamped);
+        setPan({ x: newPanX, y: newPanY });
+        return;
+      }
+
       const world = getCanvasPoint(e);
       const hover = hitTest(world, doc.objects, selectedId, false);
       if (
@@ -800,42 +935,55 @@ export const FloorPlanTemplateEditor = forwardRef<FloorPlanTemplateEditorHandle,
           minW: number;
           minH: number;
         };
-        const vWorld = {
-          x: world.x - snap.anchorWorld.x,
-          y: world.y - snap.anchorWorld.y,
-        };
+        // Delta nel sistema locale (non ruotato) dell'oggetto, dall'anchor.
+        const vWorld = { x: world.x - snap.anchorWorld.x, y: world.y - snap.anchorWorld.y };
         const inv = rotateVec(vWorld.x, vWorld.y, -snap.startRot);
         const minW = snap.minW;
         const minH = snap.minH;
         let w = snap.startW;
         let h = snap.startH;
-        let topLeftLocal = { x: 0, y: 0 };
-        // Coordinates local to anchor corner, with object local axes.
         switch (cur.handle as ResizeCorner) {
           case "se":
             w = Math.max(minW, inv.x);
             h = Math.max(minH, inv.y);
-            topLeftLocal = { x: 0, y: 0 };
             break;
           case "sw":
             w = Math.max(minW, -inv.x);
             h = Math.max(minH, inv.y);
-            topLeftLocal = { x: -w, y: 0 };
             break;
           case "ne":
             w = Math.max(minW, inv.x);
             h = Math.max(minH, -inv.y);
-            topLeftLocal = { x: 0, y: -h };
             break;
           case "nw":
             w = Math.max(minW, -inv.x);
             h = Math.max(minH, -inv.y);
-            topLeftLocal = { x: -w, y: -h };
             break;
         }
-        const topLeftWorldOffset = rotateVec(topLeftLocal.x, topLeftLocal.y, snap.startRot);
-        const nextX = snap.anchorWorld.x + topLeftWorldOffset.x;
-        const nextY = snap.anchorWorld.y + topLeftWorldOffset.y;
+        // Shift = mantieni proporzione originale (1:1 nei casi quadrati, comunque l'aspect del momento iniziale)
+        if (e.shiftKey && snap.startW > 0 && snap.startH > 0) {
+          const aspect = snap.startW / snap.startH;
+          if (w / aspect >= h) {
+            h = w / aspect;
+          } else {
+            w = h * aspect;
+          }
+        }
+        // La transform SVG ruota intorno al centro (w/2, h/2): per mantenere l'anchor world FERMO
+        // dobbiamo calcolare il next center tenendo conto della rotazione del nuovo bounding box.
+        let localAnchorX = 0;
+        let localAnchorY = 0;
+        switch (cur.handle as ResizeCorner) {
+          case "se": localAnchorX = -w / 2; localAnchorY = -h / 2; break; // anchor = nw
+          case "sw": localAnchorX = w / 2; localAnchorY = -h / 2; break;  // anchor = ne
+          case "ne": localAnchorX = -w / 2; localAnchorY = h / 2; break;  // anchor = sw
+          case "nw": localAnchorX = w / 2; localAnchorY = h / 2; break;   // anchor = se
+        }
+        const anchorOffset = rotateVec(localAnchorX, localAnchorY, snap.startRot);
+        const nextCenterX = snap.anchorWorld.x - anchorOffset.x;
+        const nextCenterY = snap.anchorWorld.y - anchorOffset.y;
+        const nextX = nextCenterX - w / 2;
+        const nextY = nextCenterY - h / 2;
         if (snap.isLabel) {
           updateObjectNoHistory(cur.targetId, { x: nextX, y: nextY });
           updateLabelFrame(cur.targetId, { w, h }, false);
@@ -859,15 +1007,47 @@ export const FloorPlanTemplateEditor = forwardRef<FloorPlanTemplateEditorHandle,
         }
         updateObjectNoHistory(cur.targetId, { rotation: next } as Partial<DocumentObject>);
       } else if (cur.mode === "moveVertex" && cur.targetId && cur.vertexIndex !== undefined && Array.isArray(cur.startSnapshot)) {
-        const pts = (cur.startSnapshot as { x: number; y: number }[]).map((p, i) => (i === cur.vertexIndex ? { x: p.x + world.x - (cur.startWorld!.x), y: p.y + world.y - (cur.startWorld!.y) } : p));
+        const startPts = cur.startSnapshot as { x: number; y: number }[];
+        const idx = cur.vertexIndex!;
+        const startVertex = startPts[idx];
+        let newVx = startVertex.x + (world.x - cur.startWorld!.x);
+        let newVy = startVertex.y + (world.y - cur.startWorld!.y);
+        // Shift: snap angolare a multipli di 45° rispetto al vertice precedente nel polygon
+        if (e.shiftKey && startPts.length >= 2) {
+          const prevIdx = (idx - 1 + startPts.length) % startPts.length;
+          const prev = startPts[prevIdx];
+          const dx = newVx - prev.x;
+          const dy = newVy - prev.y;
+          const dist = Math.hypot(dx, dy);
+          if (dist > 0) {
+            const angle = Math.atan2(dy, dx);
+            const step = Math.PI / 4; // 45°
+            const snapped = Math.round(angle / step) * step;
+            newVx = prev.x + Math.cos(snapped) * dist;
+            newVy = prev.y + Math.sin(snapped) * dist;
+          }
+        }
+        const pts = startPts.map((p, i) => (i === idx ? { x: newVx, y: newVy } : p));
         const clamped = clampPolygonPoints(pts, doc.canvas.w, doc.canvas.h);
         updateObjectNoHistory(cur.targetId, { points: clamped });
       } else if (cur.mode === "moveEdge" && cur.targetId && cur.edgeIndex !== undefined && Array.isArray(cur.startSnapshot)) {
         const pts = cur.startSnapshot as { x: number; y: number }[];
         const n = pts.length;
         const i = cur.edgeIndex, j = (i + 1) % n;
-        const delta = { x: world.x - cur.startWorld!.x, y: world.y - cur.startWorld!.y };
-        const newPts = pts.map((p, idx) => (idx === i || idx === j) ? { x: p.x + delta.x, y: p.y + delta.y } : p);
+        let dx = world.x - cur.startWorld!.x;
+        let dy = world.y - cur.startWorld!.y;
+        // Shift: snap movimento edge a 0° / 45° / 90° (orizzontale, diagonale, verticale)
+        if (e.shiftKey) {
+          const dist = Math.hypot(dx, dy);
+          if (dist > 0) {
+            const angle = Math.atan2(dy, dx);
+            const step = Math.PI / 4;
+            const snapped = Math.round(angle / step) * step;
+            dx = Math.cos(snapped) * dist;
+            dy = Math.sin(snapped) * dist;
+          }
+        }
+        const newPts = pts.map((p, idx) => (idx === i || idx === j) ? { x: p.x + dx, y: p.y + dy } : p);
         const clamped = clampPolygonPoints(newPts, doc.canvas.w, doc.canvas.h);
         updateObjectNoHistory(cur.targetId, { points: clamped });
       } else if (cur.mode === "dragBackground" && cur.startWorld && cur.startSnapshot) {
@@ -890,15 +1070,57 @@ export const FloorPlanTemplateEditor = forwardRef<FloorPlanTemplateEditorHandle,
   );
 
     const handlePointerUp = useCallback((e: React.PointerEvent) => {
-      e.currentTarget.releasePointerCapture(e.pointerId);
+      // Drag-to-create finalizzato: oggetto creato + torna a Select (Figma behavior).
+      if (createDragRef.current && drawingShape) {
+        const { tool, x, y, w, h } = drawingShape;
+        createAtPoint(tool, x, y, w, h);
+        createDragRef.current = null;
+        setDrawingShape(null);
+        setActiveTool("select");
+        try {
+          e.currentTarget.releasePointerCapture(e.pointerId);
+        } catch {
+          /* ignore */
+        }
+        return;
+      }
+
+      // Hand tool: fine pan. Lo stato isHandToolActive resta finché Space è premuto.
+      if (panDragRef.current) {
+        panDragRef.current = null;
+        try {
+          e.currentTarget.releasePointerCapture(e.pointerId);
+        } catch {
+          /* ignore */
+        }
+        return;
+      }
+      // Zoom tool: rilascio mouse → fine drag. Lo strumento resta attivo (Photoshop behavior).
+      if (zoomDragRef.current) {
+        zoomDragRef.current = null;
+        try {
+          e.currentTarget.releasePointerCapture(e.pointerId);
+        } catch {
+          /* ignore */
+        }
+        return;
+      }
+      // Garantiamo il reset dello stato d'interazione PRIMA della release.
+      // Se releasePointerCapture lanciasse (capture già perso, pointerId non valido),
+      // interactionRef.mode resta "idle" e non rimane bloccato in "drag".
       const before = interactionRef.current.beforeDoc;
+      interactionRef.current = { mode: "idle" };
+      try {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      } catch {
+        /* pointer capture già perso — non bloccante */
+      }
       if (before) {
         if (JSON.stringify(before) !== JSON.stringify(doc)) {
           pushHistory(before);
         }
       }
-      interactionRef.current = { mode: "idle" };
-    }, [pushHistory, doc]);
+    }, [pushHistory, doc, drawingShape, createAtPoint]);
 
     const handleDoubleClick = useCallback(
       (e: React.MouseEvent) => {
@@ -997,9 +1219,59 @@ export const FloorPlanTemplateEditor = forwardRef<FloorPlanTemplateEditorHandle,
           setPolygonDrawingPoints(null);
           setActiveTool("select");
         }
+        // Hand tool (Space tenuto premuto, Photoshop/Figma-style): non sostituisce
+        // activeTool, è modale alla tastiera. preventDefault per evitare lo scroll pagina.
+        if ((e.code === "Space" || e.key === " ") && !e.metaKey && !e.ctrlKey && !e.altKey && !e.repeat) {
+          e.preventDefault();
+          setIsHandToolActive(true);
+          return;
+        }
+        // Zoom tool (Z tenuto premuto): stesso pattern, scrubby zoom Photoshop. Non in toolbar.
+        if ((e.key === "z" || e.key === "Z") && !e.metaKey && !e.ctrlKey && !e.altKey && !e.repeat) {
+          e.preventDefault();
+          setIsZoomToolActive(true);
+          return;
+        }
+        // Tool shortcuts (isTypingTarget è già stato controllato all'inizio del listener).
+        if (!e.metaKey && !e.ctrlKey && !e.altKey) {
+          if (e.key === "v" || e.key === "V") {
+            setActiveTool("select");
+            setSelectedPanel("none");
+          } else if (e.key === "r" || e.key === "R") {
+            setActiveTool("rect");
+            setSelectedPanel("none");
+          } else if (e.key === "o" || e.key === "O") {
+            setActiveTool("ellipse");
+            setSelectedPanel("none");
+          } else if (e.key === "t" || e.key === "T") {
+            setActiveTool("label");
+            setSelectedPanel("none");
+          } else if (e.key === "p" || e.key === "P") {
+            setActiveTool("polygon");
+            setSelectedPanel("none");
+          } else if (e.key === "b" || e.key === "B") {
+            setActiveTool("background");
+            setSelectedId(null);
+            setSelectedPanel("background");
+          }
+        }
+      };
+      const onKeyUp = (e: KeyboardEvent) => {
+        if (e.code === "Space" || e.key === " ") {
+          setIsHandToolActive(false);
+          panDragRef.current = null;
+        }
+        if (e.key === "z" || e.key === "Z") {
+          setIsZoomToolActive(false);
+          zoomDragRef.current = null;
+        }
       };
       window.addEventListener("keydown", onKeyDown);
-      return () => window.removeEventListener("keydown", onKeyDown);
+      window.addEventListener("keyup", onKeyUp);
+      return () => {
+        window.removeEventListener("keydown", onKeyDown);
+        window.removeEventListener("keyup", onKeyUp);
+      };
     }, [selectedId, editingLabelId, polygonDrawingPoints, finishPolygon, doc, withHistory]);
 
     useEffect(() => {
@@ -1030,107 +1302,156 @@ export const FloorPlanTemplateEditor = forwardRef<FloorPlanTemplateEditorHandle,
 
     return (
     <div className={styles.shell}>
-      <aside className={styles.leftTools}>
+      <div className={styles.bottomDock}>
+        <aside className={styles.leftTools}>
         <button
           type="button"
           className={`${styles.toolButton} ${activeTool === "select" ? styles.toolButtonActive : ""}`}
-          title="Selezione"
+          title="Selezione (V)"
+          aria-label="Selezione"
           onClick={() => {
             setPolygonDrawingPoints(null);
             setActiveTool("select");
             setSelectedPanel("none");
           }}
         >
-          Sel
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden>
+            <path d="M5 3l13 8.5-5.5 1.5-2.5 6L5 3z" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" fill="currentColor" fillOpacity="0.12" />
+          </svg>
         </button>
         <button
           type="button"
           className={`${styles.toolButton} ${activeTool === "rect" ? styles.toolButtonActive : ""}`}
-          title="Rettangolo"
+          title="Rettangolo (R)"
+          aria-label="Rettangolo"
           onClick={() => {
             setActiveTool("rect");
             setSelectedPanel("none");
           }}
         >
-          Rect
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden>
+            <rect x="4" y="6" width="16" height="12" rx="1.5" stroke="currentColor" strokeWidth="1.6" />
+          </svg>
         </button>
         <button
           type="button"
           className={`${styles.toolButton} ${activeTool === "ellipse" ? styles.toolButtonActive : ""}`}
-          title="Ellisse"
+          title="Ellisse (O)"
+          aria-label="Ellisse"
           onClick={() => {
             setActiveTool("ellipse");
             setSelectedPanel("none");
           }}
         >
-          Ell
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden>
+            <ellipse cx="12" cy="12" rx="8" ry="6" stroke="currentColor" strokeWidth="1.6" />
+          </svg>
         </button>
         <button
           type="button"
           className={`${styles.toolButton} ${activeTool === "polygon" ? styles.toolButtonDrawing : ""}`}
-          title="Poligono"
+          title="Poligono (P) — Invio o doppio click per chiudere, Esc per annullare, Alt+click su edge per nuovo vertice"
+          aria-label="Poligono"
           onClick={polygonDrawingPoints ? () => finishPolygon() : startPolygon}
         >
-          Poly
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden>
+            <path d="M12 3l8 5-2.5 10h-11L4 8l8-5z" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" />
+          </svg>
         </button>
         <button
           type="button"
           className={`${styles.toolButton} ${activeTool === "label" ? styles.toolButtonActive : ""}`}
-          title="Etichetta"
+          title="Etichetta (T)"
+          aria-label="Etichetta"
           onClick={() => {
             setActiveTool("label");
             setSelectedPanel("none");
           }}
         >
-          Label
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden>
+            <path d="M5 5h14M12 5v14M9 19h6" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+          </svg>
         </button>
         <button
           type="button"
           className={`${styles.toolButton} ${selectedPanel === "background" ? styles.toolButtonActive : ""}`}
-          title="Background"
+          title="Sfondo (B)"
+          aria-label="Sfondo"
           onClick={() => {
             setSelectedId(null);
             setSelectedPanel("background");
             setActiveTool("background");
           }}
         >
-          Bg
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden>
+            <rect x="3" y="4" width="18" height="16" rx="2" stroke="currentColor" strokeWidth="1.6" />
+            <circle cx="9" cy="10" r="1.5" fill="currentColor" />
+            <path d="M3 17l5-5 4 4 4-3 5 4" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" />
+          </svg>
         </button>
-      </aside>
+        </aside>
+        {bottomDockExtras ? <div className={styles.bottomDockExtras}>{bottomDockExtras}</div> : null}
+      </div>
 
       <section className={styles.centerStage}>
-        <div className={styles.workspaceBar}>
-          <button type="button" className="btn small" onClick={() => setZoom((z) => Math.max(0.25, z - 0.1))}>
-            -
+        {/* Zoom pill — floating bottom-right, sempre visibile */}
+        <div className={styles.zoomPill} role="group" aria-label="Zoom">
+          <button
+            type="button"
+            className={styles.zoomBtn}
+            onClick={() => setZoom((z) => Math.max(0.1, z - 0.1))}
+            aria-label="Zoom out"
+            title="Zoom out (−)"
+          >
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" aria-hidden>
+              <path d="M5 12h14" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+            </svg>
           </button>
-          <span style={{ minWidth: "4rem" }}>{Math.round(zoom * 100)}%</span>
-          <button type="button" className="btn small" onClick={() => setZoom((z) => Math.min(2, z + 0.1))}>
-            +
+          <button
+            type="button"
+            className={styles.zoomValue}
+            onClick={() => {
+              setZoom(1);
+              setPan({ x: 0, y: 0 });
+            }}
+            title="Ripristina 100%"
+            aria-label={`Zoom corrente ${Math.round(zoom * 100)}%, click per resettare a 100%`}
+          >
+            {Math.round(zoom * 100)}%
           </button>
-          {polygonDrawingPoints ? (
-            <button type="button" className="btn small" onClick={() => setPolygonDrawingPoints(null)}>
-              Annulla poligono
-            </button>
-          ) : null}
-          {onSave ? (
-            <button type="button" className="btn primary small" onClick={handleSave} disabled={saving}>
-              {saving ? "Salvataggio..." : "Salva"}
-            </button>
-          ) : null}
-          {saveError && <span style={{ color: "var(--error, #f87171)", fontSize: 12 }}>{saveError}</span>}
-          {activeTool === "polygon" || polygonDrawingPoints ? (
-            <span
-              className={styles.workspaceHint}
-              title="Invio o doppio click: chiudi • Esc: annulla • Alt+click edge: nuovo vertice"
-            >
-              Poligono attivo
-            </span>
-          ) : null}
+          <button
+            type="button"
+            className={styles.zoomBtn}
+            onClick={() => setZoom((z) => Math.min(4, z + 0.1))}
+            aria-label="Zoom in"
+            title="Zoom in (+)"
+          >
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" aria-hidden>
+              <path d="M12 5v14M5 12h14" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+            </svg>
+          </button>
         </div>
+
+        {/* Error inline (raro): floating in alto */}
+        {saveError ? (
+          <span className={styles.workspaceError} role="alert" title={saveError}>
+            {saveError}
+          </span>
+        ) : null}
 
         <div
           ref={viewportRef}
-          className={`${styles.viewport} ${activeTool !== "select" ? styles.cursorCrosshair : ""} ${
+          className={`${styles.viewport} ${
+            isHandToolActive
+              ? panDragRef.current
+                ? styles.cursorGrabbing
+                : styles.cursorGrab
+              : isZoomToolActive
+                ? styles.cursorZoom
+                : activeTool !== "select"
+                  ? styles.cursorCrosshair
+                  : ""
+          } ${
             interactionRef.current.mode === "drag" ? styles.cursorMove : ""
           }`}
           onPointerDown={handlePointerDown}
@@ -1152,7 +1473,7 @@ export const FloorPlanTemplateEditor = forwardRef<FloorPlanTemplateEditorHandle,
             style={{ display: "block" }}
           >
             <g transform={`translate(${pan.x}, ${pan.y}) scale(${zoom})`}>
-              <rect x={0} y={0} width={doc.canvas.w} height={doc.canvas.h} fill="#1a1d2e" stroke="var(--line)" strokeWidth={1} />
+              <rect x={0} y={0} width={doc.canvas.w} height={doc.canvas.h} fill="var(--bg-elev)" stroke="var(--line)" strokeWidth={1} />
               {doc.background.url && (
                 <>
                   <image
@@ -1518,41 +1839,99 @@ export const FloorPlanTemplateEditor = forwardRef<FloorPlanTemplateEditorHandle,
                   <path
                     d={polygonDrawingPoints.map((p, i) => `${i === 0 ? "M" : "L"} ${p.x} ${p.y}`).join(" ")}
                     fill="none"
-                    stroke="#93c5fd"
-                    strokeWidth={2}
-                    strokeDasharray="4 4"
+                    stroke="#f5b921"
+                    strokeWidth={2 / zoom}
+                    strokeDasharray={`${6 / zoom} ${4 / zoom}`}
                   />
                   {polygonDrawingPoints.map((p, i) => (
-                    <circle key={`tmp-${i}`} cx={p.x} cy={p.y} r={4} fill="#93c5fd" stroke="#0b0f17" strokeWidth={1.5} />
+                    <circle
+                      key={`tmp-${i}`}
+                      cx={p.x}
+                      cy={p.y}
+                      r={4 / zoom}
+                      fill="#f5b921"
+                      stroke="#0b0a08"
+                      strokeWidth={1.5 / zoom}
+                    />
                   ))}
                 </>
               )}
+              {/* Preview rect/ellipse durante drag-to-create */}
+              {drawingShape && drawingShape.w > 0 && drawingShape.h > 0 && (
+                drawingShape.tool === "rect" ? (
+                  <rect
+                    x={drawingShape.x}
+                    y={drawingShape.y}
+                    width={drawingShape.w}
+                    height={drawingShape.h}
+                    fill="rgba(245, 185, 33, 0.12)"
+                    stroke="#f5b921"
+                    strokeWidth={1.5 / zoom}
+                    strokeDasharray={`${6 / zoom} ${4 / zoom}`}
+                    pointerEvents="none"
+                  />
+                ) : (
+                  <ellipse
+                    cx={drawingShape.x + drawingShape.w / 2}
+                    cy={drawingShape.y + drawingShape.h / 2}
+                    rx={drawingShape.w / 2}
+                    ry={drawingShape.h / 2}
+                    fill="rgba(245, 185, 33, 0.12)"
+                    stroke="#f5b921"
+                    strokeWidth={1.5 / zoom}
+                    strokeDasharray={`${6 / zoom} ${4 / zoom}`}
+                    pointerEvents="none"
+                  />
+                )
+              )}
             </g>
           </svg>
-          {(activeTool === "polygon" || polygonDrawingPoints) && (
-            <div className={styles.floatingHint}>Disegno poligono attivo</div>
-          )}
+          {/* hint poligono rimosso — modalità chiara dal cursore crosshair e dai vertici visibili */}
         </div>
       </section>
 
       <aside className={styles.inspector}>
-        {!selectedObject && selectedPanel !== "background" && (
-          <div className={styles.section}>
-            <div className={styles.sectionLabel}>Nessuna selezione</div>
-            <p style={{ fontSize: 12, color: "var(--muted)", margin: 0, lineHeight: 1.5 }}>
-              Seleziona un oggetto sul canvas o uno strumento dalla toolbar.
-            </p>
+        {/* Dimensioni canvas — sempre visibile in fondo all'inspector */}
+        <div className={`${styles.section} ${styles.canvasSizeBlock}`}>
+          <div className={styles.sectionLabel}>Dimensioni canvas</div>
+          <div className={styles.row}>
+            <div>
+              <label className={styles.fieldLabel} htmlFor="canvas-w">W</label>
+              <input
+                id="canvas-w"
+                type="number"
+                className={`${styles.fieldInput} ${styles.noSpinner}`}
+                value={doc.canvas.w}
+                onChange={(e) => {
+                  const v = Number(e.target.value);
+                  setDoc((d) => ({ ...d, canvas: { ...d.canvas, w: Number.isFinite(v) ? v : d.canvas.w } }));
+                }}
+              />
+            </div>
+            <div>
+              <label className={styles.fieldLabel} htmlFor="canvas-h">H</label>
+              <input
+                id="canvas-h"
+                type="number"
+                className={`${styles.fieldInput} ${styles.noSpinner}`}
+                value={doc.canvas.h}
+                onChange={(e) => {
+                  const v = Number(e.target.value);
+                  setDoc((d) => ({ ...d, canvas: { ...d.canvas, h: Number.isFinite(v) ? v : d.canvas.h } }));
+                }}
+              />
+            </div>
           </div>
-        )}
+        </div>
 
         {selectedPanel === "background" && (
           <div className={styles.section}>
             <div className={styles.sectionLabel}>Sfondo</div>
             <div className={styles.backgroundActions}>
-              <button type="button" className="btn small" onClick={() => bgFileInputRef.current?.click()}>
-                Carica background
+              <button type="button" className={styles.inspectorBtn} onClick={() => bgFileInputRef.current?.click()}>
+                Carica
               </button>
-              <button type="button" className="btn small" onClick={() => updateBackground({ url: null })}>
+              <button type="button" className={styles.inspectorBtnGhost} onClick={() => updateBackground({ url: null })}>
                 Rimuovi
               </button>
             </div>
@@ -1754,10 +2133,11 @@ export const FloorPlanTemplateEditor = forwardRef<FloorPlanTemplateEditorHandle,
               </div>
             ) : null}
             {selectedObject.type === "SHAPE" && selectedObject.kind === "POLYGON" ? (
-              <div style={{ marginTop: 8, display: "flex", gap: 8 }}>
+              <div style={{ marginTop: 8, display: "flex", gap: 6 }}>
                 <button
                   type="button"
-                  className="btn small"
+                  className={styles.inspectorBtn}
+                  title="Aggiungi vertice"
                   onClick={() => {
                     const pts = selectedObject.points ?? [];
                     if (pts.length < 2) return;
@@ -1771,14 +2151,15 @@ export const FloorPlanTemplateEditor = forwardRef<FloorPlanTemplateEditorHandle,
                 </button>
                 <button
                   type="button"
-                  className="btn small"
+                  className={styles.inspectorBtnGhost}
+                  title="Rimuovi ultimo vertice"
                   onClick={() => {
                     const pts = selectedObject.points ?? [];
                     if (pts.length <= 3) return;
                     updateObject(selectedObject.id, { points: pts.slice(0, -1) });
                   }}
                 >
-                  - Vertice
+                  − Vertice
                 </button>
               </div>
             ) : null}

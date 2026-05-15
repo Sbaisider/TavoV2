@@ -611,6 +611,10 @@ Sprint trasversale che ridisegna tutte le aree autenticate, rinomina il modulo O
 8. **Email** — Conferma "noreply" automatica al submit di richiesta affiliazione + email di approvazione collegata. Dev override via `EMAIL_DEV_OVERRIDE_TO`.
 9. **Rifinitura dettaglio serata** — testi superflui rimossi, banner capability snellito con bottone "Richiedi piantina" outline soft, card prenotazione no zoom al hover, form Pagamento per pax allineato in larghezza al form Modifica prenotazione (40rem).
 10. **Rifinitura sezioni Area Locale** — spacing globale ridotto (titolo→sezione ~24px), pagina Tavoli con form inline collassabile e tabella in card warm-dark, pagina Sedi con bottoni Zone allineati pattern Tavò, pagina Piantine come grid card responsive con bottone "Apri" amber soft.
+11. **Admin "Piantine" unificato** — le voci sidebar "Richieste piantina" + "Assegnazioni layout" sono state fuse in una sola voce **"Piantine"** con 3 tab (Piantine create / Assegnazioni / Richieste). Rename UI "Layout → Piantina" (path tecnici invariati). Tab "Richieste": bottone "Esamina" apre modale (non più form inline). Le pagine vecchie sono ora redirect.
+12. **Email transazionali piantina** — conferma "noreply" al submit + email automatiche su approvazione/rifiuto admin. Pattern fire-and-forget come per affiliazione.
+13. **Sidebar admin ancorata** — non scrolla più con il main. Stesso pattern shell fissa di /app/personal e /app/club.
+14. **Floorplan editor Figma-style** — page wrapper svuotato, top bar minimal (back + nome inline + Salva), canvas full-height, inspector pulito, CSS rewrite con palette warm-dark + amber (eliminati tutti i blu pre-palette v2).
 
 ### Cosa NON cambia
 

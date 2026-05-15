@@ -3,6 +3,7 @@ import styles from "../admin.module.css";
 import { FloorplanLibraryClient } from "../floorplan-library/FloorplanLibraryClient";
 import { FloorplanAssignmentsClient } from "../floorplan-assignments/FloorplanAssignmentsClient";
 import { FloorplanRequestsListClient } from "../floorplan-requests/FloorplanRequestsListClient";
+import { PiantineTabsNav } from "./PiantineTabsNav";
 
 export const dynamic = "force-dynamic";
 
@@ -18,12 +19,6 @@ function resolveTab(raw?: string | string[]): Tab {
   if (v && (VALID_TABS as string[]).includes(v)) return v as Tab;
   return "libreria";
 }
-
-const TAB_LABELS: Record<Tab, string> = {
-  libreria: "Piantine create",
-  assegnazioni: "Assegnazioni",
-  richieste: "Richieste",
-};
 
 export default async function AdminPiantinePage({ searchParams }: Props) {
   const sp = await searchParams;
@@ -41,17 +36,7 @@ export default async function AdminPiantinePage({ searchParams }: Props) {
         ) : null}
       </div>
 
-      <nav className={styles.adminTabs} aria-label="Sezioni piantine">
-        {VALID_TABS.map((t) => (
-          <Link
-            key={t}
-            href={t === "libreria" ? "/app/admin/piantine" : `/app/admin/piantine?tab=${t}`}
-            className={`${styles.adminTab} ${active === t ? styles.adminTabActive : ""}`}
-          >
-            {TAB_LABELS[t]}
-          </Link>
-        ))}
-      </nav>
+      <PiantineTabsNav />
 
       <div className={styles.adminTabContent}>
         {active === "libreria" ? <FloorplanLibraryClient /> : null}

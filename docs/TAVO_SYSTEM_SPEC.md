@@ -1399,5 +1399,18 @@ Tutte le aree autenticate (admin, customer area, area locale) aderiscono ora all
 - **Sedi**: bottoni della sezione Zone (Rinomina/Elimina/Aggiungi/Salva/Annulla) e form Nuova sede tutti allineati al pattern Tavò (`pageCta` outline amber soft, `btnGhost` per secondary); form con `autoFocus`.
 - **Piantine**: lista riscritta come grid card responsive, empty states snelliti, bottone "Apri" stile `pageCta` (era "Vedi piantina" con `btn primary small`).
 
+### 35.10 Admin "Piantine" unificato + sidebar fissa + email piantina + editor Figma-style (Step 14.M)
+- **Email transazionali piantina**: aggiunte 3 funzioni in `src/lib/mailer.ts` (`sendFloorplanRequestReceivedEmail` per submit, `sendFloorplanRequestApprovedEmail` per approvazione admin, `sendFloorplanRequestRejectedEmail` per rifiuto). Invocazione fire-and-forget in `floorplan-requests.service.ts → createRequestForTenant` e `api/admin/floorplan-requests/[id]/route.ts PATCH`. Pattern coerente con email affiliazione: passano per `resolveRecipient`, dev override via `EMAIL_DEV_OVERRIDE_TO`.
+- **Voce sidebar admin** "Piantine" unica (era "Richieste piantina" + "Assegnazioni layout"). Path `/app/admin/piantine` con 3 tab orizzontali stile Vercel: **Piantine create** (libreria globale, default), **Assegnazioni**, **Richieste**. Tab via query param `?tab=libreria|assegnazioni|richieste`. Pagine vecchie ridotte a `redirect()` per backward compat. Rename UI "Layout → Piantina" (path tecnici e tabelle DB invariati).
+- **"Esamina richiesta"** in tab Richieste apre ora un **modale** invece del form inline. Stato richieste in italiano (`In attesa` / `Approvata` / `Rifiutata`). Colonna "Sede" rimossa dalla tabella.
+- **Sidebar admin ancorata**: stesso pattern di `/app/personal` e `/app/club` (`.adminShell` `height: 100vh; overflow: hidden`, scroll solo nel `.main`). La sidebar resta visibile mentre si scrolla nei contenuti.
+- **Floorplan editor `/app/admin/floorplan-editor`** ridisegnato Figma-style:
+  - Page wrapper svuotato di titoli/descrizioni; canvas full-bleed.
+  - Top bar minimal: back icon + input "Nome piantina" inline + badge stato + bottone Salva.
+  - Campi avanzati Canvas W/H spostati in `<details>` collapsibile fluttuante.
+  - Inspector ripulito (rimossi titoli ridondanti, sezione Canvas W/H readonly, badge background).
+  - Hint poligono lungo → pill compatta "Poligono attivo" con tooltip.
+  - CSS rewrite completo del `FloorPlanTemplateEditor.module.css`: tutti i blu pre-palette v2 sostituiti con warm-dark + amber.
+
 Questo serve a evitare che, a ogni nuova implementazione, si torni a discutere da zero cose già chiarite.
 

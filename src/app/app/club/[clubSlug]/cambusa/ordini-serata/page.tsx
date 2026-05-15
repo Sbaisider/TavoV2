@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import styles from "../../../club.module.css";
 import { requireSession } from "@/lib/auth";
@@ -9,6 +10,27 @@ import { getActiveEventForTenant } from "@/lib/active-event";
 import { formatEventOrderUiOriginForDisplay, isEventOrderSourceUi } from "@/lib/orders/order-source";
 import * as eventOrdersService from "@/services/event-orders.service";
 import { OrdiniSerataReservations, type OrdiniSerataReservationRow } from "./OrdiniSerataReservations";
+
+function OrdiniTabsNav({ clubSlug, active }: { clubSlug: string; active: "serata" | "storico" }) {
+  return (
+    <nav className={styles.clubTabs} aria-label="Sezioni Ordini">
+      <Link
+        href={`/app/club/${clubSlug}/cambusa/ordini-serata`}
+        className={`${styles.clubTab} ${active === "serata" ? styles.clubTabActive : ""}`}
+        aria-current={active === "serata" ? "page" : undefined}
+      >
+        Ordini serata
+      </Link>
+      <Link
+        href={`/app/club/${clubSlug}/cambusa/storico-ordini`}
+        className={`${styles.clubTab} ${active === "storico" ? styles.clubTabActive : ""}`}
+        aria-current={active === "storico" ? "page" : undefined}
+      >
+        Storico ordini
+      </Link>
+    </nav>
+  );
+}
 
 type Props = { params: Promise<{ clubSlug: string }> };
 
@@ -25,11 +47,14 @@ export default async function CambusaOrdiniSerataPage({ params }: Props) {
   if (!openEvent) {
     return (
       <main className={styles.main}>
-        <h1 className={styles.pageTitle}>Ordini serata</h1>
-        <p className={styles.pageDesc}>
-          Non c&apos;è una serata aperta. Apri una serata da <strong>Serate</strong> per gestire prenotazioni e ordini
-          nella stessa serata.
-        </p>
+        <h1 className={styles.pageTitle}>Ordini</h1>
+        <OrdiniTabsNav clubSlug={clubSlug} active="serata" />
+        <div className={styles.clubTabContent}>
+          <p className={styles.pageDesc}>
+            Non c&apos;è una serata aperta. Apri una serata da <strong>Serate</strong> per gestire prenotazioni e ordini
+            nella stessa serata.
+          </p>
+        </div>
       </main>
     );
   }
@@ -67,20 +92,18 @@ export default async function CambusaOrdiniSerataPage({ params }: Props) {
 
   return (
     <main className={styles.main}>
-      <h1 className={styles.pageTitle}>Ordini serata</h1>
-      <p className={styles.pageDesc}>
-        Vista operativa unica della serata <strong>aperta</strong>: tutti gli ordini confluiscono qui. Origine UI e
-        creatore sono metadati distinti, entrambi impostati dal sistema. Ogni ordine resta legato a una{" "}
-        <strong>prenotazione</strong>.
-      </p>
-      <OrdiniSerataReservations
-        clubSlug={clubSlug}
-        eventId={openEvent.id}
-        eventLabel={eventLabel}
-        orders={orders}
-        reservations={reservations}
-        serataIsOpen
-      />
+      <h1 className={styles.pageTitle}>Ordini</h1>
+      <OrdiniTabsNav clubSlug={clubSlug} active="serata" />
+      <div className={styles.clubTabContent}>
+        <OrdiniSerataReservations
+          clubSlug={clubSlug}
+          eventId={openEvent.id}
+          eventLabel={eventLabel}
+          orders={orders}
+          reservations={reservations}
+          serataIsOpen
+        />
+      </div>
     </main>
   );
 }

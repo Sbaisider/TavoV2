@@ -6,74 +6,206 @@
   height: 100%;
   min-height: 0;
   display: grid;
-  grid-template-columns: 56px minmax(0, 1fr) 280px;
+  grid-template-columns: minmax(0, 1fr) 280px;
   border: none;
   border-radius: 0;
   overflow: hidden;
   background: var(--bg);
+  position: relative;
 }
 
-/* ============================================================ Left toolbar */
+/* ============================================================ Left toolbar — Figma floating bottom-center */
+
+/* Bottom dock — wrapper floating che ospita toolbar + extras affianco (gap controllato) */
+.bottomDock {
+  position: absolute;
+  /* Centro rispetto al canvas (la shell è canvas + inspector 280px). */
+  left: calc(50% - 140px);
+  bottom: 16px;
+  transform: translateX(-50%);
+  z-index: 20;
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.bottomDockExtras {
+  display: inline-flex;
+  align-items: center;
+}
 
 .leftTools {
-  background: var(--bg-elev);
-  border-right: 1px solid var(--line);
-  padding: 8px 6px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 2px;
+  padding: 6px;
+  background: color-mix(in srgb, var(--bg-elev) 96%, transparent);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: 0 10px 32px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.02) inset;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
 }
 
 .toolButton {
-  width: 100%;
-  height: 40px;
+  width: 36px;
+  height: 36px;
+  margin: 0;
   border: 1px solid transparent;
   border-radius: 8px;
   background: transparent;
   color: var(--muted);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.02em;
   cursor: pointer;
   transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  padding: 0;
+  flex-shrink: 0;
 }
 
 .toolButton:hover {
   color: var(--text);
-  background: color-mix(in srgb, var(--accent) 6%, var(--surface));
-  border-color: color-mix(in srgb, var(--accent) 18%, var(--line));
+  background: color-mix(in srgb, var(--accent) 8%, var(--surface));
+}
+
+.toolButton:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 55%, transparent);
+  outline-offset: 1px;
 }
 
 .toolButtonActive {
   color: color-mix(in srgb, var(--accent) 95%, var(--text));
-  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
-  border-color: color-mix(in srgb, var(--accent) 35%, var(--line));
+  background: color-mix(in srgb, var(--accent) 14%, var(--surface));
+}
+.toolButtonActive:hover {
+  background: color-mix(in srgb, var(--accent) 18%, var(--surface));
 }
 
 .toolButtonDrawing {
   color: color-mix(in srgb, var(--accent) 100%, var(--text));
-  background: color-mix(in srgb, var(--accent) 20%, var(--surface));
-  border-color: color-mix(in srgb, var(--accent) 60%, var(--line));
+  background: color-mix(in srgb, var(--accent) 22%, var(--surface));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, var(--line));
 }
 
 /* ============================================================ Center stage */
 
 .centerStage {
-  display: grid;
-  grid-template-rows: 40px minmax(0, 1fr);
+  position: relative;
+  display: flex;
+  flex-direction: column;
   background: var(--bg);
+  min-height: 0;
 }
 
-.workspaceBar {
-  display: flex;
+/* Zoom pill Figma — segmented control, floating bottom-right del canvas, sempre visibile */
+.zoomPill {
+  position: absolute;
+  bottom: 16px;
+  right: 16px;
+  z-index: 20;
+  display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 0 12px;
-  border-bottom: 1px solid var(--line);
-  background: var(--bg-elev);
+  height: 32px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--bg-elev) 96%, transparent);
+  box-shadow: 0 10px 32px rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  overflow: hidden;
+}
+
+/* Error inline raro (es. saveError SVG) — floating top con leggero spacing */
+.workspaceError {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 21;
+  font-size: 12px;
+  font-weight: 600;
+  color: #f8b4b4;
+  background: rgba(180, 60, 60, 0.18);
+  border: 1px solid rgba(220, 100, 100, 0.4);
+  padding: 4px 12px;
+  border-radius: 999px;
+  max-width: 24rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.zoomBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  background: transparent;
+  border: none;
+  color: var(--muted);
+  cursor: pointer;
+  transition: color 0.12s, background 0.12s;
+  font-family: inherit;
+}
+.zoomBtn:hover {
+  color: var(--text);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+
+.zoomValue {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 32px;
+  min-width: 52px;
+  padding: 0 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+  background: transparent;
+  border: none;
+  border-left: 1px solid var(--line);
+  border-right: 1px solid var(--line);
+  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+  font-family: inherit;
+  transition: color 0.12s, background 0.12s;
+}
+.zoomValue:hover {
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
+  color: color-mix(in srgb, var(--accent) 92%, var(--text));
+}
+
+.workspaceCancelBtn {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 6px;
+  background: rgba(180, 60, 60, 0.12);
+  border: 1px solid rgba(220, 100, 100, 0.28);
+  color: #f8b4b4;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  font-family: inherit;
+  transition: background 0.12s, border-color 0.12s;
+}
+.workspaceCancelBtn:hover {
+  background: rgba(180, 60, 60, 0.2);
+  border-color: rgba(220, 100, 100, 0.45);
+}
+
+.workspaceError {
+  font-size: 12px;
+  color: #f8b4b4;
+  max-width: 18rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .workspaceHint {
@@ -93,12 +225,13 @@
 
 .viewport {
   position: relative;
+  flex: 1 1 auto;
   min-height: 0;
   overflow: hidden;
   background-color: var(--bg);
   background-image:
-    linear-gradient(rgba(255, 255, 255, 0.03) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(255, 255, 255, 0.03) 1px, transparent 1px);
+    linear-gradient(rgba(255, 255, 255, 0.08) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.08) 1px, transparent 1px);
   background-size: 28px 28px;
   cursor: default;
 }
@@ -109,6 +242,18 @@
 
 .cursorMove {
   cursor: move;
+}
+
+.cursorZoom {
+  cursor: zoom-in;
+}
+
+.cursorGrab {
+  cursor: grab;
+}
+
+.cursorGrabbing {
+  cursor: grabbing;
 }
 
 .emptyState {
@@ -149,6 +294,12 @@
   padding: 12px;
   overflow-y: auto;
   overflow-x: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.inspector > .section {
+  margin-bottom: 0;
 }
 
 .inspector::-webkit-scrollbar {
@@ -219,6 +370,72 @@
 .fieldInput[readonly] {
   background: transparent;
   color: var(--muted);
+}
+
+/* Nasconde gli spinner di TUTTI i number input nell'inspector (Chrome/Safari/Edge + Firefox) */
+.noSpinner::-webkit-outer-spin-button,
+.noSpinner::-webkit-inner-spin-button,
+.fieldInput[type="number"]::-webkit-outer-spin-button,
+.fieldInput[type="number"]::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+.noSpinner,
+.fieldInput[type="number"] {
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
+/* Blocco Dimensioni canvas — in alto all'inspector */
+.canvasSizeBlock {
+  margin-top: 0;
+}
+
+/* Bottoni inspector — coerenti con palette Tavò (outline soft amber / ghost neutro) */
+.inspectorBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--line));
+  color: color-mix(in srgb, var(--accent) 92%, var(--text));
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  font-family: inherit;
+  transition: background 0.15s, border-color 0.15s;
+}
+.inspectorBtn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 16%, var(--surface));
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
+}
+.inspectorBtn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.inspectorBtnGhost {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 6px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  font-family: inherit;
+  transition: border-color 0.15s, background 0.15s;
+}
+.inspectorBtnGhost:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--accent) 28%, var(--line));
+  background: color-mix(in srgb, var(--accent) 6%, var(--surface));
 }
 
 .inlineInput {

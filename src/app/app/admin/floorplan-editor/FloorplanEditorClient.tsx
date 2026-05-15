@@ -161,33 +161,6 @@ export function FloorplanEditorClient({ layoutId }: { layoutId?: string }) {
           <div className={styles.editorLoading} aria-live="polite">Caricamento…</div>
         ) : null}
       </div>
-
-      {/* Campi avanzati canvas W/H nascosti in un dettaglio collapsibile (raro uso) */}
-      <details className={styles.editorAdvanced}>
-        <summary>Dimensioni canvas</summary>
-        <div className={styles.editorAdvancedRow}>
-          <label className={styles.editorAdvancedField}>
-            <span>W</span>
-            <input
-              type="number"
-              value={canvasW}
-              onChange={(e) => setCanvasW(Number(e.target.value) || 1920)}
-              min={100}
-              max={10000}
-            />
-          </label>
-          <label className={styles.editorAdvancedField}>
-            <span>H</span>
-            <input
-              type="number"
-              value={canvasH}
-              onChange={(e) => setCanvasH(Number(e.target.value) || 1080)}
-              min={100}
-              max={10000}
-            />
-          </label>
-        </div>
-      </details>
     </div>
   );
 }

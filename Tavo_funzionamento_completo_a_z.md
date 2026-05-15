@@ -506,6 +506,27 @@ La richiesta piantina è ora integrata nella pagina Piantine come modale "+ Rich
 - **Sedi**: bottoni della sezione Zone (Rinomina/Elimina/Aggiungi/Salva/Annulla) e form Nuova sede allineati al pattern Tavò (outline soft amber per primary, ghost per secondary).
 - **Piantine**: lista come grid card responsive con bottone "Apri" per ogni piantina assegnata.
 
+### Platform admin: sezione Piantine unificata (Step 14.M)
+
+- Nella sidebar platform admin la voce **"Piantine"** ora raggruppa quello che prima erano due voci separate ("Richieste piantina" + "Assegnazioni layout"). Path: `/app/admin/piantine`.
+- 3 tab orizzontali stile Vercel:
+  1. **Piantine create** (default): libreria globale dei layout creati con l'editor. Bottone "+ Nuova piantina" apre l'editor.
+  2. **Assegnazioni**: scegli discoteca + sede + piantina da assegnare. Bottoni "Assegna" / "Rimuovi".
+  3. **Richieste**: tabella richieste piantina dei club. Click "Esamina" → **modale** con dettagli + select esito (Approva/Rifiuta) + select piantina opzionale + textarea note per il club.
+- Quando l'admin approva o rifiuta una richiesta, parte automaticamente una email "noreply" al club richiedente.
+
+### Sidebar admin sempre visibile
+
+La sidebar dell'area platform admin ora resta ancorata mentre l'utente scrolla nei contenuti del main. Stesso pattern adottato in `/app/personal` e `/app/club`.
+
+### Editor piantine ridisegnato in stile Figma
+
+L'editor `/app/admin/floorplan-editor` è stato ripulito visivamente:
+- Canvas full-screen (niente più riquadro stretto al centro della pagina).
+- Top bar minimal: solo back icon + input inline per il nome piantina + bottone "Salva".
+- Inspector laterale destro ridotto a contenuti contestuali (rimossi titoli e sezioni ridondanti).
+- Palette di colori coerente con il resto dell'app (warm-dark + amber), niente più sfondi blu.
+
 ---
 
 **Fine documento.**

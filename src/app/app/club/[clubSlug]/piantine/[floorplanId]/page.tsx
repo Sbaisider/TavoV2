@@ -30,18 +30,18 @@ export default async function PiantinaEditorPage({ params }: Props) {
 
   return (
     <>
-      <div style={{ marginBottom: "var(--space-3)" }}>
+      <p style={{ marginBottom: "var(--space-4)" }}>
         <Link
           href={`/app/club/${clubSlug}/piantine`}
-          className="btn small"
+          className="nav-link"
+          style={{ fontSize: 14 }}
         >
-          ← Torna alle piantine
+          ← Indietro
         </Link>
-      </div>
-      <h1 className={`h1 ${styles.pageTitle}`}>{floorplan.name}</h1>
-      <p className={styles.pageDesc}>
-        Piantina assegnata dal platform admin. È una vista in sola lettura: non puoi modificare geometria o oggetti da questa sezione.
       </p>
+      <h1 className={`h1 ${styles.pageTitle}`} style={{ marginBottom: "var(--space-6)" }}>
+        {floorplan.name}
+      </h1>
       <ClubFloorplanEditor
         clubSlug={clubSlug}
         floorplanId={floorplanId}

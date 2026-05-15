@@ -900,8 +900,9 @@ export function UnifiedVenueTableModal(props: UnifiedVenueTableModalProps) {
           aria-label="Pagamento per pax"
           className={`${clubStyles.card} ${clubStyles.serataEventDetailCard} ${clubStyles.serataReservationShell} ${clubStyles.serataModalDarkScroll}`}
           style={{
-            flex: "1 1 22rem",
-            maxWidth: "min(24rem, 100%)",
+            // Allineato al form prenotazione (vedi modal sopra): stesso flex-basis e max-width
+            flex: "1 1 20rem",
+            maxWidth: "min(40rem, 100%)",
             width: "100%",
             maxHeight: "min(90vh, 720px)",
             overflowY: "auto",

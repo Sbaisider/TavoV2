@@ -1,9 +1,10 @@
 import { randomUUID } from "crypto";
-import { db } from "@/db";
+import { db, sqliteDb } from "@/db";
 import { auditLog } from "@/db/schema";
 import * as floorplansRepo from "@/repos/floorplans.repo";
 import * as floorplanRequestsRepo from "@/repos/floorplan-requests.repo";
 import type { FloorplanRequest } from "@/db/schema";
+import { sendFloorplanRequestReceivedEmail } from "@/lib/mailer";
 
 export const FLOORPLAN_REQUEST_ERROR_CODES = {
   FLOORPLAN_ALREADY_EXISTS: "FLOORPLAN_ALREADY_EXISTS",
@@ -85,6 +86,32 @@ export async function createRequestForTenant(
     }),
     createdAt: now,
   });
+
+  // Email "noreply" di conferma ricezione al richiedente — fire-and-forget.
+  // La richiesta è già committata: un errore SMTP non deve far fallire la creazione.
+  const requesterRow = sqliteDb
+    .prepare(`SELECT email, display_name AS displayName FROM users WHERE id = ?`)
+    .get(requestedByUserId) as { email: string; displayName: string } | undefined;
+  const tenantRow = sqliteDb
+    .prepare(`SELECT name FROM tenants WHERE id = ?`)
+    .get(tenantId) as { name: string } | undefined;
+  if (requesterRow?.email) {
+    sendFloorplanRequestReceivedEmail({
+      to: requesterRow.email,
+      displayName: requesterRow.displayName,
+      clubName: tenantRow?.name ?? null,
+    })
+      .then((res) => {
+        if (process.env.NODE_ENV !== "production") {
+          console.log("[floorplan-request] received email result:", res);
+        }
+      })
+      .catch((err) => {
+        console.error("[floorplan-request] received email failed:", err);
+      });
+  } else {
+    console.warn("[floorplan-request] requester email non trovata — email NON inviata", requestedByUserId);
+  }
 
   return { ok: true, request };
 }

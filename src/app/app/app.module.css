@@ -1127,6 +1127,12 @@
   }
 }
 
+/* Spaziatura locale del BackLink condiviso in /app/personal */
+.personalBackLinkSpacing {
+  margin-bottom: var(--space-6);
+}
+
+/* @deprecated — sostituito da BackLink condiviso. Lasciato per backward compat. */
 .personalBackLink {
   display: inline-flex;
   align-items: center;

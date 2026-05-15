@@ -403,14 +403,15 @@ export function SediClient({ clubSlug, tenantId, initialLocations, canManage }: 
             {!showLocationForm ? (
               <button
                 type="button"
-                className="btn small"
+                className={styles.pageCta}
                 style={{ marginTop: "var(--space-3)" }}
                 onClick={() => setShowLocationForm(true)}
               >
-                Aggiungi sede
+                <span aria-hidden style={{ fontSize: 16, lineHeight: 1, fontWeight: 700 }}>＋</span>
+                <span>Nuova sede</span>
               </button>
             ) : (
-              <form onSubmit={handleCreateLocation} className={styles.formStack} style={{ marginTop: "var(--space-3)" }}>
+              <form onSubmit={handleCreateLocation} className={styles.formStack} style={{ marginTop: "var(--space-3)", maxWidth: "28rem" }}>
                 <div className={styles.field}>
                   <label className={styles.fieldLabel} htmlFor="location-name">
                     Nome sede
@@ -425,18 +426,19 @@ export function SediClient({ clubSlug, tenantId, initialLocations, canManage }: 
                     required
                     minLength={2}
                     maxLength={120}
+                    autoFocus
                   />
                 </div>
                 {locationError && (
-                  <p style={{ color: "var(--error, #f87171)", fontSize: 14 }}>{locationError}</p>
+                  <p style={{ color: "#f8b4b4", fontSize: 13, margin: 0 }}>{locationError}</p>
                 )}
-                <div style={{ display: "flex", gap: "var(--space-3)" }}>
-                  <button type="submit" className="btn primary" disabled={locationLoading}>
-                    {locationLoading ? "Creazione…" : "Crea sede"}
+                <div style={{ display: "flex", gap: "var(--space-2)" }}>
+                  <button type="submit" className={styles.pageCta} disabled={locationLoading}>
+                    {locationLoading ? "…" : "Crea sede"}
                   </button>
                   <button
                     type="button"
-                    className="btn small"
+                    className={styles.btnGhost}
                     onClick={() => {
                       setShowLocationForm(false);
                       setLocationError(null);
@@ -456,10 +458,6 @@ export function SediClient({ clubSlug, tenantId, initialLocations, canManage }: 
           <h2 className={styles.cardTitle} style={{ marginBottom: "var(--space-3)" }}>
             Zone · {locations.find((l) => l.id === selectedLocationId)?.name ?? "Sede"}
           </h2>
-          <p className={styles.pageDesc} style={{ marginBottom: "var(--space-3)", maxWidth: "36rem" }}>
-            Configura le zone di questa sede: compariranno nel campo Zona quando crei o modifichi una prenotazione tavolo
-            nelle serate collegate alla sede.
-          </p>
           {zonesLoading ? (
             <p className={styles.pageDesc}>Caricamento…</p>
           ) : locationZones.length === 0 ? (
@@ -496,18 +494,24 @@ export function SediClient({ clubSlug, tenantId, initialLocations, canManage }: 
                         autoFocus
                       />
                       <div style={{ display: "flex", gap: "var(--space-2)", flexWrap: "wrap" }}>
-                        <button type="submit" className="btn primary small" disabled={zoneSaving}>
+                        <button
+                          type="submit"
+                          className={styles.pageCta}
+                          disabled={zoneSaving}
+                          style={{ padding: "6px 12px", fontSize: 12.5 }}
+                        >
                           Salva
                         </button>
                         <button
                           type="button"
-                          className="btn small"
+                          className={styles.btnGhost}
                           disabled={zoneSaving}
                           onClick={() => {
                             setEditingZoneId(null);
                             setEditZoneName("");
                             setZoneMgmtError(null);
                           }}
+                          style={{ padding: "6px 12px", fontSize: 12.5 }}
                         >
                           Annulla
                         </button>
@@ -528,21 +532,23 @@ export function SediClient({ clubSlug, tenantId, initialLocations, canManage }: 
                         <div style={{ display: "flex", gap: "var(--space-2)" }}>
                           <button
                             type="button"
-                            className="btn small"
+                            className={styles.btnGhost}
                             disabled={zoneSaving}
                             onClick={() => {
                               setZoneMgmtError(null);
                               setEditingZoneId(z.id);
                               setEditZoneName(z.name);
                             }}
+                            style={{ padding: "6px 12px", fontSize: 12.5 }}
                           >
                             Rinomina
                           </button>
                           <button
                             type="button"
-                            className="btn small"
+                            className={styles.btnGhost}
                             disabled={zoneSaving}
                             onClick={() => void handleDeleteZone(z.id)}
+                            style={{ padding: "6px 12px", fontSize: 12.5 }}
                           >
                             Elimina
                           </button>
@@ -558,14 +564,15 @@ export function SediClient({ clubSlug, tenantId, initialLocations, canManage }: 
             !showZoneForm ? (
               <button
                 type="button"
-                className="btn small"
+                className={styles.pageCta}
                 style={{ marginTop: "var(--space-3)" }}
                 onClick={() => {
                   setZoneMgmtError(null);
                   setShowZoneForm(true);
                 }}
               >
-                Aggiungi zona
+                <span aria-hidden style={{ fontSize: 16, lineHeight: 1, fontWeight: 700 }}>＋</span>
+                <span>Nuova zona</span>
               </button>
             ) : (
               <form
@@ -587,18 +594,19 @@ export function SediClient({ clubSlug, tenantId, initialLocations, canManage }: 
                     required
                     minLength={1}
                     maxLength={120}
+                    autoFocus
                   />
                 </div>
                 {zoneMgmtError ? (
-                  <p style={{ color: "var(--error, #f87171)", fontSize: 14 }}>{zoneMgmtError}</p>
+                  <p style={{ color: "#f8b4b4", fontSize: 13, margin: 0 }}>{zoneMgmtError}</p>
                 ) : null}
-                <div style={{ display: "flex", gap: "var(--space-3)" }}>
-                  <button type="submit" className="btn primary" disabled={zoneSaving}>
-                    {zoneSaving ? "Salvataggio…" : "Aggiungi"}
+                <div style={{ display: "flex", gap: "var(--space-2)" }}>
+                  <button type="submit" className={styles.pageCta} disabled={zoneSaving}>
+                    {zoneSaving ? "…" : "Aggiungi"}
                   </button>
                   <button
                     type="button"
-                    className="btn small"
+                    className={styles.btnGhost}
                     disabled={zoneSaving}
                     onClick={() => {
                       setShowZoneForm(false);
@@ -620,8 +628,9 @@ export function SediClient({ clubSlug, tenantId, initialLocations, canManage }: 
         </section>
       ) : null}
 
-      {/* Floorplan requests (owner/manager) */}
-      {canManage && (
+      {/* Floorplan requests: spostate nella pagina Piantine come modale "Richiedi piantina".
+          Bloccato qui per non duplicare l'azione. */}
+      {false && canManage && (
         <section style={{ marginTop: "var(--space-8)" }}>
           <h2 className={styles.cardTitle} style={{ marginBottom: "var(--space-3)" }}>
             Richieste piantina

@@ -23,10 +23,7 @@ export default async function SediPage({ params }: Props) {
 
   return (
     <>
-      <h1 className={`h1 ${styles.pageTitle}`}>Sedi e piantine</h1>
-      <p className={styles.pageDesc}>
-        Gestisci le sedi del locale (sale, privé, terrazza, ecc.) e le piantine associate. Ogni sede può avere più layout (es. venerdì, sabato, evento speciale).
-      </p>
+      <h1 className={styles.dashTitle} style={{ marginBottom: "var(--space-6)" }}>Sedi</h1>
       <SediClient
         clubSlug={clubSlug}
         tenantId={tenant.id}

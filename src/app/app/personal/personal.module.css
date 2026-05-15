@@ -1,0 +1,642 @@
+/* ============================================================
+ * Customer Area — shell con header sticky + sidebar fissa a sinistra + main.
+ * Pattern coerente con /app/club/[clubSlug] (warm-dark + amber).
+ * ============================================================ */
+
+.personalShell {
+  /* Altezza fissa: il main scrolla internamente, sidebar+header restano ancorati */
+  height: 100vh;
+  height: 100dvh;
+  background: var(--bg);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* ============================================================ Header */
+
+.personalHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-6);
+  border-bottom: 1px solid var(--line);
+  background: color-mix(in srgb, var(--bg-elev) 80%, transparent);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  flex-shrink: 0;
+  position: sticky;
+  top: 0;
+  z-index: 50;
+}
+
+.personalHeaderLeft {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.personalHeaderRight {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-shrink: 0;
+}
+
+.personalBrand {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  margin-left: calc(-1 * var(--space-2));
+  border-radius: var(--r-s);
+  color: var(--text);
+  text-decoration: none;
+  transition: background 0.15s;
+  flex-shrink: 0;
+}
+.personalBrand:hover {
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
+}
+.personalBrandLogo {
+  width: 22px;
+  height: auto;
+  display: block;
+  filter: drop-shadow(0 0 12px rgba(245, 185, 33, 0.32));
+}
+.personalBrandText {
+  font-family: var(--font-display, var(--font-sans));
+  font-weight: 700;
+  font-size: 18px;
+  letter-spacing: -0.02em;
+  color: var(--text);
+}
+
+.personalBadge {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+@media (max-width: 480px) {
+  .personalBrandText,
+  .personalBadge {
+    display: none;
+  }
+}
+
+/* ============================================================ Body */
+
+.personalBody {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  /* Il body NON scrolla — lo scroll avviene solo dentro .personalMain */
+  overflow: hidden;
+}
+
+/* ============================================================ Sidebar */
+
+.sidebar {
+  width: 240px;
+  flex-shrink: 0;
+  border-right: 1px solid var(--line);
+  background: var(--bg-elev);
+  padding: var(--space-4) 0;
+  display: flex;
+  flex-direction: column;
+  align-self: stretch;
+}
+
+@media (max-width: 768px) {
+  .sidebar {
+    width: 200px;
+  }
+}
+
+/* Grid a 2 righe: nav (1fr, prende lo spazio) + foot (auto, sempre in fondo).
+   In questo modo Esci sta SEMPRE in basso anche con flex layout instabile. */
+.sidebarInner {
+  display: grid;
+  grid-template-rows: 1fr auto;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.navList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  min-height: 0;
+}
+
+.navItem {
+  margin: 0;
+  padding: 0;
+}
+
+.navLink {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: var(--space-3) var(--space-4);
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 500;
+  text-decoration: none;
+  transition: color 0.15s, background 0.15s;
+}
+
+.navLink:hover {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.navLinkActive {
+  color: var(--accent);
+  background: rgba(245, 185, 33, 0.08);
+}
+.navLinkActive:hover {
+  color: var(--accent);
+  background: rgba(245, 185, 33, 0.12);
+}
+
+.navIcon {
+  display: inline-flex;
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+}
+
+/* ============================================================ Sidebar foot (Esci) */
+
+.sidebarFoot {
+  /* Si trova naturalmente nella seconda riga del grid (auto), ancorato in fondo */
+  padding: var(--space-3) var(--space-3) var(--space-4);
+  border-top: 1px solid var(--line);
+}
+
+.logoutBtn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: var(--space-3);
+  border-radius: var(--r-m);
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  text-align: left;
+  font-family: inherit;
+  transition: color 0.15s, background 0.15s, border-color 0.15s;
+}
+.logoutBtn:hover:not(:disabled) {
+  color: #f8b4b4;
+  background: rgba(180, 60, 60, 0.08);
+  border-color: rgba(220, 100, 100, 0.22);
+}
+.logoutBtn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+/* ============================================================ Main content */
+
+.personalMain {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  padding: var(--space-8);
+}
+
+@media (max-width: 768px) {
+  .personalMain {
+    padding: var(--space-6);
+  }
+}
+
+/* ============================================================ Stat cards (Panoramica) */
+
+.statGrid {
+  display: grid;
+  gap: var(--space-4);
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  margin-top: var(--space-6);
+}
+
+.statCard {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: var(--space-5);
+  border: 1px solid var(--line);
+  border-radius: var(--r-l);
+  background: var(--bg-elev);
+  color: var(--text);
+  text-decoration: none;
+  transition: border-color 0.15s, background 0.15s;
+}
+.statCard:hover {
+  border-color: color-mix(in srgb, var(--accent) 28%, var(--line));
+  background: color-mix(in srgb, var(--accent) 5%, var(--bg-elev));
+}
+
+.statCardTitle {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.statCardValue {
+  font-size: 32px;
+  font-weight: 700;
+  color: var(--text);
+  font-family: var(--font-display, var(--font-sans));
+  line-height: 1.1;
+  letter-spacing: -0.01em;
+}
+
+.statCardHint {
+  margin-top: 2px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+/* ============================================================ Page head (titolo + CTA) */
+
+.pageHead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-4);
+  margin-bottom: var(--space-6);
+  flex-wrap: wrap;
+}
+
+.pageTitle {
+  margin: 0;
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+  color: var(--text);
+  font-family: var(--font-display, var(--font-sans));
+}
+
+.pageSub {
+  margin: 6px 0 0;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.crumbBack {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  text-decoration: none;
+  margin-bottom: 8px;
+  transition: color 0.15s;
+}
+.crumbBack:hover {
+  color: color-mix(in srgb, var(--accent) 92%, var(--text));
+}
+
+/* ============================================================ Bottone primario coerente */
+
+.btnPrimary {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--line));
+  color: color-mix(in srgb, var(--accent) 92%, var(--text));
+  font-size: 13.5px;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+  font-family: inherit;
+  transition: background 0.15s, border-color 0.15s;
+}
+.btnPrimary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 16%, var(--surface));
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
+}
+.btnPrimary:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.btnIconPlus {
+  font-size: 16px;
+  line-height: 1;
+  font-weight: 600;
+}
+
+.btnDone {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 16px;
+  border-radius: 10px;
+  background: rgba(100, 180, 100, 0.1);
+  border: 1px solid rgba(100, 200, 100, 0.32);
+  color: #b8e8b8;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.joinWrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.joinError {
+  font-size: 12.5px;
+  color: #f8b4b4;
+}
+
+/* ============================================================ Empty state */
+
+.emptyBox {
+  border: 1px solid var(--line);
+  border-radius: var(--r-l);
+  background: var(--bg-elev);
+  padding: var(--space-10) var(--space-6);
+  text-align: center;
+}
+
+.emptyTitle {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.emptyBody {
+  margin: 8px 0 0;
+  font-size: 13.5px;
+  color: var(--muted);
+}
+
+/* ============================================================ Liste utente (card) */
+
+.listCards {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-4);
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+}
+
+.listCard {
+  border: 1px solid var(--line);
+  border-radius: var(--r-l);
+  background: var(--bg-elev);
+  padding: var(--space-5);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.listCardHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.listCardClub {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.listCardTitle {
+  margin: 4px 0 0;
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--text);
+  letter-spacing: -0.005em;
+}
+
+.listCardMeta {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.listCardActions {
+  margin-top: var(--space-3);
+}
+
+.entryStatusPill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.entryStatusPill[data-status="approved"],
+.entryStatusPill[data-status="checked_in"] {
+  background: rgba(100, 180, 100, 0.1);
+  border-color: rgba(100, 200, 100, 0.32);
+  color: #b8e8b8;
+}
+.entryStatusPill[data-status="rejected"],
+.entryStatusPill[data-status="cancelled"] {
+  background: rgba(180, 60, 60, 0.12);
+  border-color: rgba(220, 100, 100, 0.32);
+  color: #f8b4b4;
+}
+.entryStatusPill[data-status="requested"] {
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+  border-color: color-mix(in srgb, var(--accent) 35%, var(--line));
+  color: color-mix(in srgb, var(--accent) 92%, var(--text));
+}
+
+/* ============================================================ Search bar (Unisciti) */
+
+.searchBarWrap {
+  position: relative;
+  margin-bottom: var(--space-6);
+  width: 100%;
+  max-width: 560px;
+}
+
+.searchBarIcon {
+  position: absolute;
+  left: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  color: var(--muted);
+  pointer-events: none;
+}
+
+.searchBarInput {
+  width: 100%;
+  height: 44px;
+  padding: 0 14px 0 40px;
+  font-size: 14.5px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font-family: inherit;
+  transition: border-color 0.15s, background 0.15s;
+  box-sizing: border-box;
+}
+.searchBarInput::placeholder {
+  color: var(--muted);
+}
+.searchBarInput:hover {
+  border-color: color-mix(in srgb, var(--accent) 25%, var(--line));
+}
+.searchBarInput:focus {
+  outline: none;
+  border-color: color-mix(in srgb, var(--accent) 50%, var(--line));
+  background: color-mix(in srgb, var(--accent) 4%, var(--surface));
+}
+
+/* ============================================================ Club grid (Unisciti) — robusto */
+
+.clubGrid {
+  list-style: none !important;
+  list-style-type: none !important;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-4);
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+}
+
+.clubGrid > li,
+.clubCardWrap {
+  list-style: none !important;
+  list-style-type: none !important;
+  margin: 0;
+  padding: 0;
+  display: block;
+}
+
+.clubGrid > li::marker {
+  content: "";
+}
+
+.clubCard {
+  display: flex !important;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-4) var(--space-5);
+  border: 1px solid var(--line);
+  border-radius: var(--r-l);
+  background: var(--bg-elev);
+  color: var(--text);
+  text-decoration: none;
+  transition: border-color 0.15s, background 0.15s, transform 0.15s;
+}
+.clubCard:hover {
+  border-color: color-mix(in srgb, var(--accent) 28%, var(--line));
+  background: color-mix(in srgb, var(--accent) 5%, var(--bg-elev));
+}
+
+.clubCardAvatar {
+  width: 48px;
+  height: 48px;
+  border-radius: 12px;
+  background: linear-gradient(140deg,
+    color-mix(in srgb, var(--accent) 22%, var(--surface)) 0%,
+    color-mix(in srgb, var(--accent) 10%, var(--surface)) 100%);
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--line));
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 19px;
+  font-weight: 700;
+  color: color-mix(in srgb, var(--accent) 95%, var(--text));
+  flex-shrink: 0;
+  font-family: var(--font-display, var(--font-sans));
+  letter-spacing: -0.01em;
+}
+
+.clubCardBody {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.clubCardName {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text);
+  line-height: 1.25;
+  letter-spacing: -0.005em;
+}
+
+.clubCardCity {
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.clubCardArrow {
+  color: var(--muted);
+  font-size: 18px;
+  line-height: 1;
+  flex-shrink: 0;
+  transition: color 0.15s, transform 0.15s;
+}
+.clubCard:hover .clubCardArrow {
+  color: color-mix(in srgb, var(--accent) 92%, var(--text));
+  transform: translateX(2px);
+}
+
+/* Stub minimal per pagine in costruzione (es. Liste) */
+.placeholderCard {
+  border: 1px solid var(--line);
+  border-radius: var(--r-l);
+  background: var(--bg-elev);
+  padding: var(--space-8);
+  text-align: center;
+  color: var(--muted);
+  max-width: 560px;
+}
+.placeholderCard h2 {
+  margin: 0 0 var(--space-2);
+  font-size: 18px;
+  color: var(--text);
+}
+.placeholderCard p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+}

@@ -7,8 +7,13 @@ import * as floorplanTemplatesRepo from "@/repos/floorplan-templates.repo";
 import * as floorplansRepo from "@/repos/floorplans.repo";
 import * as floorplanObjectsRepo from "@/repos/floorplan-objects.repo";
 import * as locationsRepo from "@/repos/locations.repo";
+import { sqliteDb } from "@/db";
 import { parseDocumentJson } from "@/lib/floorPlanDocument";
 import { documentToFloorplanObjects } from "@/services/floorplan-assignment.service";
+import {
+  sendFloorplanRequestApprovedEmail,
+  sendFloorplanRequestRejectedEmail,
+} from "@/lib/mailer";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -140,5 +145,36 @@ export async function PATCH(request: NextRequest, { params }: Params) {
   });
 
   const updated = await floorplanRequestsRepo.getById(id);
+
+  // Email "noreply" al richiedente — fire-and-forget, non blocca la response.
+  const requesterRow = sqliteDb
+    .prepare(`SELECT email, display_name AS displayName FROM users WHERE id = ?`)
+    .get(req.requestedByUserId) as { email: string; displayName: string } | undefined;
+  const tenantRow = sqliteDb
+    .prepare(`SELECT name FROM tenants WHERE id = ?`)
+    .get(req.tenantId) as { name: string } | undefined;
+  if (requesterRow?.email) {
+    if (status === "APPROVED") {
+      sendFloorplanRequestApprovedEmail({
+        to: requesterRow.email,
+        displayName: requesterRow.displayName,
+        clubName: tenantRow?.name ?? null,
+      }).catch((err) => {
+        console.error("[admin/floorplan-requests] approved email failed:", err);
+      });
+    } else if (status === "REJECTED") {
+      sendFloorplanRequestRejectedEmail({
+        to: requesterRow.email,
+        displayName: requesterRow.displayName,
+        clubName: tenantRow?.name ?? null,
+        noteFromAdmin,
+      }).catch((err) => {
+        console.error("[admin/floorplan-requests] rejected email failed:", err);
+      });
+    }
+  } else {
+    console.warn("[admin/floorplan-requests] requester email non trovata — email NON inviata", req.requestedByUserId);
+  }
+
   return NextResponse.json(jsonSuccess(updated!, requestId));
 }

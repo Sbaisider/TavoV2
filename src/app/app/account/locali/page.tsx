@@ -9,7 +9,7 @@ const ROLE_LABELS: Record<string, string> = {
   admin: "Admin",
   manager: "Manager",
   staff: "Staff",
-  cambusa: "Cambusa",
+  cambusa: "Ordini",
   cassa: "Cassa",
   pr: "PR",
   customer: "Customer",

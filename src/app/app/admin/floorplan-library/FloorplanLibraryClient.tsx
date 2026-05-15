@@ -32,7 +32,7 @@ export function FloorplanLibraryClient() {
         error?: { message?: string };
       };
       if (!res.ok || !payload?.ok) {
-        setError(payload?.error?.message ?? "Caricamento libreria layout non riuscito");
+        setError(payload?.error?.message ?? "Caricamento piantine non riuscito");
         return;
       }
       setRows(payload.data ?? []);
@@ -46,7 +46,7 @@ export function FloorplanLibraryClient() {
   }, [load]);
 
   const onDelete = async (row: LayoutRow) => {
-    if (!confirm(`Eliminare il layout globale "${row.name}"?`)) return;
+    if (!confirm(`Eliminare la piantina "${row.name}"?`)) return;
     setDeletingId(row.id);
     setError(null);
     setSuccess(null);
@@ -60,87 +60,80 @@ export function FloorplanLibraryClient() {
         error?: { message?: string };
       };
       if (!res.ok || !payload?.ok) {
-        setError(payload?.error?.message ?? "Eliminazione layout non riuscita");
+        setError(payload?.error?.message ?? "Eliminazione piantina non riuscita");
         return;
       }
-      setSuccess(`Layout eliminato: ${row.name}`);
+      setSuccess(`Piantina eliminata: ${row.name}`);
       await load();
     } finally {
       setDeletingId(null);
     }
   };
 
+  if (loading) {
+    return <p className={styles.pageDesc}>Caricamento…</p>;
+  }
+
+  if (rows.length === 0) {
+    return (
+      <div className={styles.tableWrap}>
+        <p className={styles.emptyState}>Nessuna piantina ancora creata.</p>
+      </div>
+    );
+  }
+
   return (
-    <section className={styles.dashboardCard} style={{ marginTop: "var(--space-6)" }}>
-      <div className={styles.dashboardCardTitle}>Libreria globale</div>
-      <p className={styles.dashboardCardDesc}>
-        Layout salvati in <code>global_floorplan_layouts</code>. Nessuna materializzazione runtime in questa pagina.
-      </p>
-
-      {loading && (
-        <p className={styles.pageDesc} style={{ marginTop: "var(--space-4)" }}>
-          Caricamento...
-        </p>
-      )}
-      {!loading && rows.length === 0 && (
-        <p className={styles.pageDesc} style={{ marginTop: "var(--space-4)" }}>
-          Nessun layout globale disponibile.
-        </p>
-      )}
-
-      {rows.length > 0 && (
-        <div className={styles.tableWrap}>
-          <table className={styles.table}>
-            <thead>
-              <tr>
-                <th>Nome</th>
-                <th>ID</th>
-                <th>Creato</th>
-                <th>Aggiornato</th>
-                <th>Azioni</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((row) => (
-                <tr key={row.id}>
-                  <td>{row.name}</td>
-                  <td>
-                    <code style={{ fontSize: 12 }}>{row.id}</code>
-                  </td>
-                  <td>{new Date(row.createdAt).toLocaleString("it-IT")}</td>
-                  <td>{new Date(row.updatedAt).toLocaleString("it-IT")}</td>
-                  <td>
-                    <div style={{ display: "flex", gap: "var(--space-2)", flexWrap: "wrap" }}>
-                      <Link href={`/app/admin/floorplan-editor?layoutId=${encodeURIComponent(row.id)}`} className="btn small">
-                        Apri / Modifica
-                      </Link>
-                      <button
-                        type="button"
-                        className="btn small"
-                        disabled={deletingId === row.id}
-                        onClick={() => void onDelete(row)}
-                      >
-                        {deletingId === row.id ? "Elimino..." : "Elimina"}
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-
+    <>
       {error && (
-        <p className={styles.pageDesc} style={{ color: "var(--error, #f87171)", marginTop: "var(--space-4)" }} role="alert">
+        <p style={{ color: "#f8b4b4", fontSize: 13, marginBottom: "var(--space-3)" }} role="alert">
           {error}
         </p>
       )}
       {success && (
-        <p className={styles.pageDesc} style={{ color: "var(--success, #34d399)", marginTop: "var(--space-4)" }} role="status">
+        <p style={{ color: "#86efac", fontSize: 13, marginBottom: "var(--space-3)" }} role="status">
           {success}
         </p>
       )}
-    </section>
+
+      <div className={styles.tableWrap}>
+        <table className={styles.table}>
+          <thead>
+            <tr>
+              <th>Nome</th>
+              <th>Creata</th>
+              <th>Aggiornata</th>
+              <th className={styles.thActions}>Azioni</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={row.id}>
+                <td className={styles.tdStrong}>{row.name}</td>
+                <td className={styles.tdMuted}>{new Date(row.createdAt).toLocaleDateString("it-IT", { day: "2-digit", month: "2-digit", year: "numeric" })}</td>
+                <td className={styles.tdMuted}>{new Date(row.updatedAt).toLocaleDateString("it-IT", { day: "2-digit", month: "2-digit", year: "numeric" })}</td>
+                <td>
+                  <div className={styles.rowActions}>
+                    <Link
+                      href={`/app/admin/floorplan-editor?layoutId=${encodeURIComponent(row.id)}`}
+                      className={styles.btnGhost}
+                    >
+                      Apri
+                    </Link>
+                    <button
+                      type="button"
+                      className={styles.btnReject}
+                      disabled={deletingId === row.id}
+                      onClick={() => void onDelete(row)}
+                    >
+                      {deletingId === row.id ? "…" : "Elimina"}
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
   );
 }

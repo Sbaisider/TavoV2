@@ -36,7 +36,7 @@ const PIANI: Plan[] = [
       "Tutto di Starter",
       "Sedi multiple e piantina personalizzata",
       "RBAC granulare + 2FA",
-      "Cambusa, magazzino, bar",
+      "Ordini, magazzino, bar",
       "Audit log completo",
     ],
     featured: true,

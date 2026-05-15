@@ -11,6 +11,7 @@ export function AppHeader() {
 
   if (pathname?.startsWith("/app/admin")) return null;
   if (pathname?.startsWith("/app/club")) return null;
+  if (pathname?.startsWith("/app/personal")) return null;
 
   return (
     <header className={headerStyles.appHeader}>

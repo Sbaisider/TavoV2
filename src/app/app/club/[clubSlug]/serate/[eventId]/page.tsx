@@ -167,21 +167,9 @@ export default async function SerateDetailPage({ params }: Props) {
         canManage={canManage}
       />
       {eventLocationId && !hasFloorplanForLocation && (
-        <FloorplanCapabilityBanner state={capability.state} clubSlug={clubSlug} />
-      )}
-      {eventLocationId && !floorplan && (
-        <p className={styles.pageDesc} style={{ marginTop: "var(--space-2)", marginBottom: 0 }}>
-          Nessuna piantina attiva per la sede di questa serata: qui sotto trovi solo l&apos;elenco tavoli e
-          prenotazioni. Quando attivi una piantina per la sede, la mappa comparirà accanto e resterà allineata a
-          questo elenco.
-        </p>
-      )}
-      {eventLocationId && floorplan && !serataFloorplanCanvasReady && (
-        <p className={styles.pageDesc} style={{ marginTop: "var(--space-2)", marginBottom: 0 }}>
-          C&apos;è una piantina attiva per questa sede ma non è ancora configurata sulla mappa (nessuno sfondo, oggetti
-          o tavoli posizionati). Completa il layout dalla sezione <strong>Piantine</strong>: qui comparirà la vista
-          piantina allineata all&apos;elenco tavoli.
-        </p>
+        <div style={{ marginTop: "var(--space-6)" }}>
+          <FloorplanCapabilityBanner state={capability.state} clubSlug={clubSlug} />
+        </div>
       )}
       {showSerataPiantinaColumn ? (
         <SerataTavoliPiantinaLayout

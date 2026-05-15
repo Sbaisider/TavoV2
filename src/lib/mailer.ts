@@ -434,3 +434,188 @@ export async function sendAffiliationApprovalEmail(
     return { sent: false, error: message };
   }
 }
+
+/* ============================================================
+ * Email transazionali — Richiesta piantina
+ * ============================================================ */
+
+export type SendFloorplanRequestReceivedParams = {
+  to: string;
+  displayName?: string;
+  clubName?: string | null;
+};
+
+/**
+ * Email di conferma "ricezione" inviata al club richiedente subito dopo il submit
+ * della richiesta piantina. Fire-and-forget pattern.
+ */
+export async function sendFloorplanRequestReceivedEmail(
+  params: SendFloorplanRequestReceivedParams
+): Promise<{ sent: boolean; error?: string }> {
+  const { to: originalTo, displayName, clubName } = params;
+  const from = process.env.SMTP_FROM || "Tavò <noreply@tavo.local>";
+  const { to, subject, redirected } = resolveRecipient(originalTo, "Richiesta piantina ricevuta — Tavò");
+  if (redirected) {
+    console.log("[mailer] dev override: floorplan request received per", originalTo, "→ inviata a", to);
+  }
+  const clubLine = clubName ? ` per "${clubName}"` : "";
+  const html = `
+<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"><title>Richiesta piantina ricevuta</title></head>
+<body style="font-family: system-ui, sans-serif; line-height: 1.6; color: #333; max-width: 520px; margin: 0 auto;">
+  <p>Ciao${displayName ? ` ${displayName}` : ""},</p>
+  <p>Abbiamo ricevuto la tua richiesta di piantina${clubLine}.</p>
+  <p>Il nostro team la esaminerà a breve. Riceverai una nuova email non appena ci sarà un aggiornamento.</p>
+  <p>Questa è una notifica automatica, non rispondere a questa email.</p>
+  <p>— Il team Tavò</p>
+</body>
+</html>`;
+  const text = `Abbiamo ricevuto la tua richiesta di piantina${clubLine}.\n\nIl nostro team la esaminerà a breve. Riceverai una nuova email non appena ci sarà un aggiornamento.\n\nQuesta è una notifica automatica, non rispondere a questa email.\n\n— Il team Tavò`;
+
+  if (!hasSmtpConfig()) {
+    if (process.env.NODE_ENV === "production") {
+      return { sent: false, error: "SMTP not configured" };
+    }
+    console.log("[mailer] SMTP not configured — floorplan request received email (dev only) to:", to);
+    return { sent: true };
+  }
+
+  try {
+    const transporter = nodemailer.createTransport({
+      host: process.env.SMTP_HOST,
+      port: Number(process.env.SMTP_PORT),
+      secure: process.env.SMTP_SECURE === "true",
+      auth:
+        process.env.SMTP_USER && process.env.SMTP_PASS
+          ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS }
+          : undefined,
+    });
+    await transporter.sendMail({ from, to, subject, html, text, replyTo: from });
+    return { sent: true };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    console.error("[mailer] sendFloorplanRequestReceivedEmail failed:", message);
+    return { sent: false, error: message };
+  }
+}
+
+export type SendFloorplanRequestApprovedParams = {
+  to: string;
+  displayName?: string;
+  clubName?: string | null;
+};
+
+/**
+ * Email inviata al club richiedente quando il platform admin approva la richiesta piantina.
+ */
+export async function sendFloorplanRequestApprovedEmail(
+  params: SendFloorplanRequestApprovedParams
+): Promise<{ sent: boolean; error?: string }> {
+  const { to: originalTo, displayName, clubName } = params;
+  const from = process.env.SMTP_FROM || "Tavò <noreply@tavo.local>";
+  const { to, subject, redirected } = resolveRecipient(originalTo, "Piantina approvata — Tavò");
+  if (redirected) {
+    console.log("[mailer] dev override: floorplan approved per", originalTo, "→ inviata a", to);
+  }
+  const clubLine = clubName ? ` per "${clubName}"` : "";
+  const html = `
+<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"><title>Piantina approvata</title></head>
+<body style="font-family: system-ui, sans-serif; line-height: 1.6; color: #333; max-width: 520px; margin: 0 auto;">
+  <p>Ciao${displayName ? ` ${displayName}` : ""},</p>
+  <p>La tua richiesta di piantina${clubLine} è stata approvata. Puoi consultarla dalla sezione <strong>Piantine</strong> dell'area locale.</p>
+  <p>— Il team Tavò</p>
+</body>
+</html>`;
+  const text = `La tua richiesta di piantina${clubLine} è stata approvata. Puoi consultarla dalla sezione Piantine dell'area locale.\n\n— Il team Tavò`;
+
+  if (!hasSmtpConfig()) {
+    if (process.env.NODE_ENV === "production") {
+      return { sent: false, error: "SMTP not configured" };
+    }
+    console.log("[mailer] SMTP not configured — floorplan approved email (dev only) to:", to);
+    return { sent: true };
+  }
+
+  try {
+    const transporter = nodemailer.createTransport({
+      host: process.env.SMTP_HOST,
+      port: Number(process.env.SMTP_PORT),
+      secure: process.env.SMTP_SECURE === "true",
+      auth:
+        process.env.SMTP_USER && process.env.SMTP_PASS
+          ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS }
+          : undefined,
+    });
+    await transporter.sendMail({ from, to, subject, html, text });
+    return { sent: true };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    console.error("[mailer] sendFloorplanRequestApprovedEmail failed:", message);
+    return { sent: false, error: message };
+  }
+}
+
+export type SendFloorplanRequestRejectedParams = {
+  to: string;
+  displayName?: string;
+  clubName?: string | null;
+  noteFromAdmin?: string | null;
+};
+
+/**
+ * Email inviata al club richiedente quando il platform admin rifiuta la richiesta piantina.
+ */
+export async function sendFloorplanRequestRejectedEmail(
+  params: SendFloorplanRequestRejectedParams
+): Promise<{ sent: boolean; error?: string }> {
+  const { to: originalTo, displayName, clubName, noteFromAdmin } = params;
+  const from = process.env.SMTP_FROM || "Tavò <noreply@tavo.local>";
+  const { to, subject, redirected } = resolveRecipient(originalTo, "Richiesta piantina — Tavò");
+  if (redirected) {
+    console.log("[mailer] dev override: floorplan rejected per", originalTo, "→ inviata a", to);
+  }
+  const clubLine = clubName ? ` per "${clubName}"` : "";
+  const noteLine = noteFromAdmin?.trim() ? `\n\nNote dal team: ${noteFromAdmin}` : "";
+  const html = `
+<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"><title>Richiesta piantina</title></head>
+<body style="font-family: system-ui, sans-serif; line-height: 1.6; color: #333; max-width: 520px; margin: 0 auto;">
+  <p>Ciao${displayName ? ` ${displayName}` : ""},</p>
+  <p>La tua richiesta di piantina${clubLine} non è stata approvata. Puoi inviarne una nuova dalla sezione <strong>Piantine</strong> dell'area locale.</p>${
+    noteFromAdmin?.trim() ? `<p>Note dal team: ${noteFromAdmin}</p>` : ""
+  }
+  <p>— Il team Tavò</p>
+</body>
+</html>`;
+  const text = `La tua richiesta di piantina${clubLine} non è stata approvata. Puoi inviarne una nuova dalla sezione Piantine dell'area locale.${noteLine}\n\n— Il team Tavò`;
+
+  if (!hasSmtpConfig()) {
+    if (process.env.NODE_ENV === "production") {
+      return { sent: false, error: "SMTP not configured" };
+    }
+    console.log("[mailer] SMTP not configured — floorplan rejected email (dev only) to:", to);
+    return { sent: true };
+  }
+
+  try {
+    const transporter = nodemailer.createTransport({
+      host: process.env.SMTP_HOST,
+      port: Number(process.env.SMTP_PORT),
+      secure: process.env.SMTP_SECURE === "true",
+      auth:
+        process.env.SMTP_USER && process.env.SMTP_PASS
+          ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS }
+          : undefined,
+    });
+    await transporter.sendMail({ from, to, subject, html, text });
+    return { sent: true };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    console.error("[mailer] sendFloorplanRequestRejectedEmail failed:", message);
+    return { sent: false, error: message };
+  }
+}

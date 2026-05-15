@@ -20,6 +20,21 @@ type RequestRow = {
 
 type TemplateRow = { id: string; name: string; status: string };
 
+function formatDate(iso: string): string {
+  try {
+    return new Date(iso).toLocaleDateString("it-IT", { day: "2-digit", month: "2-digit", year: "numeric" });
+  } catch {
+    return iso;
+  }
+}
+
+function statusLabel(s: string): string {
+  if (s === "PENDING") return "In attesa";
+  if (s === "APPROVED") return "Approvata";
+  if (s === "REJECTED") return "Rifiutata";
+  return s;
+}
+
 export function FloorplanRequestsListClient() {
   const [requests, setRequests] = useState<RequestRow[]>([]);
   const [templates, setTemplates] = useState<TemplateRow[]>([]);
@@ -29,20 +44,53 @@ export function FloorplanRequestsListClient() {
   const [reviewNote, setReviewNote] = useState("");
   const [assignTemplateId, setAssignTemplateId] = useState("");
   const [reviewError, setReviewError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
     Promise.all([
       fetch("/api/admin/floorplan-requests", { credentials: "same-origin" }).then((r) => r.json()),
       fetch("/api/admin/floorplan-templates", { credentials: "same-origin" }).then((r) => r.json()),
-    ]).then(([reqRes, tplRes]) => {
-      if (reqRes?.ok && Array.isArray(reqRes.data)) setRequests(reqRes.data);
-      if (tplRes?.ok && Array.isArray(tplRes.data)) setTemplates(tplRes.data);
-    }).finally(() => setLoading(false));
+    ])
+      .then(([reqRes, tplRes]) => {
+        if (reqRes?.ok && Array.isArray(reqRes.data)) setRequests(reqRes.data);
+        if (tplRes?.ok && Array.isArray(tplRes.data)) setTemplates(tplRes.data);
+      })
+      .finally(() => setLoading(false));
   }, []);
+
+  // ESC + lock scroll quando modale aperto
+  useEffect(() => {
+    if (!reviewingId) return;
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") closeModal();
+    }
+    window.addEventListener("keydown", onKey);
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      document.body.style.overflow = prev;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reviewingId]);
+
+  function openReview(id: string) {
+    setReviewingId(id);
+    setReviewStatus("");
+    setReviewNote("");
+    setAssignTemplateId("");
+    setReviewError(null);
+  }
+
+  function closeModal() {
+    setReviewingId(null);
+    setReviewError(null);
+  }
 
   async function submitReview() {
     if (!reviewingId || !reviewStatus) return;
     setReviewError(null);
+    setSubmitting(true);
     try {
       const res = await fetch(`/api/admin/floorplan-requests/${reviewingId}`, {
         method: "PATCH",
@@ -56,69 +104,61 @@ export function FloorplanRequestsListClient() {
       });
       const data = await res.json();
       if (data?.ok) {
-        setRequests((prev) =>
-          prev.map((r) => (r.id === reviewingId ? { ...r, ...data.data } : r))
-        );
-        setReviewingId(null);
-        setReviewStatus("");
-        setReviewNote("");
-        setAssignTemplateId("");
+        setRequests((prev) => prev.map((r) => (r.id === reviewingId ? { ...r, ...data.data } : r)));
+        closeModal();
       } else {
         setReviewError(data?.error?.message ?? data?.error ?? "Errore");
       }
-    } finally {}
+    } finally {
+      setSubmitting(false);
+    }
   }
 
   if (loading) return <p className={styles.pageDesc}>Caricamento…</p>;
 
+  const reviewingRow = reviewingId ? requests.find((r) => r.id === reviewingId) : null;
+
   return (
-    <div className={styles.sectionStack}>
+    <>
       <div className={styles.tableWrap}>
         <table className={styles.table}>
           <thead>
             <tr>
-              <th>Club (tenant)</th>
-              <th>Sede</th>
+              <th>Club</th>
               <th>Note richiedente</th>
               <th>Stato</th>
               <th>Data</th>
-              <th>Azioni</th>
+              <th className={styles.thActions}>Azioni</th>
             </tr>
           </thead>
           <tbody>
             {requests.length === 0 ? (
               <tr>
-                <td colSpan={6} className={styles.emptyState}>
+                <td colSpan={5} className={styles.emptyState}>
                   Nessuna richiesta piantina.
                 </td>
               </tr>
             ) : (
               requests.map((r) => (
                 <tr key={r.id}>
-                  <td>{r.tenantName ?? r.tenantId}</td>
-                  <td>{r.locationId ?? "—"}</td>
-                  <td>{r.noteFromUser ?? "—"}</td>
-                  <td>{r.status}</td>
-                  <td>{new Date(r.createdAt).toLocaleDateString()}</td>
+                  <td className={styles.tdStrong}>{r.tenantName ?? r.tenantId}</td>
+                  <td className={styles.tdMuted}>{r.noteFromUser ?? "—"}</td>
+                  <td>{statusLabel(r.status)}</td>
+                  <td className={styles.tdMuted}>{formatDate(r.createdAt)}</td>
                   <td>
-                    {r.status === "PENDING" && (
-                      <button
-                        type="button"
-                        className="btn small"
-                        onClick={() => {
-                          setReviewingId(r.id);
-                          setReviewStatus("");
-                          setReviewNote("");
-                          setAssignTemplateId("");
-                          setReviewError(null);
-                        }}
-                      >
-                        Esamina
-                      </button>
-                    )}
-                    {r.status !== "PENDING" && r.createdFloorplanId && (
-                      <span style={{ fontSize: 12, color: "var(--muted)" }}>Piantina creata</span>
-                    )}
+                    <div className={styles.rowActions}>
+                      {r.status === "PENDING" ? (
+                        <button
+                          type="button"
+                          className={styles.btnGhost}
+                          onClick={() => openReview(r.id)}
+                        >
+                          Esamina
+                        </button>
+                      ) : r.createdFloorplanId ? (
+                        <span style={{ fontSize: 12, color: "var(--muted)" }}>Piantina creata</span>
+                      ) : null}
+                    </div>
                   </td>
                 </tr>
               ))
@@ -127,57 +167,116 @@ export function FloorplanRequestsListClient() {
         </table>
       </div>
 
-      {reviewingId && (
-        <div className={styles.dashboardCard} style={{ maxWidth: "28rem", marginTop: "var(--space-6)" }}>
-          <h3 style={{ marginTop: 0 }}>Esamina richiesta</h3>
-          <div className={styles.field} style={{ marginTop: "var(--space-3)" }}>
-            <label className={styles.fieldLabel}>Esito</label>
-            <select
-              className={styles.fieldInput}
-              value={reviewStatus}
-              onChange={(e) => setReviewStatus(e.target.value as "APPROVED" | "REJECTED" | "")}
-            >
-              <option value="">Seleziona…</option>
-              <option value="APPROVED">Approva</option>
-              <option value="REJECTED">Rifiuta</option>
-            </select>
-          </div>
-          {reviewStatus === "APPROVED" && (
-            <div className={styles.field} style={{ marginTop: "var(--space-3)" }}>
-              <label className={styles.fieldLabel}>Assegna template (opzionale)</label>
-              <select
-                className={styles.fieldInput}
-                value={assignTemplateId}
-                onChange={(e) => setAssignTemplateId(e.target.value)}
-              >
-                <option value="">Nessuno</option>
-                {templates.map((t) => (
-                  <option key={t.id} value={t.id}>{t.name}</option>
-                ))}
-              </select>
-              <span style={{ fontSize: 12, color: "var(--muted)" }}>Se selezioni un template, verrà creata una piantina derivata per il club.</span>
+      {reviewingId && reviewingRow ? (
+        <div className={styles.modalBackdrop} onClick={closeModal} role="presentation">
+          <div
+            className={styles.modal}
+            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="review-req-title"
+          >
+            <div className={styles.modalHead}>
+              <div>
+                <h3 id="review-req-title" className={styles.modalTitle}>
+                  Esamina richiesta
+                </h3>
+                <p className={styles.modalSub}>{reviewingRow.tenantName ?? reviewingRow.tenantId}</p>
+              </div>
+              <button type="button" className={styles.modalClose} onClick={closeModal} aria-label="Chiudi">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden>
+                  <path d="M6 6l12 12M18 6L6 18" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+                </svg>
+              </button>
             </div>
-          )}
-          <div className={styles.field} style={{ marginTop: "var(--space-3)" }}>
-            <label className={styles.fieldLabel}>Note (per il club)</label>
-            <textarea
-              className={styles.fieldInput}
-              value={reviewNote}
-              onChange={(e) => setReviewNote(e.target.value)}
-              rows={2}
-            />
-          </div>
-          {reviewError && <p style={{ color: "var(--error, #f87171)", fontSize: 14 }}>{reviewError}</p>}
-          <div style={{ display: "flex", gap: "var(--space-3)", marginTop: "var(--space-4)" }}>
-            <button type="button" className="btn primary" onClick={submitReview} disabled={!reviewStatus}>
-              Invia
-            </button>
-            <button type="button" className="btn small" onClick={() => { setReviewingId(null); setReviewError(null); }}>
-              Annulla
-            </button>
+
+            <div className={styles.modalBody}>
+              <div className={styles.detailRow}>
+                <div className={styles.detailLabel}>Note del richiedente</div>
+                <div className={styles.detailValue}>
+                  {reviewingRow.noteFromUser?.trim() ? (
+                    reviewingRow.noteFromUser
+                  ) : (
+                    <span className={styles.detailValueEmpty}>—</span>
+                  )}
+                </div>
+              </div>
+              <div className={styles.detailRow}>
+                <div className={styles.detailLabel}>Data</div>
+                <div className={styles.detailValue}>{formatDate(reviewingRow.createdAt)}</div>
+              </div>
+
+              <div className={styles.field} style={{ marginTop: "var(--space-3)" }}>
+                <label className={styles.fieldLabel} htmlFor="review-status">
+                  Esito
+                </label>
+                <select
+                  id="review-status"
+                  className={styles.fieldInput}
+                  value={reviewStatus}
+                  onChange={(e) => setReviewStatus(e.target.value as "APPROVED" | "REJECTED" | "")}
+                >
+                  <option value="">Seleziona…</option>
+                  <option value="APPROVED">Approva</option>
+                  <option value="REJECTED">Rifiuta</option>
+                </select>
+              </div>
+
+              {reviewStatus === "APPROVED" && (
+                <div className={styles.field}>
+                  <label className={styles.fieldLabel} htmlFor="review-template">
+                    Piantina da assegnare (opzionale)
+                  </label>
+                  <select
+                    id="review-template"
+                    className={styles.fieldInput}
+                    value={assignTemplateId}
+                    onChange={(e) => setAssignTemplateId(e.target.value)}
+                  >
+                    <option value="">Nessuna</option>
+                    {templates.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              <div className={styles.field}>
+                <label className={styles.fieldLabel} htmlFor="review-note">
+                  Note per il club
+                </label>
+                <textarea
+                  id="review-note"
+                  className={styles.fieldInput}
+                  value={reviewNote}
+                  onChange={(e) => setReviewNote(e.target.value)}
+                  rows={3}
+                />
+              </div>
+
+              {reviewError ? (
+                <p style={{ color: "#f8b4b4", fontSize: 13, margin: 0 }}>{reviewError}</p>
+              ) : null}
+            </div>
+
+            <div className={styles.modalFoot}>
+              <button type="button" className={styles.btnGhost} onClick={closeModal} disabled={submitting}>
+                Annulla
+              </button>
+              <button
+                type="button"
+                className={reviewStatus === "REJECTED" ? styles.btnReject : styles.btnApprove}
+                onClick={submitReview}
+                disabled={!reviewStatus || submitting}
+              >
+                {submitting ? "…" : reviewStatus === "REJECTED" ? "Rifiuta" : "Approva"}
+              </button>
+            </div>
           </div>
         </div>
-      )}
-    </div>
+      ) : null}
+    </>
   );
 }

@@ -179,7 +179,7 @@ Uniformano i badge di stato in tabelle e liste:
 | Stili | `club.module.css` (sezione "Dashboard refinements" in coda — search, navIcon, pillBadge, etc) |
 
 **Sidebar voci attuali (cliccabili):**
-- Operativo: Dashboard · Serate · Tavoli · Cambusa (espandibile: Ordini serata · Storico ordini)
+- Operativo: Dashboard · Serate · Tavoli · Ordini (espandibile: Ordini serata · Storico ordini)
 - Placeholder (`presto`): Magazzino · Analytics
 - Struttura: Sedi · Piantine · Richiesta piantina
 

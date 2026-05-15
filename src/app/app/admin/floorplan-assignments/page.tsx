@@ -1,20 +1,12 @@
-import Link from "next/link";
-import styles from "../admin.module.css";
-import { FloorplanAssignmentsClient } from "./FloorplanAssignmentsClient";
+import { redirect } from "next/navigation";
 
-export default function AdminFloorplanAssignmentsPage() {
-  return (
-    <>
-      <h1 className={styles.pageTitle}>Piantine: libreria globale e assegnazioni</h1>
-      <div style={{ marginTop: "var(--space-4)", display: "flex", gap: "var(--space-2)", flexWrap: "wrap" }}>
-        <Link href="/app/admin/floorplan-editor" className="btn primary">
-          Crea layout
-        </Link>
-        <Link href="/app/admin/floorplan-library" className="btn">
-          Libreria layout
-        </Link>
-      </div>
-      <FloorplanAssignmentsClient />
-    </>
-  );
+/**
+ * @deprecated La pagina admin "Assegnazioni layout" è stata integrata nella nuova
+ * pagina unificata `/app/admin/piantine` (tab "Assegnazioni").
+ * Redirect per non rompere link/bookmark esistenti. La cartella e il client
+ * (`FloorplanAssignmentsClient`) restano: il client è ancora referenziato
+ * dalla nuova pagina /piantine.
+ */
+export default function DeprecatedFloorplanAssignmentsPage() {
+  redirect("/app/admin/piantine?tab=assegnazioni");
 }

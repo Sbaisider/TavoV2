@@ -41,11 +41,11 @@
 
 Tavò è una piattaforma gestionale multi-tenant per locali, discoteche ed eventi, costruita in Next.js 15 + React 19 + Drizzle/SQLite. Il backend ha un'ossatura solida — auth completo (email/password + 2FA TOTP), multi-tenancy con ruoli, lifecycle eventi, prenotazioni, live event come *source of truth*, floorplan con template globali e materializzazione, scaffolding cambusa, controllo concorrenza ottimistica.
 
-**A che punto siamo concretamente:** la "spina dorsale" web è al ~75% di un MVP commerciabile. Il *core operativo* (serate, tavoli, prenotazioni, live, floorplan backend) è in stato **buono o solido**. La *gamba commerciale* (Cambusa con tutta la sua specifica da 142 KB, Magazzino, OCR bolle, Analytics) è in larga parte ancora da costruire. La *gamba multi-piattaforma* (desktop scaricabile, iOS/Android pubblicate sugli store) è praticamente intatta, eccetto uno scaffold Expo iniziale per il mobile.
+**A che punto siamo concretamente:** la "spina dorsale" web è al ~75% di un MVP commerciabile. Il *core operativo* (serate, tavoli, prenotazioni, live, floorplan backend) è in stato **buono o solido**. La *gamba commerciale* (Ordini con tutta la sua specifica da 142 KB, Magazzino, OCR bolle, Analytics) è in larga parte ancora da costruire. La *gamba multi-piattaforma* (desktop scaricabile, iOS/Android pubblicate sugli store) è praticamente intatta, eccetto uno scaffold Expo iniziale per il mobile.
 
 **Quanto manca per il prodotto pieno (web + desktop + iOS + Android, tutti i moduli):** stima realistica **9–12 mesi** con un team di 2–3 sviluppatori a tempo pieno + 1 designer + 1 QA part-time. Più dettagli sotto, fase per fase.
 
-**Roadmap autorevole interna:** `docs/IMPLEMENTATION_ROADMAP.md` (24 marzo 2026, 58 KB). Mappa già le priorità del PDF prodotto (P0→P6) in 12 step numerati. Step 1–11.5 + 12A/12B completati; 12C (editor piantina UI) in corso; 12 (Cambusa, Magazzino, Analytics) pianificato. Tutti gli altri file di roadmap nei docs sono fotografie storiche o spec di dettaglio: la fonte di verità è quella.
+**Roadmap autorevole interna:** `docs/IMPLEMENTATION_ROADMAP.md` (24 marzo 2026, 58 KB). Mappa già le priorità del PDF prodotto (P0→P6) in 12 step numerati. Step 1–11.5 + 12A/12B completati; 12C (editor piantina UI) in corso; 12 (Ordini, Magazzino, Analytics) pianificato. Tutti gli altri file di roadmap nei docs sono fotografie storiche o spec di dettaglio: la fonte di verità è quella.
 
 **Decisioni di prodotto chiave (chiarite v1.1):**
 - La **piantina è una feature opzionale** del piano premium. Un locale può girare le serate intere senza piantina: usa il catalogo tavoli e il flusso `table_requests`. Il `FloorplanCapabilityBanner` e la capability `canUseFloorplanFeaturesForLocation` sono già in codice e gestiscono entrambi i mondi.
@@ -91,7 +91,7 @@ Decisione presa dopo aver visto: webapp Next.js già matura, `apps/mobile/` con 
 | Live event (event_table_live) | ✅ Solido | 90% | source of truth live, expectedUpdatedAt, patch semantics, sync gate | Polish UX live, multi-client sync (analisi già fatta in docs/, manca implementazione) |
 | Floorplan / Piantina backend | ✅ Solido | 92% | global layouts, assignments, materializzazione, request flow, layout v1 | — |
 | Floorplan editor UI (12C) | 🟡 In corso | 40% | scaffolding admin pages, view-only readiness | Editor canvas con drag/resize/rotate, properties panel, publish UI, undo/redo |
-| Cambusa (ordini serata) | 🟡 Scaffolding | 30% | tabella event_orders, route base, service skeleton, fase 0 vocabulary | Tutti gli stati BOZZA→Ricevuto→Letto→Inviato→Terminato, lock prenotazione, budget enforcement, scadenza bozza, idempotenza, UI ordini, storico — la spec da 142 KB è scritta ma 70% ancora da implementare |
+| Ordini (ordini serata) | 🟡 Scaffolding | 30% | tabella event_orders, route base, service skeleton, fase 0 vocabulary | Tutti gli stati BOZZA→Ricevuto→Letto→Inviato→Terminato, lock prenotazione, budget enforcement, scadenza bozza, idempotenza, UI ordini, storico — la spec da 142 KB è scritta ma 70% ancora da implementare |
 | Liste PR | 🟡 Parziale | 70% | prLists, prListEntries, API entries/checkin, schema completo | UI staff per lista, gestione one-list-per-event (step 9 deferred), QR ingresso |
 | Menù prodotti | 🔴 Assente | 5% | nessuna entità menù distinta | Schema menu + categorie + prezzi + disponibilità per evento, UI editor |
 | Magazzino + scorte | 🔴 Assente | 0% | — | Catalogo prodotti, scorta centrale, **un Bar di default rinominabile + bar aggiuntivi opzionali**, movimenti, audit, riordini. **Gestione post-serata**, niente real-time. |
@@ -119,9 +119,9 @@ Decisione presa dopo aver visto: webapp Next.js già matura, `apps/mobile/` con 
 - 31 tabelle DB (`src/db/schema.ts`)
 - 18 test (vitest)
 - 22 documenti tecnici in `docs/`
-- 1 spec Cambusa monstre (142 KB)
+- 1 spec Ordini monstre (142 KB)
 
-Questa non è una codebase neonata: è un MVP avanzato con cui si può andare in produzione su un locale pilota *appena* Cambusa raggiunge il livello richiesto.
+Questa non è una codebase neonata: è un MVP avanzato con cui si può andare in produzione su un locale pilota *appena* Ordini raggiunge il livello richiesto.
 
 ---
 
@@ -142,7 +142,7 @@ Questa non è una codebase neonata: è un MVP avanzato con cui si può andare in
 | Floorplan instance | ✅ floorplans, floorplanObjects | ✅ | ✅ floorplan-materialization, capabilities, readiness | ✅ /api/admin/floorplans/[id] | ✅ /app/club/[slug]/piantine | 🟡 |
 | Floorplan layout v1 (12A/B) | ✅ floorplanLayouts, floorplanLayoutTables | ✅ | ✅ | ✅ | 🟡 view-only | 🔴 editor mancante |
 | Floorplan request | ✅ floorplanRequests | ✅ | ✅ floorplan-requests | ✅ /api/club/[slug]/floorplan-request | ✅ | ✅ |
-| Cambusa ordini | ✅ eventOrders (minimal) | ✅ event-orders | 🟡 event-orders.service (parziale) | 🟡 /api/club/[slug]/event-orders | 🟡 /cambusa/* (3 pagine) | 🟡 (2 test) |
+| Ordini ordini | ✅ eventOrders (minimal) | ✅ event-orders | 🟡 event-orders.service (parziale) | 🟡 /api/club/[slug]/event-orders | 🟡 /cambusa/* (3 pagine) | 🟡 (2 test) |
 | OrderItem / prodotti ordine | 🔴 | 🔴 | 🔴 | 🔴 | 🔴 | 🔴 |
 | Magazzino | 🔴 | 🔴 | 🔴 | 🔴 | 🔴 | 🔴 |
 | Menù | 🔴 | 🔴 | 🔴 | 🔴 | 🔴 | 🔴 |
@@ -166,9 +166,9 @@ La struttura segue le priorità del tuo PDF (P0→P6), arricchita con le fasi mu
 | **F0** | Fondamenta tecniche stabili | P0 | ✅ 95% | API contracts, envelope, requestId, optimistic concurrency, RBAC base, schema solido |
 | **F1** | Core operativo serata: serate + tavoli + prenotazioni + live | P1 | ✅ 88% | Una serata gestibile dall'apertura alla chiusura, su web |
 | **F2** | Floorplan editor UI completo (**feature opzionale del piano premium**, l'admin disegna zone/bancone/dancefloor/decorazioni — **non i tavoli**, che li aggiunge il locale) | P4 (anticipato) | 🟡 40% | Admin può disegnare/pubblicare layout di sala, club li vede in piantina live; locali senza piantina usano comunque tutto il resto via `table_requests` |
-| **F3** | Cambusa completa secondo spec 142 KB | P2 | 🟡 30% | Ordini serata stabili: stati, lock, budget, idempotenza, storico, bozza con TTL |
+| **F3** | Ordini completa secondo spec 142 KB | P2 | 🟡 30% | Ordini serata stabili: stati, lock, budget, idempotenza, storico, bozza con TTL |
 | **F4** | Magazzino + OCR bolle (**post-serata**, **1 Bar di default** rinominabile + bar aggiuntivi opzionali) | P3 | 🔴 0% | Catalogo prodotti, scorta centrale + scorte bar, movimenti, OCR review, riordini — **niente integrazione real-time durante la serata** |
-| **F5** | Menù prodotti come entità | nuovo | 🔴 0% | Catalogo menù evento-scoped + collegamento a Cambusa e Magazzino |
+| **F5** | Menù prodotti come entità | nuovo | 🔴 0% | Catalogo menù evento-scoped + collegamento a Ordini e Magazzino |
 | **F6** | Liste PR + Customer Area completate | P1.5 (recupero) | 🟡 70% | Liste serata-scoped, QR ingresso, Customer area con storico |
 | **F7** | Analytics + report + export | P5 | 🔴 0% | Dashboard serata, storico eventi, performance PR/zone, cambusa, magazzino, customer |
 | **F8** | Hardening: rate limit, audit viewer, idempotency keys, test E2E, security review | P6 | 🟡 30% | Pronti per traffico vero |
@@ -182,7 +182,7 @@ La struttura segue le priorità del tuo PDF (P0→P6), arricchita con le fasi mu
 ```
 F0 (✅) ─┬─ F1 (✅ in chiusura)
          ├─ F2 (deve completarsi prima di lanciare commercialmente F1)
-         └─ F3 ── F5 ── F4 (Cambusa serve menù; menù si appoggia anche a Magazzino)
+         └─ F3 ── F5 ── F4 (Ordini serve menù; menù si appoggia anche a Magazzino)
               └─ F6 (parallelo a F3, indipendente)
               
 F3 + F4 + F5 → F7 (Analytics ha senso solo con dati reali da quei moduli)
@@ -260,7 +260,7 @@ Ogni sotto-roadmap include: stato corrente, deliverable per uscire dalla fase, t
 
 ---
 
-### 6.D — Sotto-roadmap D: Cambusa completa (F3)
+### 6.D — Sotto-roadmap D: Ordini completa (F3)
 
 **Stato:** 🟡 30% — la spec di 142 KB esiste, l'implementazione è a livello di scheletro. Questa è la fase più rischiosa per stima tempi.
 
@@ -276,7 +276,7 @@ Riferimento: `cambusa-spec.md` §1–9.
 | D.6 | Soft delete + audit + tracciamento annullamento | 🔴 | 1 sett |
 | D.7 | API mapping completo (POST create, PATCH state, DELETE soft) con idempotency-key | 🟡 base | 2 sett |
 | D.8 | UI cameriere: lista ordini, creazione ordine da prenotazione, modifica BOZZA, conferma invio | 🟡 placeholder | 2 sett |
-| D.9 | UI cambusiere: vista ordini ricevuti, mark letto/inviato/terminato, creazione ordine da Cambusa | 🟡 placeholder | 2 sett |
+| D.9 | UI cambusiere: vista ordini ricevuti, mark letto/inviato/terminato, creazione ordine da Ordini | 🟡 placeholder | 2 sett |
 | D.10 | Storico ordini: read-only post-chiusura, raggruppato per serata, filtri | 🟡 base | 1 sett |
 | D.11 | Notifiche real-time fra cameriere ↔ cambusa (WebSocket/SSE — riusa F1 B.9) | 🔴 | dipendente da B.9 |
 | D.12 | Test integration completo (lock conflict, budget overflow, retry, no-op) | 🔴 | 1.5 sett |
@@ -309,7 +309,7 @@ Riferimento: `cambusa-spec.md` §1–9.
 | E.10 | UI admin review OCR: cattura → vista doppia → conferma/correzione → import | 🔴 | 1.5 sett |
 | E.11 | Audit movimenti completo (chi ha caricato cosa, quando, da quale bolla) | 🔴 | 0.5 sett |
 | E.12 | Allarmi soglie minime (calcolati post-serata, notificati al mattino dopo) | 🔴 | 1 sett |
-| E.13 | Integrazione Magazzino ↔ Cambusa **DEFERRED** — possibile evoluzione futura: scarico automatico real-time. Per ora nessuna dipendenza fra i due moduli. | 🔵 deferred | — |
+| E.13 | Integrazione Magazzino ↔ Ordini **DEFERRED** — possibile evoluzione futura: scarico automatico real-time. Per ora nessuna dipendenza fra i due moduli. | 🔵 deferred | — |
 
 **Per chiudere F4:** ~14 settimane in serie, ~8 con 2 dev in parallelo. OCR resta la parte rischiosa: dipende da quale engine si sceglie e quanto è "sporco" l'input reale.
 
@@ -317,7 +317,7 @@ Riferimento: `cambusa-spec.md` §1–9.
 
 ### 6.F — Sotto-roadmap F: Menù prodotti come entità (F5)
 
-**Stato:** 🔴 0%. Modulo trasversale che serve a Cambusa e Magazzino: per pulizia logica andrebbe fatto **prima** che Cambusa entri in produzione, ma può essere bypassato in MVP con prodotti hardcoded per evento.
+**Stato:** 🔴 0%. Modulo trasversale che serve a Ordini e Magazzino: per pulizia logica andrebbe fatto **prima** che Ordini entri in produzione, ma può essere bypassato in MVP con prodotti hardcoded per evento.
 
 | # | Task | Stato | Stima |
 |---|---|---|---|
@@ -361,7 +361,7 @@ Riferimento: `cambusa-spec.md` §1–9.
 | H.2 | Storico eventi: confronto serate (ricavi, occupancy, no-show) | 🔴 | 1.5 sett |
 | H.3 | Performance PR (conversioni lista, presenze, fatturato indotto) | 🔴 | 1 sett |
 | H.4 | Performance zone/tavoli (top performer, slot vuoti) | 🔴 | 1 sett |
-| H.5 | Cambusa stats (tempi ordine, volumi, cancellazioni, top prodotti) | 🔴 | 1.5 sett |
+| H.5 | Ordini stats (tempi ordine, volumi, cancellazioni, top prodotti) | 🔴 | 1.5 sett |
 | H.6 | Magazzino stats (movimenti, consumi, rotture) | 🔴 | 1.5 sett |
 | H.7 | Export CSV/XLSX per ogni report | 🔴 | 1 sett |
 | H.8 | Filtri salvati e dashboard personalizzabili | 🔴 | 1.5 sett |
@@ -466,8 +466,8 @@ Calendario indicativo con **2 dev senior + 1 designer + 1 QA part-time + tu come
 
 | Trimestre | Focus | Obiettivo di trimestre |
 |---|---|---|
-| **Q2 2026** (mag–giu–lug) | F2 (Floorplan editor) + chiusura F1 + inizio F3 (Cambusa schema/state machine) + F8 a regime (rate limit, idempotency) | Locale pilota può girare una serata reale con piantina vera, ordini base e nessun crash visibile |
-| **Q3 2026** (ago–set–ott) | F3 (Cambusa pieno) + F5 (Menù) + F9 (PWA) + onboarding F11 (mobile auth + nav) | Cambusa in produzione su 2 locali pilota; PWA installabile; mobile alpha interna |
+| **Q2 2026** (mag–giu–lug) | F2 (Floorplan editor) + chiusura F1 + inizio F3 (Ordini schema/state machine) + F8 a regime (rate limit, idempotency) | Locale pilota può girare una serata reale con piantina vera, ordini base e nessun crash visibile |
+| **Q3 2026** (ago–set–ott) | F3 (Ordini pieno) + F5 (Menù) + F9 (PWA) + onboarding F11 (mobile auth + nav) | Ordini in produzione su 2 locali pilota; PWA installabile; mobile alpha interna |
 | **Q4 2026** (nov–dic–gen 2027) | F4 (Magazzino + OCR) + F6 (PR/Customer polish) + F11 mobile screen staffer + F8 sprint hardening pre-rilascio | Magazzino operativo; mobile in beta TestFlight + Play Internal |
 | **Q1 2027** (feb–mar–apr) | F7 (Analytics) + F10 (Desktop Electron) + F11 review store + F8 security review formale | App pubblicate sugli store; desktop installer firmato disponibile; analytics v1 |
 | **Q2 2027** (mag+) | Stabilizzazione + clienti reali + F12 (integrazioni POS, stampanti termiche, white-label) | Tavò v1.0 commerciale completo su 4 piattaforme |
@@ -482,7 +482,7 @@ Calendario indicativo con **2 dev senior + 1 designer + 1 QA part-time + tu come
 
 | Rischio | Probabilità | Impatto | Mitigazione |
 |---|---|---|---|
-| Cambusa sottovalutata: la spec da 142 KB significa edge case ovunque | Alta | Alto (blocca produzione) | Spaccare in fasi piccole (D.1 → D.12), test integration prima della UI |
+| Ordini sottovalutata: la spec da 142 KB significa edge case ovunque | Alta | Alto (blocca produzione) | Spaccare in fasi piccole (D.1 → D.12), test integration prima della UI |
 | Multi-client sync (B.9) instabile in serata reale | Media | Alto (esperienza staff in tempo reale) | Prototipare presto con WebSocket o SSE, test su 5 client simultanei |
 | OCR bolle "buono solo se le bolle lo sono" | Alta | Medio (workaround manuale) | Sempre review admin obbligatoria, mai auto-import contabile |
 | Apple App Store review iOS rigetta (es. "manca account deletion in-app") | Media | Medio (slittamento 2–4 sett) | Implementare account deletion in-app dal giorno 1, leggere App Store Review Guidelines prima di sottomettere |
@@ -492,7 +492,7 @@ Calendario indicativo con **2 dev senior + 1 designer + 1 QA part-time + tu come
 ### 8.2 Dipendenze hard fra fasi
 
 - **F2 NON è un prerequisito di F1** (decisione v1.1): la piantina è una feature opzionale del piano premium. Un locale può comprare il piano base e gestire serate intere via catalogo tavoli + flusso `table_requests`. F2 va completato per **abilitare** la vendita del piano premium, non per vendere il prodotto.
-- **F5 (Menù) deve esistere prima della UI completa di F3** (Cambusa) — oppure F3 si fa con prodotti hardcoded MVP, e si refactora.
+- **F5 (Menù) deve esistere prima della UI completa di F3** (Ordini) — oppure F3 si fa con prodotti hardcoded MVP, e si refactora.
 - **F4 (Magazzino) e F5 (Menù) sono indipendenti** (decisione v1.1): il Magazzino è gestione post-serata, niente decremento automatico durante la cambusa. Il collegamento Menù ↔ Magazzino è deferred a evoluzione futura.
 - **F7 (Analytics) richiede F3 + F4 + F6 con dati reali da almeno 3 mesi di operatività.**
 - **F10 (Desktop) ha senso solo dopo F9 (PWA)** — Electron è essenzialmente un wrapper della stessa app.
@@ -569,7 +569,7 @@ Un modulo è considerato chiuso quando:
 | **Floorplan** | Piantina visuale di una sede o layout assegnato. |
 | **Global floorplan layout** | Template piantina lato admin Tavò, riutilizzabile. |
 | **Floorplan assignment** | Snapshot del template applicato a un tenant. |
-| **Cambusa** | Modulo ordini collegati alla serata aperta. |
+| **Ordini** | Modulo ordini collegati alla serata aperta. |
 | **BOZZA** | Stato preparatorio dell'ordine, non ancora operativo, con lock. |
 | **Stale write** | Scrittura rifiutata perché il dato server è cambiato dopo la lettura. |
 | **No-op** | Richiesta valida ma identica allo stato: non aggiorna `updated_at`. |
@@ -582,7 +582,7 @@ Un modulo è considerato chiuso quando:
 ## Appendice — File chiave del repo (per chi vuole entrare nel codice)
 
 - **Roadmap interna autorevole:** `docs/IMPLEMENTATION_ROADMAP.md`
-- **Spec Cambusa:** `cambusa-spec.md`
+- **Spec Ordini:** `cambusa-spec.md`
 - **Spec sistema:** `docs/TAVO_SYSTEM_SPEC.md`
 - **ADR live → reservation sync:** `docs/adr-live-to-reservation-sync-policy.md`
 - **Eccezioni event_table_live:** `docs/event-table-live-exceptions-policy.md`
@@ -592,6 +592,31 @@ Un modulo è considerato chiuso quando:
 - **Schema DB:** `src/db/schema.ts`
 - **Migrazioni:** `drizzle/`
 - **Mobile scaffold:** `apps/mobile/`
+
+---
+
+## Update sprint — 2026-05-15 (Step 14)
+
+Sprint trasversale che ridisegna tutte le aree autenticate, rinomina il modulo Ordini (ex-Cambusa), introduce regola "1 sera/giorno" e pattern UI condivisi. Vedi `docs/IMPLEMENTATION_ROADMAP.md` §Step 14 per dettagli implementativi.
+
+### Cambiamenti operativi rilevanti
+
+1. **Modulo Ordini (ex-Cambusa)** — Tutte le label visibili (ClubNav, titoli pagina, ruoli, termini, prezzi) usano ora "Ordini". I path tecnici e i namespace interni restano `cambusa` (non visibili all'utente).
+2. **Regola serata** — Max 1 serata `scheduled`/`open` per club per giorno (Europe/Rome). Modulare via `EVENT_RULES.oneEventPerDayPerTenant`.
+3. **Dashboard club** — 4 KPI live (Serate aperte, Serate programmate, Iscrizioni da approvare, Staff) + calendario mensile interattivo con chip nome+format e auto-refresh 30s.
+4. **Customer Area `/app/personal`** — Shell con sidebar (Panoramica, Liste, Esci). Sezione Liste con flusso "Unisciti ad una lista" (cerca discoteche → vedi liste pubbliche → iscriviti). Endpoint `POST /api/me/pr-list-entries`.
+5. **Campanella notifiche** nell'header globale + distinzione lessicale "Notifiche" (inbox) vs "Preferenze notifiche" (settings) nella sidebar account.
+6. **Aree autenticate** — Tutte allineate alla palette v2 warm-dark + amber. Bottoni outline soft, niente gradient pieni. Pattern empty state semplificati ("Nessuna serata", "Non fai parte a nessuna lista", ecc.).
+7. **Piantine** — Richiesta piantina ora come modale "+ Richiedi piantina" dentro la pagina Piantine (la voce e la pagina dedicate sono state rimosse).
+8. **Email** — Conferma "noreply" automatica al submit di richiesta affiliazione + email di approvazione collegata. Dev override via `EMAIL_DEV_OVERRIDE_TO`.
+9. **Rifinitura dettaglio serata** — testi superflui rimossi, banner capability snellito con bottone "Richiedi piantina" outline soft, card prenotazione no zoom al hover, form Pagamento per pax allineato in larghezza al form Modifica prenotazione (40rem).
+10. **Rifinitura sezioni Area Locale** — spacing globale ridotto (titolo→sezione ~24px), pagina Tavoli con form inline collassabile e tabella in card warm-dark, pagina Sedi con bottoni Zone allineati pattern Tavò, pagina Piantine come grid card responsive con bottone "Apri" amber soft.
+
+### Cosa NON cambia
+
+- Schema DB (nessuna migration richiesta in questo sprint).
+- Path URL `/app/club/[slug]/cambusa/*` (sono internal, rinaming completo rotte rimandato a refactor dedicato).
+- Namespace `src/lib/cambusa/*` (domain code interno).
 
 ---
 

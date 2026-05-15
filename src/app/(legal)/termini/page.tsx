@@ -87,7 +87,7 @@ export default function TerminiPage() {
           <dt>Customer Area</dt>
           <dd>Lo spazio personale dell&apos;utente non collegato a un locale.</dd>
           <dt>Membri del team</dt>
-          <dd>Gli utenti collegati a un locale con un ruolo (Owner, Admin, Manager, Staff, PR, Cambusa, Cassa).</dd>
+          <dd>Gli utenti collegati a un locale con un ruolo (Owner, Admin, Manager, Staff, PR, Ordini, Cassa).</dd>
           <dt>Servizio</dt>
           <dd>L&apos;insieme delle funzionalità rese disponibili da Tavò all&apos;utente e ai locali.</dd>
         </dl>
@@ -148,7 +148,7 @@ export default function TerminiPage() {
         <ul className={styles.legalUl}>
           <li><span className={styles.legalEm}>Owner / Admin</span>: gestione completa del locale, configurazione, billing.</li>
           <li><span className={styles.legalEm}>Manager</span>: operatività quotidiana, eventi, tavoli, ruoli operativi.</li>
-          <li><span className={styles.legalEm}>Staff / Cambusa / Cassa</span>: operatività di sala/bar, scorte, ordini.</li>
+          <li><span className={styles.legalEm}>Staff / Ordini / Cassa</span>: operatività di sala/bar, scorte, ordini.</li>
           <li><span className={styles.legalEm}>PR</span>: gestione liste PR ed entrate dei propri ospiti.</li>
         </ul>
         <p className={styles.legalP}>

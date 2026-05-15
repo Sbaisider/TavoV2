@@ -39,104 +39,51 @@ export function PiantineListClient({ clubSlug, canManage, floorplanCapabilitySta
   }, [clubSlug]);
 
   if (loading) {
-    return <p className={styles.pageDesc}>Caricamento…</p>;
-  }
-
-  if (list.length === 0) {
-    if (floorplanCapabilityState === "NO_FLOORPLAN_APPROVED_WAITING_LAYOUT") {
-      return (
-        <div className={styles.clubInfoNotice}>
-          <h2 className={styles.clubInfoNoticeTitle}>Richiesta approvata</h2>
-          <p className={styles.pageDesc} style={{ marginBottom: 0 }}>
-            La richiesta della piantina è stata approvata, ma il layout non è ancora stato assegnato a questa
-            location dal platform admin. Appena verrà assegnato, potrai usare la configurazione tavoli collegata
-            alla piantina.
-          </p>
-          <p className={styles.clubInfoNoticeNote}>Al momento non devi fare nulla da questa sezione.</p>
-        </div>
-      );
-    }
-    if (floorplanCapabilityState === "NO_FLOORPLAN_PENDING") {
-      return (
-        <div className={styles.clubInfoNotice}>
-          <h2 className={styles.clubInfoNoticeTitle}>Richiesta in revisione</h2>
-          <p className={styles.pageDesc} style={{ marginBottom: 0 }}>
-            La richiesta di piantina è in valutazione. Appena sarà gestita, compariranno qui le piantine assegnate
-            alle sedi.
-          </p>
-        </div>
-      );
-    }
-    if (floorplanCapabilityState === "NO_FLOORPLAN_REJECTED") {
-      return (
-        <div className={styles.clubInfoNotice}>
-          <h2 className={styles.clubInfoNoticeTitle}>Richiesta non approvata</h2>
-          <p className={styles.pageDesc} style={{ marginBottom: 0 }}>
-            L&apos;ultima richiesta di piantina non è stata approvata. Contatta il supporto Tavò per i passi
-            successivi.
-          </p>
-        </div>
-      );
-    }
-    if (floorplanCapabilityState === "FLOORPLAN_EXISTS") {
-      return (
-        <p className={styles.pageDesc}>
-          Nessuna piantina in questo elenco. Se hai appena ricevuto un&apos;assegnazione, aggiorna la pagina. In
-          caso di dubbio, verifica anche la sezione Sedi.
-        </p>
-      );
-    }
     return (
       <div className={styles.sectionStack}>
-        <p className={styles.pageDesc}>
-          Nessuna piantina in elenco. Puoi inviare una richiesta dalla sezione{" "}
-          <Link href={`/app/club/${clubSlug}/layout-request`} className="nav-link">
-            Richiesta piantina
-          </Link>
-          ; dopo l&apos;approvazione il team Tavò assegnerà la piantina alla sede. Nel frattempo puoi
-          preparare i tavoli dalla pagina `Tavoli` (vista tabellare).
-        </p>
+        <p className={styles.pageDesc}>Caricamento…</p>
+      </div>
+    );
+  }
+
+  // Empty states essenziali
+  if (list.length === 0) {
+    let title: string;
+    if (floorplanCapabilityState === "NO_FLOORPLAN_APPROVED_WAITING_LAYOUT") title = "Richiesta approvata";
+    else if (floorplanCapabilityState === "NO_FLOORPLAN_PENDING") title = "Richiesta in revisione";
+    else if (floorplanCapabilityState === "NO_FLOORPLAN_REJECTED") title = "Richiesta non approvata";
+    else if (floorplanCapabilityState === "FLOORPLAN_EXISTS") title = "Nessuna piantina";
+    else title = "Nessuna piantina";
+
+    return (
+      <div className={styles.sectionStack}>
+        <div className={styles.emptyBox}>
+          <p className={styles.emptyTitle}>{title}</p>
+        </div>
       </div>
     );
   }
 
   return (
     <div className={styles.sectionStack}>
-      {error && (
-        <p style={{ color: "var(--error, #f87171)", fontSize: 14 }}>{error}</p>
-      )}
-      <ul style={{ listStyle: "none", padding: 0, margin: 0 }}>
+      {error ? (
+        <p style={{ color: "#f8b4b4", fontSize: 13, marginBottom: "var(--space-3)" }}>{error}</p>
+      ) : null}
+
+      <ul className={styles.piantineList}>
         {list.map((fp) => (
-          <li
-            key={fp.id}
-            style={{
-              padding: "var(--space-3)",
-              background: "var(--surface)",
-              borderRadius: "var(--r-m)",
-              marginBottom: "var(--space-2)",
-              display: "flex",
-              flexWrap: "wrap",
-              alignItems: "center",
-              gap: "var(--space-3)",
-            }}
-          >
-            <div style={{ flex: "1 1 200px" }}>
-              <strong>{fp.name}</strong> (v{fp.version}) — {fp.width}×{fp.height}
-              <br />
-              <span style={{ color: "var(--muted)", fontSize: 14 }}>
-                Sede: {fp.locationName ?? fp.locationId}
+          <li key={fp.id} className={styles.piantineCard}>
+            <div className={styles.piantineCardBody}>
+              <span className={styles.piantineCardName}>{fp.name}</span>
+              <span className={styles.piantineCardMeta}>
+                {fp.locationName ?? fp.locationId} · v{fp.version} · {fp.width}×{fp.height}
               </span>
             </div>
-            {canManage && (
-              <div style={{ display: "flex", gap: "var(--space-2)" }}>
-                <Link
-                  href={`/app/club/${clubSlug}/piantine/${fp.id}`}
-                  className="btn primary small"
-                >
-                  Vedi piantina
-                </Link>
-              </div>
-            )}
+            {canManage ? (
+              <Link href={`/app/club/${clubSlug}/piantine/${fp.id}`} className={styles.pageCta}>
+                Apri
+              </Link>
+            ) : null}
           </li>
         ))}
       </ul>

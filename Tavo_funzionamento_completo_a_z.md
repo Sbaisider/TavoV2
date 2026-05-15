@@ -1,7 +1,7 @@
 # Tavò — Funzionamento completo dalla A alla Z
 
 **Versione 1.3 — 8 maggio 2026**
-**Documento operativo sintetico ma completo: prodotto, ruoli, flussi, dati, API, sicurezza, live event, Cambusa, Magazzino, analytics e roadmap. Preparato per orientare sviluppo, QA, onboarding e decisioni di prodotto senza dover sacrificare un capretto al caos dei gestionali.**
+**Documento operativo sintetico ma completo: prodotto, ruoli, flussi, dati, API, sicurezza, live event, Ordini, Magazzino, analytics e roadmap. Preparato per orientare sviluppo, QA, onboarding e decisioni di prodotto senza dover sacrificare un capretto al caos dei gestionali.**
 
 > Questo documento è il gemello operativo del file `Tavo_funzionamento_completo_a_z.docx` e descrive la spec funzionale del prodotto. Le due versioni vanno tenute sempre allineate. È inoltre legato alla `Tavo_Roadmap_Master.{md,docx}`: ogni cambiamento funzionale qui dentro deve riflettersi nella roadmap, e viceversa.
 
@@ -42,7 +42,7 @@
 |---|---|
 | A. Visione generale | Cos'è Tavò, per chi esiste e quale problema risolve. |
 | B. Struttura prodotto | Aree principali: Platform/Admin, Staffer Area, Customer Area. |
-| C. Moduli operativi | Serate, Tavoli, Piantina, Prenotazioni, Cambusa, Magazzino, Menù, Liste, Ruoli, Analytics. |
+| C. Moduli operativi | Serate, Tavoli, Piantina, Prenotazioni, Ordini, Magazzino, Menù, Liste, Ruoli, Analytics. |
 | D. Architettura tecnica | Next.js full-stack, API, servizi, repository, SQLite/Drizzle, separazione UI/logica. |
 | E. Regole critiche | Concorrenza, idempotenza, sicurezza, audit, permessi, live event source of truth. |
 
@@ -78,7 +78,7 @@ I ruoli non sono decorazioni per sentirsi importanti: determinano cosa ogni pers
 | Manager | Supervisione serate, tavoli, liste, ordini e report. | Permessi inferiori all'owner su configurazioni critiche. |
 | PR | Gestione liste, inviti, clienti e richieste collegate agli eventi. | Non deve modificare logica tavoli/cambusa/magazzino se non previsto. |
 | Cameriere | Ordini da contesto prenotazione/tavolo, aggiornamenti operativi permessi. | Non deve invadere ordini in lock o cambiare stati non autorizzati. |
-| Cambusiere | Gestione ordini Cambusa, creazione ordine da Cambusa, modifica/annullamento secondo regole. | Non deve amministrare tenant o ruoli. |
+| Cambusiere | Gestione ordini Ordini, creazione ordine da Ordini, modifica/annullamento secondo regole. | Non deve amministrare tenant o ruoli. |
 | Admin Tavò | Configurazioni platform, floorplan globali, assegnazioni, supporto. | Separato dall'area club per evitare contaminazioni UX e permessi. |
 
 ---
@@ -181,9 +181,9 @@ Durante una serata aperta, il riferimento operativo è `event_table_live`. La pr
 
 ---
 
-## 8. Cambusa
+## 8. Ordini
 
-Cambusa gestisce gli ordini collegati alla serata aperta. Il suo scopo è impedire che camerieri e cambusieri si affidino a messaggi vocali, memoria, foglietti e altri strumenti medievali travestiti da workflow.
+Ordini gestisce gli ordini collegati alla serata aperta. Il suo scopo è impedire che camerieri e cambusieri si affidino a messaggi vocali, memoria, foglietti e altri strumenti medievali travestiti da workflow.
 
 ### 8.1 Viste principali
 
@@ -195,9 +195,9 @@ Cambusa gestisce gli ordini collegati alla serata aperta. Il suo scopo è impedi
 | Stato | Significato | Chi interviene |
 |---|---|---|
 | BOZZA | Ordine in preparazione, non ancora operativo. Può essere protetto da lock su prenotazione. | Cameriere o cambusiere autorizzato. |
-| Ricevuto | Ordine inviato e ricevuto dalla Cambusa. | Sistema / Cambusa. |
-| Letto | Ordine preso in carico o visualizzato dalla Cambusa. | Cambusiere. |
-| Inviato | Ordine preparato/inviato dal punto Cambusa. | Cambusiere. |
+| Ricevuto | Ordine inviato e ricevuto dalla Ordini. | Sistema / Ordini. |
+| Letto | Ordine preso in carico o visualizzato dalla Ordini. | Cambusiere. |
+| Inviato | Ordine preparato/inviato dal punto Ordini. | Cambusiere. |
 | Terminato | Ordine pronto e partito/chiuso operativamente. Stato utile per distinguere fine lavorazione. | Cambusiere. |
 | Annullato | Ordine cancellato logicamente con tracciamento. | Secondo permessi. |
 
@@ -205,7 +205,7 @@ Cambusa gestisce gli ordini collegati alla serata aperta. Il suo scopo è impedi
 
 - Il cameriere può annullare l'ordine finché non è Terminato.
 - Il cambusiere può modificare e annullare gli ordini secondo le regole canoniche, con soft delete e audit.
-- Il cambusiere può creare un ordine da Cambusa selezionando il tavolo; la fonte utente è determinata dal sistema.
+- Il cambusiere può creare un ordine da Ordini selezionando il tavolo; la fonte utente è determinata dal sistema.
 - Gli ordini sono collegati a prenotazioni, non solo a un'etichetta fisica del tavolo.
 - **Budget:** la BOZZA non deve essere confusa con consumo effettivo; il vincolo va applicato negli stati che consumano secondo specifica.
 - **Niente integrazione real-time con il Magazzino** durante la serata: il decremento delle scorte è gestito post-serata (vedi §9).
@@ -214,7 +214,7 @@ Cambusa gestisce gli ordini collegati alla serata aperta. Il suo scopo è impedi
 
 ## 9. Magazzino (gestione post-serata)
 
-Il Magazzino di Tavò è esplicitamente **gestione post-serata**: si carica, si scarica, si fa inventario nelle ore o giorni successivi alla serata, non in tempo reale durante l'evento. Niente decremento automatico mentre il cambusiere prepara un drink. Questo semplifica drasticamente il modulo e lo rende indipendente dalla Cambusa.
+Il Magazzino di Tavò è esplicitamente **gestione post-serata**: si carica, si scarica, si fa inventario nelle ore o giorni successivi alla serata, non in tempo reale durante l'evento. Niente decremento automatico mentre il cambusiere prepara un drink. Questo semplifica drasticamente il modulo e lo rende indipendente dalla Ordini.
 
 ### 9.1 Architettura logica
 
@@ -232,7 +232,7 @@ Il Magazzino di Tavò è esplicitamente **gestione post-serata**: si carica, si 
 - I prodotti scaricati dal magazzino verso un bar non tornano automaticamente indietro: serve un movimento esplicito.
 - L'inventario di un bar si fa post-serata, con eventuali rettifiche manuali e giustificativo.
 - Allarmi soglie minime e segnalazioni di rottura stock sono calcolati post-serata, notificati al mattino dopo o batch giornaliero.
-- L'integrazione automatica Magazzino ↔ Cambusa (scarico real-time durante la serata) è una **possibile evoluzione futura**, non parte di v1.0.
+- L'integrazione automatica Magazzino ↔ Ordini (scarico real-time durante la serata) è una **possibile evoluzione futura**, non parte di v1.0.
 
 ### 9.3 OCR bolle
 
@@ -364,7 +364,7 @@ Analytics deve trasformare le operazioni in informazioni: andamento serate, tavo
 
 - **Dashboard serata:** tavoli occupati, prenotazioni, ordini, ingressi, pagamenti, stato live.
 - **Storico eventi:** confronto tra serate, performance PR (basate sul campo `prName` propagato), zone, tavoli e liste.
-- **Cambusa:** tempi ordine, stati, volumi per prodotto/categoria, cancellazioni.
+- **Ordini:** tempi ordine, stati, volumi per prodotto/categoria, cancellazioni.
 - **Magazzino:** movimenti, consumi, giacenze, rotture stock, riordini (calcolati post-serata).
 - **Customer/PR:** conversioni lista, richieste, presenze e storico clienti.
 
@@ -390,7 +390,7 @@ Per Tavò il QA deve testare flussi reali, non solo "la pagina si apre". Una pag
 |---|---|
 | API | Validazione payload, permessi, codici errore, stale write, no-op, idempotenza. |
 | Live | Patch operative vs geometriche, sync prenotazione, updatedAt, tavoli extra. |
-| Cambusa | Creazione ordine, lock, stati, annullamento, budget, soft delete, storico. |
+| Ordini | Creazione ordine, lock, stati, annullamento, budget, soft delete, storico. |
 | Magazzino | Movimenti, scorte bar, scorte centrale, storico, OCR review, inventario post-serata. |
 | UI | Responsive, modali, menu ai bordi, drag/resize/rotation, feedback errore. |
 | Security | Accessi cross-tenant, ruoli, API chiamate manualmente, dati non autorizzati. |
@@ -405,7 +405,7 @@ La roadmap dettagliata, con sotto-roadmap per modulo, sequenzialità, stato corr
 |---|---|---|
 | P0 | Stabilizzare contratti API, errori, permessi, requestId, servizi/repo. | Base tecnica affidabile. |
 | P1 | Chiudere Serate + Live + Tavoli con source of truth coerente. | Gestione serata solida. |
-| P2 | Completare Cambusa secondo specifica canonica. | Ordini live robusti, lock, budget, storico. |
+| P2 | Completare Ordini secondo specifica canonica. | Ordini live robusti, lock, budget, storico. |
 | P3 | Completare Magazzino e movimenti bar **post-serata**. | Scorte tracciate e riordini, niente real-time. |
 | P4 | Raffinare floorplan editor/viewer e assegnazioni (feature opzionale piano premium). | Piantine affidabili e riutilizzabili per chi le acquista. |
 | P5 | Analytics, report, export e strumenti manageriali. | Valore decisionale per owner/manager. |
@@ -425,7 +425,7 @@ La roadmap dettagliata, con sotto-roadmap per modulo, sequenzialità, stato corr
 | Reservation | Prenotazione collegata a serata e tavolo, con campo `prName`. |
 | Live row | Riga `event_table_live`, stato operativo durante la serata. |
 | Floorplan | Piantina visuale della sede (feature opzionale del piano premium). |
-| Cambusa | Modulo ordini della serata. |
+| Ordini | Modulo ordini della serata. |
 | Bar | Entità configurabile del Magazzino: 1 di default, rinominabile, espandibile. |
 | BOZZA | Ordine o fase preparatoria non definitivamente operativa. |
 | Stale write | Scrittura rifiutata perché il dato server è cambiato dopo la lettura client. |
@@ -440,7 +440,7 @@ Tavò deve funzionare come un sistema coerente, non come una somma di pagine. Il
 - La Serata è il contenitore operativo.
 - `event_table_live` è la fonte operativa live.
 - Le prenotazioni rappresentano l'intenzione commerciale/organizzativa per evento, e portano con sé il `prName` per le analytics PR.
-- La Cambusa lavora sugli ordini collegati alla serata e alle prenotazioni.
+- La Ordini lavora sugli ordini collegati alla serata e alle prenotazioni.
 - Il Magazzino traccia prodotti, scorte e movimenti fisici **post-serata**, con un Bar di default rinominabile e bar aggiuntivi opzionali.
 - La Piantina è una feature opzionale del piano premium: il sistema funziona anche senza, via `table_requests`.
 - I tavoli del locale sono creati dal locale, mai dall'admin Tavò: né i tavoli "standard" del catalogo né i tavoli extra della serata.
@@ -448,6 +448,63 @@ Tavò deve funzionare come un sistema coerente, non come una somma di pagine. Il
 - L'architettura deve restare pulita: UI chiama API, API chiama servizi, servizi usano repo, repo parlano col DB.
 
 Questo documento può essere usato come base per onboarding, specifiche tecniche, QA e allineamento con sviluppatori o agenti AI. Non sostituisce le specifiche modulari più dettagliate, ma evita di perdersi ogni volta nei meandri dell'app come turisti senza Google Maps.
+
+---
+
+## Update sprint — 2026-05-15 (Step 14)
+
+Modifiche al funzionamento utente introdotte nello sprint 2026-05-15:
+
+### Aree autenticate
+
+- **Header globale `/app/*`**: campanella notifiche sempre visibile con dot amber quando ci sono unread. Click → dropdown con ultime 8 notifiche + "Segna tutte come lette" + "Vedi tutte". Polling 30s con pausa quando la tab è in background.
+- **Customer Area `/app/personal`**: ridisegnata come dashboard verticale (sidebar a sinistra con Panoramica · Liste · Esci, header sticky, main scrollabile). Pattern coerente con la dashboard del club.
+- **Area Locale `/app/club/[clubSlug]`**: stesso pattern shell. Header con logo Tavò + badge "Area locale — [nome]" + campanella + avatar.
+- **Distinzione Notifiche vs Preferenze**: nella sidebar account ci sono due voci chiare — **Notifiche** punta all'inbox `/app/notifiche`, **Preferenze notifiche** alla pagina settings `/app/account/notifiche`.
+
+### Dashboard club
+
+- 4 KPI live: **Serate aperte**, **Serate programmate** (tutte gli scheduled), **Iscrizioni da approvare** (liste PR in attesa), **Staff** (membri non-customer non-revoked).
+- **Calendario serate** mensile interattivo: chip su ogni giorno con nome serata + format (fallback "Nessun Format" italic se non assegnato). Click su un giorno con 1 serata apre il dettaglio; con 2+ apre il pannello giorno; senza serate è no-op.
+- Auto-refresh 30s.
+
+### Modulo Ordini (ex-Cambusa)
+
+Il modulo storicamente chiamato Cambusa si chiama ora **Ordini** in tutte le UI label visibili (sidebar club, titoli pagine, ruoli operativi). I sub-flussi "Ordini serata" e "Storico ordini" sono invariati nella sostanza.
+
+### Regola serata — 1 al giorno
+
+Non è più possibile creare più di una serata in stato `Scheduled` o `Open` per lo stesso club nello stesso giorno (fuso Europe/Rome). Tentativi di crearne una seconda restituiscono errore `EVENT_DAY_TAKEN` con messaggio chiaro all'utente. Eventi `Draft` e `Cancelled` non contano. Regola modulare: configurabile in `EVENT_RULES.oneEventPerDayPerTenant` per scenari futuri (aperitivi+serate, festival multi-day, after-party).
+
+### Flusso "Iscriviti a una lista" (utente Customer)
+
+1. Utente apre `/app/personal/liste` → vede le sue iscrizioni attive (con stato Confermata/In attesa/Rifiutata).
+2. Click **"+ Unisciti ad una lista"** → cerca una discoteca per nome o città.
+3. Click sulla discoteca → vede le liste PR pubbliche dei suoi prossimi eventi.
+4. Click **"Iscriviti"** → l'entry viene creata con status `REQUESTED`, in attesa di approvazione PR/staff del club.
+
+### Piantine
+
+La richiesta piantina è ora integrata nella pagina Piantine come modale "+ Richiedi piantina". La voce dedicata "Richiesta piantina" e la pagina `/layout-request` sono state rimosse/deprecate.
+
+### Email transazionali
+
+- Conferma "noreply" automatica all'utente subito dopo l'invio del form di richiesta affiliazione.
+- Email automatica di conferma quando un admin approva la richiesta.
+- In sviluppo, `EMAIL_DEV_OVERRIDE_TO` può dirottare tutte le mail a un singolo indirizzo (per superare il blocco Resend "testing mode").
+
+### Rifinitura UX/UI sezioni club (Step 14.K–14.L)
+
+**Dettaglio serata** `/app/club/[clubSlug]/serate/[eventId]`:
+- Testi descrittivi statici sulla piantina rimossi; banner capability snellito con bottone unico "Richiedi piantina" che porta direttamente a Piantine.
+- Card prenotazione: passaggio del mouse non sposta più la card (niente zoom/translate).
+- Form Modifica/Crea prenotazione + form Pagamento per pax: allineati in larghezza (entrambi `max-width: 40rem`), si dispongono 50/50 quando c'è spazio.
+
+**Altre sezioni Area Locale**:
+- Spacing tra titolo pagina e prima sezione ridotto (più compatto).
+- **Tavoli**: form crea tavolo non più sezione separata ma toggle inline con bottone "+ Nuovo tavolo".
+- **Sedi**: bottoni della sezione Zone (Rinomina/Elimina/Aggiungi/Salva/Annulla) e form Nuova sede allineati al pattern Tavò (outline soft amber per primary, ghost per secondary).
+- **Piantine**: lista come grid card responsive con bottone "Apri" per ogni piantina assegnata.
 
 ---
 

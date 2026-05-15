@@ -1,10 +1,13 @@
 /* Affiliated club area — layout. Uses globals.css tokens only. */
 
 .clubShell {
-  min-height: 100vh;
+  /* Altezza fissa: il main scrolla internamente, sidebar+header restano ancorati */
+  height: 100vh;
+  height: 100dvh;
   background: var(--bg);
   display: flex;
   flex-direction: column;
+  overflow: hidden;
 }
 
 .clubHeader {
@@ -459,6 +462,8 @@
   display: flex;
   flex: 1;
   min-height: 0;
+  /* Il body NON scrolla — lo scroll avviene solo dentro .main */
+  overflow: hidden;
 }
 
 .clubSidebarWrap {
@@ -527,11 +532,789 @@
 }
 
 .sidebar {
-  width: 240px;
+  width: 260px;
   flex-shrink: 0;
   border-right: 1px solid var(--line);
   padding: var(--space-4) 0;
   background: var(--bg-elev);
+  display: flex;
+  flex-direction: column;
+  align-self: stretch;
+  /* niente scrollbar orizzontale */
+  overflow-x: hidden;
+}
+
+/* Grid a 2 righe: nav (1fr, prende lo spazio) + foot (auto, sempre in fondo) */
+.sidebarInner {
+  display: grid;
+  grid-template-rows: 1fr auto;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-x: hidden;
+}
+
+.sidebarInner > .navList {
+  overflow-y: auto;
+  overflow-x: hidden;
+  min-height: 0;
+  /* Nasconde la scrollbar verticale ma mantiene la scrollabilità */
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.sidebarInner > .navList::-webkit-scrollbar {
+  display: none;
+}
+
+.sidebarFoot {
+  padding: var(--space-3) var(--space-3) var(--space-4);
+  border-top: 1px solid var(--line);
+}
+
+.logoutBtn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: var(--space-3);
+  border-radius: var(--r-m);
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  text-align: left;
+  font-family: inherit;
+  transition: color 0.15s, background 0.15s, border-color 0.15s;
+}
+.logoutBtn:hover:not(:disabled) {
+  color: #f8b4b4;
+  background: rgba(180, 60, 60, 0.08);
+  border-color: rgba(220, 100, 100, 0.22);
+}
+.logoutBtn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+/* ============================================================
+ * Header club v2 — allineato a /app/personal (logo + badge + bell + menu)
+ * ============================================================ */
+.clubBrand {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  margin-left: calc(-1 * var(--space-2));
+  border-radius: var(--r-s);
+  color: var(--text);
+  text-decoration: none;
+  transition: background 0.15s;
+  flex-shrink: 0;
+}
+.clubBrand:hover {
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
+}
+.clubBrandLogo {
+  width: 22px;
+  height: auto;
+  display: block;
+  filter: drop-shadow(0 0 12px rgba(245, 185, 33, 0.32));
+}
+.clubBrandText {
+  font-family: var(--font-display, var(--font-sans));
+  font-weight: 700;
+  font-size: 18px;
+  letter-spacing: -0.02em;
+  color: var(--text);
+}
+
+.clubBadge {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 22rem;
+}
+
+/* ============================================================
+ * Dashboard club — KPI cards
+ * ============================================================ */
+.dashTitle {
+  margin: 0 0 var(--space-8);
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+  color: var(--text);
+  font-family: var(--font-display, var(--font-sans));
+}
+
+.dashHead {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
+  flex-wrap: wrap;
+}
+
+.dashSub {
+  font-size: 13px;
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.dashHint {
+  margin: 0 0 var(--space-6);
+  font-size: 13.5px;
+  color: var(--muted);
+}
+
+.kpiGrid {
+  display: grid;
+  gap: var(--space-4);
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+}
+
+.kpiCard {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: var(--space-5);
+  border: 1px solid var(--line);
+  border-radius: var(--r-l);
+  background: var(--bg-elev);
+  transition: border-color 0.15s, background 0.15s;
+}
+.kpiCard:hover {
+  border-color: color-mix(in srgb, var(--accent) 28%, var(--line));
+  background: color-mix(in srgb, var(--accent) 5%, var(--bg-elev));
+}
+
+.kpiCardTitle {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.kpiCardValue {
+  font-size: 32px;
+  font-weight: 700;
+  color: var(--text);
+  font-family: var(--font-display, var(--font-sans));
+  line-height: 1.1;
+  letter-spacing: -0.01em;
+}
+
+.kpiCardHint {
+  margin-top: 2px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+/* ============================================================
+ * Bottone CTA pagina (outline soft + accent) — coerente con palette v2
+ * ============================================================ */
+.pageCta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 14px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--line));
+  color: color-mix(in srgb, var(--accent) 92%, var(--text));
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  font-family: inherit;
+  transition: background 0.15s, border-color 0.15s;
+}
+.pageCta:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 16%, var(--surface));
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
+}
+.pageCta:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.btnGhost {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 14px;
+  border-radius: 10px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  color: var(--text);
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  font-family: inherit;
+  transition: border-color 0.15s, background 0.15s;
+}
+.btnGhost:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--accent) 28%, var(--line));
+  background: color-mix(in srgb, var(--accent) 6%, var(--surface));
+}
+.btnGhost:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+/* ============================================================
+ * Modale (richiesta piantina + futuri usi)
+ * ============================================================ */
+.modalBackdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(8, 7, 5, 0.7);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-4);
+  z-index: 1000;
+  animation: clubModalFadeIn 0.15s ease-out;
+}
+
+@keyframes clubModalFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.modal {
+  background: var(--bg-elev);
+  border: 1px solid var(--line);
+  border-radius: var(--r-l);
+  width: 100%;
+  max-width: 480px;
+  max-height: calc(100vh - 64px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.45);
+}
+
+.modalHead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: var(--space-5) var(--space-6) var(--space-4);
+  border-bottom: 1px solid var(--line);
+}
+
+.modalTitle {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--text);
+  line-height: 1.3;
+}
+
+.modalSub {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  font-weight: 600;
+}
+
+.modalClose {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: transparent;
+  border: 1px solid var(--line);
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 14px;
+  font-family: inherit;
+  transition: color 0.15s, border-color 0.15s;
+  flex-shrink: 0;
+}
+.modalClose:hover {
+  color: var(--text);
+  border-color: color-mix(in srgb, var(--accent) 28%, var(--line));
+}
+
+.modalBody {
+  padding: var(--space-5) var(--space-6);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.modalField {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.modalFieldLabel {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.modalFieldSelect,
+.modalFieldTextarea {
+  width: 100%;
+  padding: 10px 12px;
+  font-size: 14px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-m);
+  font-family: inherit;
+  transition: border-color 0.15s;
+}
+.modalFieldSelect:focus,
+.modalFieldTextarea:focus {
+  outline: none;
+  border-color: color-mix(in srgb, var(--accent) 50%, var(--line));
+}
+.modalFieldTextarea {
+  min-height: 96px;
+  resize: vertical;
+}
+
+.modalError {
+  margin: 0;
+  font-size: 13px;
+  color: #f8b4b4;
+}
+
+.modalFoot {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  padding-top: var(--space-2);
+  border-top: 1px solid color-mix(in srgb, var(--line) 60%, transparent);
+  margin-top: var(--space-2);
+}
+
+/* ============================================================
+ * Calendario serate — stile Tavò warm-dark + amber accent
+ * ============================================================ */
+.calendarRoot {
+  margin-top: var(--space-8);
+  border: 1px solid var(--line);
+  border-radius: var(--r-xl);
+  background: var(--bg-elev);
+  overflow: hidden;
+  /* Riempie tutto lo spazio verticale residuo del main */
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.calendarHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: 10px var(--space-4);
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+  flex-wrap: wrap;
+}
+
+.calendarHeaderLeft {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+
+.calendarTitle {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--text);
+  letter-spacing: -0.005em;
+}
+
+.calendarMonth {
+  font-size: 13.5px;
+  color: color-mix(in srgb, var(--accent) 92%, var(--text));
+  font-weight: 600;
+  text-transform: capitalize;
+}
+
+.calendarNav {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.calNavBtn,
+.calTodayBtn,
+.calNewBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 8px;
+  background: var(--bg-elev);
+  border: 1px solid var(--line);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  font-family: inherit;
+  text-decoration: none;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+.calNavBtn {
+  width: 32px;
+  padding: 0;
+  font-size: 17px;
+  line-height: 1;
+}
+.calNavBtn:hover,
+.calTodayBtn:hover {
+  border-color: color-mix(in srgb, var(--accent) 28%, var(--line));
+  background: color-mix(in srgb, var(--accent) 6%, var(--surface));
+}
+.calNewBtn {
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+  border-color: color-mix(in srgb, var(--accent) 35%, var(--line));
+  color: color-mix(in srgb, var(--accent) 92%, var(--text));
+}
+.calNewBtn:hover {
+  background: color-mix(in srgb, var(--accent) 16%, var(--surface));
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
+}
+
+.calWeekdays {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  border-bottom: 1px solid var(--line);
+  background: color-mix(in srgb, var(--surface) 60%, transparent);
+}
+
+.calWeekday {
+  padding: 5px 8px;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  text-align: left;
+}
+
+.calGrid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  grid-auto-rows: 1fr;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.calCell {
+  position: relative;
+  min-height: 56px;
+  padding: 4px 6px;
+  background: var(--bg-elev);
+  border-right: 1px solid color-mix(in srgb, var(--line) 60%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 60%, transparent);
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  text-align: left;
+  cursor: pointer;
+  font-family: inherit;
+  color: var(--text);
+  transition: background 0.15s, border-color 0.15s;
+  overflow: hidden;
+}
+.calCell:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 5%, var(--bg-elev));
+}
+
+/* Cella senza serate: non interattiva (click no-op, niente hover) */
+.calCellNoEvents {
+  cursor: default;
+}
+.calCell:disabled {
+  cursor: default;
+}
+.calGrid > .calCell:nth-child(7n) {
+  border-right: none;
+}
+.calGrid > .calCell:nth-last-child(-n + 7) {
+  border-bottom: none;
+}
+
+.calCellOut {
+  background: color-mix(in srgb, var(--surface) 50%, var(--bg-elev));
+  color: var(--muted);
+}
+.calCellOut .calCellNum {
+  opacity: 0.55;
+}
+
+.calCellNum {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  letter-spacing: -0.005em;
+  line-height: 1;
+}
+
+.calCellToday .calCellNum {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #2a1a02;
+  font-weight: 700;
+  font-size: 11px;
+}
+
+.calCellSelected {
+  background: color-mix(in srgb, var(--accent) 10%, var(--bg-elev));
+  outline: 1px solid color-mix(in srgb, var(--accent) 50%, var(--line));
+  outline-offset: -1px;
+}
+
+.calCellChips {
+  margin-top: 2px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow: hidden;
+}
+
+.calChip {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 4px 8px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--accent) 14%, var(--surface));
+  color: color-mix(in srgb, var(--accent) 95%, var(--text));
+  border-left: 3px solid color-mix(in srgb, var(--accent) 60%, var(--line));
+  overflow: hidden;
+  line-height: 1.3;
+  min-width: 0;
+}
+
+.calChipName {
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.calChipFormat {
+  font-size: 10.5px;
+  font-weight: 500;
+  color: color-mix(in srgb, var(--accent) 70%, var(--muted));
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+  margin-top: 2px;
+}
+
+.calChipFormatEmpty {
+  color: var(--muted);
+  font-style: italic;
+  text-transform: none;
+  letter-spacing: 0;
+}
+.calChip[data-status="open"] {
+  background: rgba(34, 197, 94, 0.14);
+  color: #86efac;
+  border-left-color: #22c55e;
+}
+
+.calChipMore {
+  font-size: 10px;
+  color: var(--muted);
+  font-weight: 600;
+  padding: 0 5px;
+  line-height: 1.3;
+}
+
+/* ============================================================
+ * Pannello dettaglio giorno selezionato
+ * ============================================================ */
+.calDayPanel {
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+  padding: var(--space-4) var(--space-5);
+}
+
+.calDayPanelHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+}
+
+.calDayPanelDate {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+  text-transform: capitalize;
+}
+
+.calDayPanelClose {
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  background: transparent;
+  border: 1px solid var(--line);
+  color: var(--muted);
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 12px;
+  transition: color 0.15s, border-color 0.15s;
+}
+.calDayPanelClose:hover {
+  color: var(--text);
+  border-color: color-mix(in srgb, var(--accent) 28%, var(--line));
+}
+
+.calDayEmpty {
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--muted);
+}
+
+.calDayList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.calDayItem {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-m);
+  background: var(--bg-elev);
+  color: var(--text);
+  text-decoration: none;
+  transition: border-color 0.15s, background 0.15s;
+}
+.calDayItem:hover {
+  border-color: color-mix(in srgb, var(--accent) 28%, var(--line));
+  background: color-mix(in srgb, var(--accent) 5%, var(--bg-elev));
+}
+
+.calDayItemTime {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  min-width: 48px;
+}
+
+.calDayItemBody {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.calDayItemName {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+  line-height: 1.25;
+}
+
+.calDayItemFormat {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: color-mix(in srgb, var(--accent) 75%, var(--muted));
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.calDayItemFormatEmpty {
+  color: var(--muted);
+  font-style: italic;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.calDayItemStatus {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 14%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--line));
+  color: color-mix(in srgb, var(--accent) 92%, var(--text));
+}
+.calDayItemStatus[data-status="open"] {
+  background: rgba(34, 197, 94, 0.14);
+  color: #86efac;
+  border-color: rgba(34, 197, 94, 0.35);
+}
+
+@media (max-width: 640px) {
+  .calCell {
+    min-height: 64px;
+    padding: 4px 5px 6px;
+  }
+  .calChip {
+    font-size: 10.5px;
+    padding: 1px 4px;
+  }
+}
+
+.clubHeaderRight {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-shrink: 0;
+}
+
+@media (max-width: 480px) {
+  .clubBrandText,
+  .clubBadge {
+    display: none;
+  }
 }
 
 .main {
@@ -539,6 +1322,9 @@
   min-width: 0;
   overflow: auto;
   padding: var(--space-8);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
 }
 
 @media (max-width: 768px) {
@@ -759,7 +1545,68 @@
 }
 
 .sectionStack {
-  margin-top: var(--space-6);
+  margin-top: var(--space-2);
+}
+
+/* Empty state coerente con admin/personal */
+.emptyBox {
+  border: 1px solid var(--line);
+  border-radius: var(--r-l);
+  background: var(--bg-elev);
+  padding: var(--space-10) var(--space-6);
+  text-align: center;
+}
+
+.emptyTitle {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+/* Lista piantine */
+.piantineList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-3);
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+}
+
+.piantineCard {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-5);
+  border: 1px solid var(--line);
+  border-radius: var(--r-l);
+  background: var(--bg-elev);
+  transition: border-color 0.15s, background 0.15s;
+}
+.piantineCard:hover {
+  border-color: color-mix(in srgb, var(--accent) 28%, var(--line));
+  background: color-mix(in srgb, var(--accent) 5%, var(--bg-elev));
+}
+
+.piantineCardBody {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.piantineCardName {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text);
+  letter-spacing: -0.005em;
+}
+
+.piantineCardMeta {
+  font-size: 12.5px;
+  color: var(--muted);
 }
 
 .formStack {
@@ -1248,11 +2095,9 @@
   font-weight: 500;
   line-height: 1.4;
   color: var(--text);
-  background: linear-gradient(165deg, #1e2438 0%, #12151f 100%);
-  border: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
-  box-shadow:
-    0 16px 40px rgba(0, 0, 0, 0.45),
-    inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  background: var(--bg-elev);
+  border: 1px solid var(--line);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
   animation: clubToastEnter 0.35s ease-out both;
   box-sizing: border-box;
 }

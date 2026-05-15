@@ -19,6 +19,7 @@ export function TavoliClient({
   canManageVenueTables,
 }: Props) {
   const router = useRouter();
+  const [showAddForm, setShowAddForm] = useState(false);
   const [newTableCode, setNewTableCode] = useState("");
   const [newTableName, setNewTableName] = useState("");
   const [addingTable, setAddingTable] = useState(false);
@@ -52,6 +53,7 @@ export function TavoliClient({
       if (data?.ok) {
         setNewTableCode("");
         setNewTableName("");
+        setShowAddForm(false);
         router.refresh();
         return;
       }
@@ -105,112 +107,41 @@ export function TavoliClient({
             display: "flex",
             flexWrap: "wrap",
             alignItems: "center",
+            justifyContent: "space-between",
             gap: "var(--space-3)",
-            marginBottom: "var(--space-3)",
+            marginBottom: "var(--space-4)",
           }}
         >
           <h2 className={styles.cardTitle} style={{ margin: 0 }}>
             Struttura tavoli
           </h2>
-          <span
-            className="small"
-            style={{
-              padding: "2px 10px",
-              borderRadius: 999,
-              border: "1px solid var(--line)",
-              color: "var(--muted)",
-              fontWeight: 600,
-              letterSpacing: "0.04em",
-            }}
-          >
-            Tutti i tavoli
-          </span>
+          {canManageVenueTables ? (
+            <button
+              type="button"
+              className={styles.pageCta}
+              onClick={() => setShowAddForm((v) => !v)}
+              aria-expanded={showAddForm}
+            >
+              <span aria-hidden style={{ fontSize: 16, lineHeight: 1, fontWeight: 700 }}>
+                {showAddForm ? "−" : "＋"}
+              </span>
+              <span>{showAddForm ? "Annulla" : "Nuovo tavolo"}</span>
+            </button>
+          ) : null}
         </div>
-        <p className={styles.pageDesc} style={{ marginBottom: "var(--space-3)" }}>
-          Elenco di tutti i tavoli del club (per sede e senza sede). Per lo stato live e la piantina usa la sezione
-          Serate.
-        </p>
-        {sortedTables.length === 0 ? (
-          <p className={styles.pageDesc}>
-            Nessun tavolo in elenco.{" "}
-            {canManageVenueTables
-              ? "Puoi aggiungere un tavolo senza sede con il modulo qui sotto."
-              : "Serve un ruolo owner o manager per crearli."}
-          </p>
-        ) : null}
-        {deleteTableError && (
-          <p style={{ color: "var(--error, #ef4444)", fontSize: 14, marginBottom: "var(--space-3)" }}>
-            {deleteTableError}
-          </p>
-        )}
-        {sortedTables.length > 0 ? (
-          <div style={{ overflowX: "auto" }}>
-            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 14 }}>
-              <thead>
-                <tr style={{ textAlign: "left", borderBottom: "1px solid var(--line)" }}>
-                  <th style={{ padding: "var(--space-2)" }}>Tavolo</th>
-                  {canManageVenueTables ? (
-                    <th style={{ padding: "var(--space-2)", textAlign: "right", whiteSpace: "nowrap" }}>
-                      Azioni
-                    </th>
-                  ) : null}
-                </tr>
-              </thead>
-              <tbody>
-                {sortedTables.map((t) => {
-                  const resN = reservationCountByTableId[t.id] ?? 0;
-                  const blocked = resN > 0;
-                  return (
-                    <tr key={t.id} style={{ borderBottom: "1px solid var(--line)" }}>
-                      <td style={{ padding: "var(--space-2)" }}>
-                        <strong>{t.code}</strong>
-                        {t.name ? <span style={{ color: "var(--muted)" }}> — {t.name}</span> : null}
-                        {blocked ? (
-                          <span className="small" style={{ display: "block", marginTop: 4, color: "var(--muted)" }}>
-                            {resN === 1
-                              ? "1 prenotazione attiva — eliminazione disabilitata"
-                              : `${resN} prenotazioni attive — eliminazione disabilitata`}
-                          </span>
-                        ) : null}
-                      </td>
-                      {canManageVenueTables ? (
-                        <td style={{ padding: "var(--space-2)", textAlign: "right", verticalAlign: "top" }}>
-                          <button
-                            type="button"
-                            className="btn small"
-                            disabled={blocked || deletingTableId === t.id}
-                            title={
-                              blocked
-                                ? `Ci sono ${resN} prenotazione/i attive (non annullate) su questo tavolo`
-                                : "Elimina tavolo"
-                            }
-                            onClick={() => handleDeleteTable(t.id)}
-                          >
-                            {deletingTableId === t.id ? "…" : "Elimina"}
-                          </button>
-                        </td>
-                      ) : null}
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        ) : null}
-      </section>
 
-      {canManageVenueTables && (
-        <section>
-          <h2 className={styles.cardTitle} style={{ marginBottom: "var(--space-3)" }}>
-            Aggiungi tavolo
-          </h2>
-          <p className={styles.pageDesc} style={{ marginBottom: "var(--space-3)" }}>
-            Crea un tavolo a livello club (nessuna sede). Puoi usarlo nello stato live delle serate.
-          </p>
+        {showAddForm && canManageVenueTables ? (
           <form
             onSubmit={handleAddManualTable}
             className={styles.formStack}
-            style={{ maxWidth: "24rem", marginTop: 0 }}
+            style={{
+              maxWidth: "28rem",
+              marginBottom: "var(--space-5)",
+              padding: "var(--space-4)",
+              border: "1px solid var(--line)",
+              borderRadius: "var(--r-m)",
+              background: "var(--surface)",
+            }}
           >
             <div className={styles.field}>
               <label className={styles.fieldLabel} htmlFor="manual-table-code">
@@ -223,6 +154,7 @@ export function TavoliClient({
                 onChange={(e) => setNewTableCode(e.target.value)}
                 placeholder="es. T12"
                 required
+                autoFocus
               />
             </div>
             <div className={styles.field}>
@@ -237,14 +169,158 @@ export function TavoliClient({
               />
             </div>
             {addTableError && (
-              <p style={{ color: "var(--error, #ef4444)", fontSize: 14 }}>{addTableError}</p>
+              <p style={{ color: "#f8b4b4", fontSize: 13, margin: 0 }}>{addTableError}</p>
             )}
-            <button type="submit" className="btn primary" disabled={addingTable}>
-              {addingTable ? "Creazione…" : "Crea tavolo"}
-            </button>
+            <div style={{ display: "flex", gap: "var(--space-2)" }}>
+              <button type="submit" className={styles.pageCta} disabled={addingTable}>
+                {addingTable ? "…" : "Crea tavolo"}
+              </button>
+              <button
+                type="button"
+                className={styles.btnGhost}
+                onClick={() => {
+                  setShowAddForm(false);
+                  setNewTableCode("");
+                  setNewTableName("");
+                  setAddTableError(null);
+                }}
+                disabled={addingTable}
+              >
+                Annulla
+              </button>
+            </div>
           </form>
-        </section>
-      )}
+        ) : null}
+
+        {deleteTableError && (
+          <p style={{ color: "#f8b4b4", fontSize: 13, marginBottom: "var(--space-3)" }}>
+            {deleteTableError}
+          </p>
+        )}
+
+        {sortedTables.length === 0 ? (
+          <div
+            style={{
+              padding: "var(--space-8) var(--space-6)",
+              textAlign: "center",
+              border: "1px solid var(--line)",
+              borderRadius: "var(--r-l)",
+              background: "var(--bg-elev)",
+              color: "var(--muted)",
+            }}
+          >
+            <p style={{ margin: 0, fontWeight: 600, color: "var(--text)", fontSize: 15 }}>
+              Nessun tavolo
+            </p>
+          </div>
+        ) : (
+          <div
+            style={{
+              border: "1px solid var(--line)",
+              borderRadius: "var(--r-l)",
+              background: "var(--bg-elev)",
+              overflowX: "auto",
+            }}
+          >
+            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 14 }}>
+              <thead>
+                <tr>
+                  <th
+                    style={{
+                      textAlign: "left",
+                      padding: "10px var(--space-4)",
+                      fontWeight: 600,
+                      color: "var(--muted)",
+                      fontSize: 12,
+                      textTransform: "uppercase",
+                      letterSpacing: "0.03em",
+                      borderBottom: "1px solid var(--line)",
+                    }}
+                  >
+                    Tavolo
+                  </th>
+                  {canManageVenueTables ? (
+                    <th
+                      style={{
+                        textAlign: "right",
+                        padding: "10px var(--space-4)",
+                        fontWeight: 600,
+                        color: "var(--muted)",
+                        fontSize: 12,
+                        textTransform: "uppercase",
+                        letterSpacing: "0.03em",
+                        borderBottom: "1px solid var(--line)",
+                        whiteSpace: "nowrap",
+                        width: "1%",
+                      }}
+                    >
+                      Azioni
+                    </th>
+                  ) : null}
+                </tr>
+              </thead>
+              <tbody>
+                {sortedTables.map((t, i) => {
+                  const resN = reservationCountByTableId[t.id] ?? 0;
+                  const blocked = resN > 0;
+                  const isLast = i === sortedTables.length - 1;
+                  return (
+                    <tr key={t.id}>
+                      <td
+                        style={{
+                          padding: "10px var(--space-4)",
+                          borderBottom: isLast ? "none" : "1px solid var(--line)",
+                          color: "var(--text)",
+                        }}
+                      >
+                        <strong style={{ fontWeight: 600 }}>{t.code}</strong>
+                        {t.name ? <span style={{ color: "var(--muted)" }}> — {t.name}</span> : null}
+                        {blocked ? (
+                          <span
+                            style={{
+                              display: "block",
+                              marginTop: 3,
+                              color: "var(--muted)",
+                              fontSize: 12,
+                            }}
+                          >
+                            {resN === 1 ? "1 prenotazione attiva" : `${resN} prenotazioni attive`}
+                          </span>
+                        ) : null}
+                      </td>
+                      {canManageVenueTables ? (
+                        <td
+                          style={{
+                            padding: "10px var(--space-4)",
+                            textAlign: "right",
+                            verticalAlign: "top",
+                            borderBottom: isLast ? "none" : "1px solid var(--line)",
+                          }}
+                        >
+                          <button
+                            type="button"
+                            className={styles.btnGhost}
+                            disabled={blocked || deletingTableId === t.id}
+                            title={
+                              blocked
+                                ? `${resN} prenotazione/i attive — eliminazione disabilitata`
+                                : "Elimina tavolo"
+                            }
+                            onClick={() => handleDeleteTable(t.id)}
+                            style={{ padding: "6px 12px", fontSize: 12.5 }}
+                          >
+                            {deletingTableId === t.id ? "…" : "Elimina"}
+                          </button>
+                        </td>
+                      ) : null}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
     </div>
   );
 }

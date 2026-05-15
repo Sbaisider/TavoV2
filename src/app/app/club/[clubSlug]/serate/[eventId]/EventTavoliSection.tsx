@@ -1002,8 +1002,9 @@ export function EventTavoliSection({
                   aria-label="Pagamento per pax"
                   className={`${styles.card} ${styles.serataEventDetailCard} ${styles.serataReservationShell} ${styles.serataModalDarkScroll}`}
                   style={{
-                    flex: "1 1 22rem",
-                    maxWidth: "min(24rem, 100%)",
+                    // Allineato al form prenotazione: stesso flex-basis e max-width
+                    flex: "1 1 20rem",
+                    maxWidth: "min(40rem, 100%)",
                     width: "100%",
                     maxHeight: "min(90vh, 720px)",
                     overflowY: "auto",

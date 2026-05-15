@@ -1119,7 +1119,12 @@ export const FloorPlanTemplateEditor = forwardRef<FloorPlanTemplateEditorHandle,
           ) : null}
           {saveError && <span style={{ color: "var(--error, #f87171)", fontSize: 12 }}>{saveError}</span>}
           {activeTool === "polygon" || polygonDrawingPoints ? (
-            <span className={styles.workspaceHint}>Invio o doppio click: chiudi • Esc: annulla • Alt+click edge: nuovo vertice</span>
+            <span
+              className={styles.workspaceHint}
+              title="Invio o doppio click: chiudi • Esc: annulla • Alt+click edge: nuovo vertice"
+            >
+              Poligono attivo
+            </span>
           ) : null}
         </div>
 
@@ -1531,30 +1536,18 @@ export const FloorPlanTemplateEditor = forwardRef<FloorPlanTemplateEditorHandle,
       </section>
 
       <aside className={styles.inspector}>
-        <div className={styles.panelTitle}>Inspector</div>
-        <div className={styles.panelSubtle}>Properties panel contestuale</div>
         {!selectedObject && selectedPanel !== "background" && (
           <div className={styles.section}>
-            <div className={styles.sectionLabel}>Layout</div>
-            <div className={styles.row}>
-              <div>
-                <label className={styles.fieldLabel}>Canvas W</label>
-                <input className={styles.fieldInput} value={doc.canvas.w} readOnly />
-              </div>
-              <div>
-                <label className={styles.fieldLabel}>Canvas H</label>
-                <input className={styles.fieldInput} value={doc.canvas.h} readOnly />
-              </div>
-            </div>
+            <div className={styles.sectionLabel}>Nessuna selezione</div>
+            <p style={{ fontSize: 12, color: "var(--muted)", margin: 0, lineHeight: 1.5 }}>
+              Seleziona un oggetto sul canvas o uno strumento dalla toolbar.
+            </p>
           </div>
         )}
 
         {selectedPanel === "background" && (
           <div className={styles.section}>
-            <div className={styles.sectionLabel}>Background</div>
-            <span className={styles.backgroundBadge}>
-              {doc.background.url ? "Background presente" : "Nessun background"}
-            </span>
+            <div className={styles.sectionLabel}>Sfondo</div>
             <div className={styles.backgroundActions}>
               <button type="button" className="btn small" onClick={() => bgFileInputRef.current?.click()}>
                 Carica background

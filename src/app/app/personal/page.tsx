@@ -2,7 +2,12 @@ import Link from "next/link";
 import { requireSession } from "@/lib/auth";
 import * as userTenantsRepo from "@/repos/userTenants.repo";
 import * as tenantsRepo from "@/repos/tenants.repo";
+import { sqliteDb } from "@/db";
 import styles from "../app.module.css";
+import personalStyles from "./personal.module.css";
+
+/** Dati freschi a ogni render: i contatori riflettono lo stato corrente. */
+export const dynamic = "force-dynamic";
 
 /* ============================================================ Icons */
 
@@ -22,16 +27,7 @@ function IconArrowRight() {
   );
 }
 
-function IconSparkle() {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" aria-hidden>
-      <path d="M12 3l1.8 5.4L19 10l-5.2 1.6L12 17l-1.8-5.4L5 10l5.2-1.6L12 3z" fill="currentColor" opacity="0.85" />
-      <path d="M18.5 14l.9 2.6L22 17.5l-2.6.9L18.5 21l-.9-2.6L15 17.5l2.6-.9L18.5 14z" fill="currentColor" opacity="0.55" />
-    </svg>
-  );
-}
-
-/* ============================================================ Page */
+/* ============================================================ Helpers */
 
 function getInitials(name: string): string {
   if (!name) return "?";
@@ -50,9 +46,23 @@ function getGreeting(): string {
 }
 
 /**
- * Customer Area: spazio personale dell'utente.
- * Layout B2C-friendly: hero personalizzato, featured card grande sulla vetrina
- * discoteche, grid secondaria di strumenti.
+ * Conta le liste PR a cui l'utente fa parte (entries con user_id, distinct per pr_list_id).
+ */
+function countUserLists(userId: string): number {
+  try {
+    const row = sqliteDb
+      .prepare(`SELECT COUNT(DISTINCT pr_list_id) AS n FROM pr_list_entries WHERE user_id = ?`)
+      .get(userId) as { n?: number } | undefined;
+    return row?.n ?? 0;
+  } catch {
+    return 0;
+  }
+}
+
+/**
+ * Panoramica Customer Area: hero personalizzato + contatori dati personali
+ * (es. numero liste) + eventuale CTA affiliazione se l'utente non ha ancora
+ * un club collegato.
  */
 export default async function PersonalWorkspacePage() {
   const session = await requireSession();
@@ -69,17 +79,14 @@ export default async function PersonalWorkspacePage() {
   const firstName = session.name?.split(" ")[0] || null;
   const initials = getInitials(session.name ?? session.email ?? "?");
   const greeting = getGreeting();
+  const listsCount = countUserLists(session.uid);
 
   return (
-    <main className={styles.personalPage}>
+    <div className={styles.personalPage}>
       {/* Halo amber soft decorativo in alto */}
       <div className={styles.personalHalo} aria-hidden />
 
       <div className={styles.personalContainer}>
-        <Link href="/app" className={styles.personalBackLink}>
-          <span aria-hidden>←</span> Torna all&apos;hub
-        </Link>
-
         {/* ============== Hero personalizzato ============== */}
         <header className={styles.personalHero}>
           <div className={styles.personalHeroLeft}>
@@ -87,55 +94,21 @@ export default async function PersonalWorkspacePage() {
               {initials}
             </span>
             <div className={styles.personalHeroText}>
-              <span className={styles.personalHeroEyebrow}>
-                <IconSparkle />
-                <span>Customer Area</span>
-              </span>
               <h1 className={styles.personalHeroTitle}>
                 {greeting}{firstName ? `, ${firstName}` : ""}
               </h1>
-              <p className={styles.personalHeroLead}>
-                Cosa vuoi fare oggi?
-              </p>
             </div>
           </div>
         </header>
 
-        {/* ============== Featured: Esplora discoteche (hero card) ============== */}
-        <Link href="/app/personal/vetrina" className={styles.personalFeatured}>
-          <div className={styles.personalFeaturedDecor} aria-hidden>
-            <span className={styles.personalFeaturedOrb1} />
-            <span className={styles.personalFeaturedOrb2} />
-            <span className={styles.personalFeaturedOrb3} />
-            <span className={styles.personalFeaturedDot1} />
-            <span className={styles.personalFeaturedDot2} />
-            <span className={styles.personalFeaturedDot3} />
-          </div>
-          <div className={styles.personalFeaturedContent}>
-            <span className={styles.personalFeaturedBadge}>
-              <span className={styles.personalFeaturedBadgeDot} />
-              In vetrina
-            </span>
-            <h2 className={styles.personalFeaturedTitle}>Scopri i locali su Tavò</h2>
-            <p className={styles.personalFeaturedLead}>
-              Esplora club ed eventi pubblici, salva i tuoi preferiti e segui le serate dei
-              locali che ti piacciono di più.
-            </p>
-            <span className={styles.personalFeaturedCta}>
-              Apri la vetrina
-              <span className={styles.personalFeaturedCtaArrow} aria-hidden>
-                <IconArrowRight />
-              </span>
-            </span>
-          </div>
-          <div className={styles.personalFeaturedIcon} aria-hidden>
-            <img
-              src="/brand/tavo-logo.png"
-              alt=""
-              className={styles.personalFeaturedLogo}
-            />
-          </div>
-        </Link>
+        {/* ============== Card dati personali ============== */}
+        <section className={personalStyles.statGrid} aria-label="Statistiche personali">
+          <Link href="/app/personal/liste" className={personalStyles.statCard}>
+            <span className={personalStyles.statCardTitle}>Liste</span>
+            <span className={personalStyles.statCardValue}>{listsCount}</span>
+            <span className={personalStyles.statCardHint}>Liste a cui fai parte</span>
+          </Link>
+        </section>
 
         {/* ============== CTA Affiliazione (solo se no club) ============== */}
         {!hasClub && (
@@ -156,6 +129,6 @@ export default async function PersonalWorkspacePage() {
         )}
 
       </div>
-    </main>
+    </div>
   );
 }

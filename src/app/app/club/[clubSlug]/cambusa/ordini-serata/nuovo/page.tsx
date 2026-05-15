@@ -9,7 +9,7 @@ type Props = {
 
 /**
  * Composer ordine (UI in implementazione). Contesto obbligatorio: `reservationId` (prenotazione serata).
- * `eventId` opzionale ma consigliato (stesso URL usato da Cambusa e da Serate).
+ * `eventId` opzionale ma consigliato (stesso URL usato da Ordini e da Serate).
  */
 export default async function ClubOrderComposerPage({ params, searchParams }: Props) {
   const { clubSlug } = await params;
@@ -29,7 +29,7 @@ export default async function ClubOrderComposerPage({ params, searchParams }: Pr
           prevista la creazione su tavolo generico senza prenotazione.
         </p>
         <p className={styles.pageDesc}>
-          Da <strong>Cambusa</strong> scegli la prenotazione in Ordini serata; da <strong>Serate</strong> usa «Crea
+          Da <strong>Ordini</strong> scegli la prenotazione in Ordini serata; da <strong>Serate</strong> usa «Crea
           ordine» sulla prenotazione nell&apos;elenco.
         </p>
         <nav style={{ marginTop: "var(--space-6)", display: "flex", gap: "var(--space-4)", flexWrap: "wrap" }}>
@@ -63,8 +63,8 @@ export default async function ClubOrderComposerPage({ params, searchParams }: Pr
             · ordine <code>{orderId}</code>
           </>
         ) : null}
-        . Tavolo e ospite derivano dalla prenotazione; stesso dominio ordini se arrivi da Cambusa o da Serate. Alla
-        creazione della bozza il sistema registra <strong>origine UI</strong> (contesto Cambusa/Serate) e{" "}
+        . Tavolo e ospite derivano dalla prenotazione; stesso dominio ordini se arrivi da Ordini o da Serate. Alla
+        creazione della bozza il sistema registra <strong>origine UI</strong> (contesto Ordini/Serate) e{" "}
         <strong>creatore</strong> (utente autenticato), separatamente e senza input manuale.
       </p>
       <nav style={{ marginTop: "var(--space-6)", display: "flex", gap: "var(--space-4)", flexWrap: "wrap" }}>

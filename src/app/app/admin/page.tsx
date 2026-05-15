@@ -32,7 +32,7 @@ export default async function AdminDashboardPage() {
 
   const cards: Array<{ href: string; title: string; value: number }> = [
     { href: "/app/admin/affiliations", title: "Richieste di affiliazione", value: pendingAffiliations },
-    { href: "/app/admin/floorplan-requests", title: "Richieste piantina", value: pendingFloorplanRequests },
+    { href: "/app/admin/piantine?tab=richieste", title: "Richieste piantina", value: pendingFloorplanRequests },
     { href: "/app/admin/clubs", title: "Club affiliati", value: affiliatedClubs },
     { href: "/app/admin/users", title: "Utenti", value: totalUsers },
   ];

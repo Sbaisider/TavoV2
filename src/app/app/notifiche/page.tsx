@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import appStyles from "../app.module.css";
 import styles from "./notifiche.module.css";
+import { BackLink } from "../BackLink";
 
 type Notification = {
   id: string;
@@ -80,6 +81,40 @@ function IconReject() {
   );
 }
 
+/* ===== Icone filtro stato (Tutte / Non letti / Letti) ===== */
+
+function IconAll() {
+  // Tutte = lista completa
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden>
+      <path d="M8 6h13M8 12h13M8 18h13" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+      <circle cx="4" cy="6" r="1.4" fill="currentColor" />
+      <circle cx="4" cy="12" r="1.4" fill="currentColor" />
+      <circle cx="4" cy="18" r="1.4" fill="currentColor" />
+    </svg>
+  );
+}
+
+function IconUnreadDot() {
+  // Non letti = dot accent ben visibile
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden>
+      <circle cx="12" cy="12" r="4.5" fill="currentColor" />
+      <circle cx="12" cy="12" r="8" stroke="currentColor" strokeWidth="1.4" opacity="0.45" />
+    </svg>
+  );
+}
+
+function IconReadCheck() {
+  // Letti = doppia spunta
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden>
+      <path d="M2 13l4 4 8-8" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M10 17l1.5 1.5L22 8" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
 function NotifIcon({ type }: { type: string }) {
   if (type === "affiliation_approved") {
     return (
@@ -121,8 +156,7 @@ export default function NotifichePage() {
   const [markingId, setMarkingId] = useState<string | null>(null);
   const [readFilter, setReadFilter] = useState<ReadFilter>("all");
   const [searchQuery, setSearchQuery] = useState("");
-  const [dateFrom, setDateFrom] = useState("");
-  const [dateTo, setDateTo] = useState("");
+  const [dateSingle, setDateSingle] = useState("");
 
   useEffect(() => {
     let cancelled = false;
@@ -144,13 +178,9 @@ export default function NotifichePage() {
 
   const filtered = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    let effFrom = dateFrom;
-    let effTo = dateTo;
-    if (effFrom && effTo && effFrom > effTo) {
-      [effFrom, effTo] = [effTo, effFrom];
-    }
-    const fromTs = effFrom ? parseLocalDateStart(effFrom) : null;
-    const toTs = effTo ? localDayEndTs(effTo) : null;
+    // Singola data: mostra solo le notifiche di quel giorno (intera giornata locale).
+    const fromTs = dateSingle ? parseLocalDateStart(dateSingle) : null;
+    const toTs = dateSingle ? localDayEndTs(dateSingle) : null;
 
     return list.filter((n) => {
       if (readFilter === "unread" && n.readAt) return false;
@@ -167,13 +197,12 @@ export default function NotifichePage() {
 
       return true;
     });
-  }, [list, readFilter, searchQuery, dateFrom, dateTo]);
+  }, [list, readFilter, searchQuery, dateSingle]);
 
   function resetFilters() {
     setReadFilter("all");
     setSearchQuery("");
-    setDateFrom("");
-    setDateTo("");
+    setDateSingle("");
   }
 
   async function markRead(id: string) {
@@ -198,29 +227,18 @@ export default function NotifichePage() {
       <section className={`section ${styles.section}`}>
         <div className={`container ${styles.containerWide}`}>
           <div className={styles.wrap}>
-            <Link href="/app" className={styles.back}>
-              <span aria-hidden>←</span>
-              Torna all&apos;hub
-            </Link>
+            <BackLink className={styles.backSpacing} />
 
             <div className={styles.inbox}>
               <header className={styles.inboxHeader}>
                 <div className={styles.inboxHeaderMain}>
-                  <p className={styles.kicker}>Inbox piattaforma</p>
                   <h1 className={styles.title}>Centro notifiche</h1>
                 </div>
-                {!loading && list.length > 0 ? (
+                {!loading && unreadCount > 0 ? (
                   <div className={styles.inboxHeaderAside}>
-                    <span className={styles.statTotal}>
-                      {list.length === 1 ? "1 messaggio" : `${list.length} messaggi`}
+                    <span className={styles.badgeUnread}>
+                      {unreadCount === 1 ? "1 non letto" : `${unreadCount} non letti`}
                     </span>
-                    {unreadCount > 0 ? (
-                      <span className={styles.badgeUnread}>
-                        {unreadCount === 1 ? "1 non letto" : `${unreadCount} non letti`}
-                      </span>
-                    ) : (
-                      <span className={styles.badgeAllRead}>Tutti letti</span>
-                    )}
                   </div>
                 ) : null}
               </header>
@@ -243,90 +261,77 @@ export default function NotifichePage() {
                 ) : (
                   <>
                     <div className={styles.filterBar}>
-                      <div className={styles.filterRow}>
-                        <span className={styles.filterLabel} id="notif-filter-read-label">
-                          Stato
-                        </span>
-                        <div
-                          className={styles.segmentGroup}
-                          role="group"
-                          aria-labelledby="notif-filter-read-label"
-                        >
-                          <button
-                            type="button"
-                            className={`${styles.segment} ${readFilter === "all" ? styles.segmentActive : ""}`}
-                            aria-pressed={readFilter === "all"}
-                            onClick={() => setReadFilter("all")}
+                      {/* Riga 1: Cerca (largo) + Stato (segmenti) sulla stessa linea */}
+                      <div className={styles.filterTopRow}>
+                        <div className={styles.searchCell}>
+                          <label className={styles.filterLabel} htmlFor="notif-search">
+                            Cerca
+                          </label>
+                          <input
+                            id="notif-search"
+                            type="search"
+                            className={styles.searchInput}
+                            value={searchQuery}
+                            onChange={(e) => setSearchQuery(e.target.value)}
+                            placeholder="Titolo o testo del messaggio…"
+                            autoComplete="off"
+                          />
+                        </div>
+                        <div className={styles.statusCell}>
+                          <span className={styles.filterLabel} id="notif-filter-read-label">
+                            Stato
+                          </span>
+                          <div
+                            className={styles.segmentGroup}
+                            role="group"
+                            aria-labelledby="notif-filter-read-label"
                           >
-                            Tutte
-                          </button>
-                          <button
-                            type="button"
-                            className={`${styles.segment} ${readFilter === "unread" ? styles.segmentActive : ""}`}
-                            aria-pressed={readFilter === "unread"}
-                            onClick={() => setReadFilter("unread")}
-                          >
-                            Non letti
-                          </button>
-                          <button
-                            type="button"
-                            className={`${styles.segment} ${readFilter === "read" ? styles.segmentActive : ""}`}
-                            aria-pressed={readFilter === "read"}
-                            onClick={() => setReadFilter("read")}
-                          >
-                            Letti
-                          </button>
+                            <button
+                              type="button"
+                              className={`${styles.segment} ${styles.segmentIcon} ${readFilter === "all" ? styles.segmentActive : ""}`}
+                              aria-pressed={readFilter === "all"}
+                              onClick={() => setReadFilter("all")}
+                              aria-label="Tutte"
+                              title="Tutte"
+                            >
+                              <IconAll />
+                            </button>
+                            <button
+                              type="button"
+                              className={`${styles.segment} ${styles.segmentIcon} ${readFilter === "unread" ? styles.segmentActive : ""}`}
+                              aria-pressed={readFilter === "unread"}
+                              onClick={() => setReadFilter("unread")}
+                              aria-label="Non letti"
+                              title="Non letti"
+                            >
+                              <IconUnreadDot />
+                            </button>
+                            <button
+                              type="button"
+                              className={`${styles.segment} ${styles.segmentIcon} ${readFilter === "read" ? styles.segmentActive : ""}`}
+                              aria-pressed={readFilter === "read"}
+                              onClick={() => setReadFilter("read")}
+                              aria-label="Letti"
+                              title="Letti"
+                            >
+                              <IconReadCheck />
+                            </button>
+                          </div>
                         </div>
                       </div>
 
+                      {/* Riga 2: Data (singolo input) */}
                       <div className={`${styles.filterRow} ${styles.filterRowFull}`}>
-                        <label className={styles.filterLabel} htmlFor="notif-search">
-                          Cerca
+                        <label className={styles.filterLabel} htmlFor="notif-date">
+                          Data
                         </label>
                         <input
-                          id="notif-search"
-                          type="search"
-                          className={styles.searchInput}
-                          value={searchQuery}
-                          onChange={(e) => setSearchQuery(e.target.value)}
-                          placeholder="Titolo o testo del messaggio…"
-                          autoComplete="off"
+                          id="notif-date"
+                          type="date"
+                          className={styles.dateInput}
+                          value={dateSingle}
+                          onChange={(e) => setDateSingle(e.target.value)}
                         />
-                      </div>
-
-                      <div className={`${styles.filterRow} ${styles.filterRowFull}`}>
-                        <span className={styles.filterLabel} id="notif-filter-dates-label">
-                          Data
-                        </span>
-                        <div
-                          className={styles.dateRange}
-                          role="group"
-                          aria-labelledby="notif-filter-dates-label"
-                        >
-                          <div className={styles.dateField}>
-                            <label htmlFor="notif-date-from">Dal</label>
-                            <input
-                              id="notif-date-from"
-                              type="date"
-                              className={styles.dateInput}
-                              value={dateFrom}
-                              onChange={(e) => setDateFrom(e.target.value)}
-                            />
-                          </div>
-                          <span className={styles.dateSep} aria-hidden>
-                            —
-                          </span>
-                          <div className={styles.dateField}>
-                            <label htmlFor="notif-date-to">Al</label>
-                            <input
-                              id="notif-date-to"
-                              type="date"
-                              className={styles.dateInput}
-                              value={dateTo}
-                              onChange={(e) => setDateTo(e.target.value)}
-                            />
-                          </div>
-                        </div>
                       </div>
 
                       {filtered.length < list.length ? (
@@ -339,12 +344,6 @@ export default function NotifichePage() {
                     {filtered.length === 0 ? (
                       <div className={`${styles.empty} ${styles.emptyNoTopRule}`}>
                         <p style={{ margin: 0, fontWeight: 600, color: "var(--text)" }}>Nessun risultato</p>
-                        <p style={{ margin: "var(--space-2) 0 0", fontSize: 14 }}>
-                          Nessun messaggio corrisponde ai filtri selezionati.
-                        </p>
-                        <button type="button" className={styles.resetFilters} onClick={resetFilters}>
-                          Reimposta filtri
-                        </button>
                       </div>
                     ) : (
                       <ul className={styles.feedList}>

@@ -341,6 +341,15 @@ Cancelled
 ### 8.6 Una sola Open per club
 Per ogni club può esistere **al massimo una serata Open**.
 
+### 8.6.1 Una sola serata per giorno (target discoteche)
+Aggiornato 2026-05-15 (Step 14.G).
+Per ogni club può esistere **al massimo una serata** con stato `Scheduled` o `Open` nello **stesso giorno** (fuso Europe/Rome).
+
+- Vincolo enforced lato service in `createEvent`: errore `EVENT_DAY_TAKEN`, HTTP 409.
+- Eventi `Draft` e `Cancelled` non sono considerati conflitti.
+- Day-key normalizzata in Europe/Rome → un evento che parte alle 02:00 ora locale del 16/05 viene contato come "16 maggio" anche se in UTC è il 15.
+- **Modulare**: configurabile via flag `EVENT_RULES.oneEventPerDayPerTenant` in `src/lib/events/rules.ts`. Quando Tavò supporterà casi che richiedono più eventi/giorno (es. aperitivo + serata, festival multi-day, after-party) basta cambiare il flag, oppure spostarlo in DB come colonna `tenants.rules_json` per consentire override per club.
+
 ### 8.7 Apertura e chiusura serata
 Solo:
 - Owner
@@ -404,7 +413,7 @@ La UI si adatta per privilegiare il lavoro operativo in tempo reale:
 ### 9.3 Impatto sui ruoli
 - Owner/Manager vedono una dashboard più live
 - Cameriere vede piantina live e comande
-- Cambusa vede ordini e beverage live
+- Ordini vede ordini e beverage live
 - Cassa vede check-in live
 - PR vede la propria lista live
 
@@ -631,7 +640,7 @@ fa redirect o rendering iniziale diverso a seconda del ruolo.
 - Owner/Manager → dashboard club
 - PR → area PR / my-list
 - Cameriere → area servizio live
-- Cambusa → area cambusa
+- Ordini → area cambusa
 - Cassa → area cassa
 
 ### 14.5 Tutti possono vedere la serata corrente/prossima
@@ -680,7 +689,7 @@ Può:
 
 Non può vedere altro.
 
-### 15.5 Cambusa
+### 15.5 Ordini
 Può:
 - vedere menu beverage
 - vedere piantina live
@@ -714,7 +723,7 @@ Usano la **console gestionale completa**, desktop-first ma responsive.
 ### 16.3 Ruoli operativi
 Le UI di:
 - Cameriere
-- Cambusa
+- Ordini
 - Cassa
 - PR
 
@@ -727,7 +736,7 @@ Interfaccia focalizzata su:
 - tavoli
 - comande
 
-### 16.5 Cambusa
+### 16.5 Ordini
 Interfaccia focalizzata su:
 - comande in arrivo
 - stato ordini
@@ -815,11 +824,11 @@ Questa parte andrà raffinata tecnicamente in fase di modellazione dettagliata, 
 ## 19. Notifiche push V1
 
 Le notifiche push V1 sono previste per:
-- Cambusa
+- Ordini
 - Cameriere
 - Manager
 
-### 19.1 Cambusa
+### 19.1 Ordini
 Riceve push per:
 - nuove comande
 - aggiornamenti ordini
@@ -856,7 +865,7 @@ Carico magazzino centrale
 ↓
 Distribuzione interna manuale
    ├→ Bar
-   └→ Cambusa
+   └→ Ordini
 ↓
 Uso durante la serata
 ↓
@@ -920,8 +929,8 @@ Serve a evitare errori di stock dovuti a riconoscimenti OCR errati.
 La distribuzione dal centrale a bar e cambusa è **manuale per prodotto**.
 
 Esempio:
-- Belvedere 6L → Cambusa: 6
-- Red Bull → Cambusa: 24
+- Belvedere 6L → Ordini: 6
+- Red Bull → Ordini: 24
 - Moët → Bar: 12
 
 ### 22.2 Nessun preset iniziale
@@ -1001,15 +1010,15 @@ Il cameriere, dalla piantina live, può aggiungere comande ai tavoli.
 ```text
 Cameriere crea comanda
 ↓
-Cambusa riceve notifica
+Ordini riceve notifica
 ↓
-Cambusa accetta / rifiuta
+Ordini accetta / rifiuta
 ↓
 Cameriere riceve stato
 ```
 
 ### 25.3 Impatto su stock
-Le comande accettate generano consumo lato Cambusa, non lato Magazzino centrale.
+Le comande accettate generano consumo lato Ordini, non lato Magazzino centrale.
 
 ---
 
@@ -1018,7 +1027,7 @@ Le comande accettate generano consumo lato Cambusa, non lato Magazzino centrale.
 ### 26.1 Regola generale
 Tutte le statistiche e i consumi devono salvarsi in tempo reale o essere derivabili in modo affidabile dai dati real-time.
 
-### 26.2 Cambusa
+### 26.2 Ordini
 La cambusa registra il consumo **durante la serata**.
 
 Flusso:
@@ -1216,7 +1225,7 @@ Questa sezione serve come checklist mentale veloce.
 49. Categorie prodotto obbligatorie  
 50. Unità di misura singola per prodotto  
 51. Modalità Serata Live attiva quando evento è Open  
-52. Push V1 per Cambusa, Cameriere e Manager  
+52. Push V1 per Ordini, Cameriere e Manager  
 53. Admin Tavò V1 con Dashboard, Affiliazioni, Club, Utenti, Piantine richieste, Piantine/Admin editor
 
 ---
@@ -1332,6 +1341,63 @@ Tavò V1, secondo questa specifica, non è un semplice pannello admin ma un sist
 
 La cosa più importante è questa:
 **le decisioni qui dentro vanno considerate vincolanti finché non vengono sostituite esplicitamente.**
+
+---
+
+## 35. Aggiornamento sprint 2026-05-15 (Step 14)
+
+Questa sezione riassume le modifiche strutturali introdotte nello sprint del 2026-05-15. Fa fede su quanto specificato sopra dove c'è discordanza; vedi `docs/IMPLEMENTATION_ROADMAP.md` Step 14 per dettagli implementativi puntuali.
+
+### 35.1 Nominazione moduli — Cambusa → Ordini
+Il modulo storicamente chiamato **Cambusa** è stato rinominato in **Ordini** in tutta la UI e nella documentazione strategica. La voce di sidebar del club, i titoli pagina, i ruoli operativi visualizzati, e i riferimenti nei termini/prezzi mostrano ora "Ordini". I path tecnici interni (`/app/club/[slug]/cambusa/*`, namespace `src/lib/cambusa/*`, funzione `IconCambusa`) restano invariati: non sono visibili all'utente finale.
+
+### 35.2 Regola — 1 sola serata per club per giorno
+Vedi §8.6.1. Vincolo enforced lato service con error code `EVENT_DAY_TAKEN`. Configurabile tramite flag `EVENT_RULES.oneEventPerDayPerTenant` per consentire scenari futuri (aperitivi+serate, multi-day, after-party).
+
+### 35.3 Dashboard club — KPI + calendario
+La dashboard `/app/club/[clubSlug]/page.tsx` mostra ora:
+- 4 KPI gestionali live: **Serate aperte**, **Serate programmate** (tutti gli scheduled), **Iscrizioni da approvare** (pr_list_entries pending), **Staff** (membri non-customer non-revoked).
+- **Calendario mensile** delle serate: vista lun-dom 7×6, navigazione mese, chip per ogni serata con **nome + format** (fallback "Nessun Format" quando `format_id` è null). Click: 1 evento → apre dettaglio serata; 2+ → pannello giorno con lista; 0 → no-op.
+- Auto-refresh 30s con visibility API (pausa in background).
+
+### 35.4 Customer Area `/app/personal` — dashboard verticale
+Pattern shell coerente con `/app/club/[clubSlug]`: header sticky con campanella + avatar, sidebar fissa con grid (nav + Esci in fondo), main scrollabile. Voci sidebar: **Panoramica** + **Liste** + **Esci**.
+
+Sotto "Liste" l'utente può:
+- Vedere le proprie iscrizioni alle liste PR di altri club (raggruppate per pr_list_id, con stato Richiesto/Confermata/Rifiutata/...).
+- Cliccare **"+ Unisciti ad una lista"** → cercare discoteche affiliate (per nome/città) → vedere le liste pubbliche dei prossimi eventi del club → iscriversi con un click.
+- L'iscrizione crea un `pr_list_entries` con `status='REQUESTED'`, in attesa di approvazione PR/staff del club.
+
+### 35.5 Notifiche — centro unificato
+**Campanella nell'header** `/app/*` (escluso admin/club/personal che hanno header dedicati con la propria campanella):
+- Dot amber quando ci sono unread, polling 30s.
+- Dropdown 380px con ultime 8 notifiche + "Segna tutte come lette" + link "Vedi tutte".
+- Click su una notifica → `/app/notifiche` (centro completo).
+
+**Distinzione lessicale**:
+- **Notifiche** (`/app/notifiche`): inbox completa con filtri Cerca + Stato (3 icone: tutte/non letti/letti) + Data (singola).
+- **Preferenze notifiche** (`/app/account/notifiche`): impostazioni dei canali (email/push). Voce dedicata nella sidebar account.
+
+### 35.6 Aree autenticate — palette warm-dark + amber
+Tutte le aree autenticate (admin, customer area, area locale) aderiscono ora alla palette v2 warm-dark + amber. Rimossi gradient blu residui in `.dashboardCard`, `.adminHeader`, `.clubToast`, `.inbox`, `.inboxHeader`, `.filterBar`, `.tableFrame`, badge status "scheduled". Tutti i bottoni nell'area autenticata seguono il pattern outline soft + accent (background tint 10%, border 35%, color amber 92%) — niente gradient pieni con box-shadow glow. Vedi `feedback_buttons_style.md` per il pattern.
+
+### 35.7 Sezioni Area Locale — pulizia testi e UX
+- **Tavoli**: header essenziale con sub-line dinamica `Serata programmata · NomeSerata` o `Serata aperta · NomeSerata`, niente paragrafi descrittivi.
+- **Sedi**: titolo `Sedi` (era "Sedi e piantine"), descrizione lunga rimossa, nessuna gestione piantine in questa pagina.
+- **Piantine**: pagina con bottone **"+ Richiedi piantina"** che apre modale (form `locationId` + `noteFromUser` → `POST /api/club/[clubSlug]/floorplan-requests`). Voce dedicata "Richiesta piantina" rimossa dalla sidebar. Pagina `/layout-request` deprecata (redirect).
+- **Serate**: empty state `Elenco vuoto → Nessuna serata`, rimosse hint "Usa «Crea serata»...".
+
+### 35.8 Email transazionali — copertura completa flow affiliazione
+- Conferma "noreply" al richiedente immediatamente dopo submit di richiesta affiliazione.
+- Email di approvazione inviata automaticamente quando admin approva (era definita ma non collegata).
+- Helper `resolveRecipient` centrale: in `NODE_ENV !== "production"`, se `EMAIL_DEV_OVERRIDE_TO` è settata, tutte le mail vengono dirottate a quell'indirizzo (per superare il blocco Resend "testing mode"). Variabile documentata in `.env.example`.
+
+### 35.9 Rifinitura dettaglio serata e UX sezioni club (Step 14.K–14.L)
+- **Dettaglio serata** `/app/club/[clubSlug]/serate/[eventId]`: rimossi paragrafi descrittivi sulla piantina; banner capability snellito con bottone "Richiedi piantina" (`pageCta` outline soft amber) che porta a `/piantine`; spacing aggiunto tra header serata e card piantina; **card prenotazione** non si muove più al hover (rimosso `translateY(-1px)`); **form Pagamento per pax** allineato in larghezza al form Modifica prenotazione (`min(40rem, 100%)`).
+- **Spacing globale** in Area Locale: distanza tra titolo pagina e prima sezione ridotta da ~48px a ~24px (`.dashHead` margin-bottom 16px, `.sectionStack` margin-top 8px).
+- **Tavoli**: header con bottone "+ Nuovo tavolo" toggle, form inline collassabile, tabella tavoli in card warm-dark con header dashboard-style, empty state semplificato.
+- **Sedi**: bottoni della sezione Zone (Rinomina/Elimina/Aggiungi/Salva/Annulla) e form Nuova sede tutti allineati al pattern Tavò (`pageCta` outline amber soft, `btnGhost` per secondary); form con `autoFocus`.
+- **Piantine**: lista riscritta come grid card responsive, empty states snelliti, bottone "Apri" stile `pageCta` (era "Vedi piantina" con `btn primary small`).
 
 Questo serve a evitare che, a ogni nuova implementazione, si torni a discutere da zero cose già chiarite.
 

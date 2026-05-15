@@ -1,41 +1,100 @@
 import Link from "next/link";
+import * as tenantsRepo from "@/repos/tenants.repo";
+import { sqliteDb } from "@/db";
 import styles from "../club.module.css";
+import { ClubDashAutoRefresh } from "./ClubDashAutoRefresh";
+import { ClubCalendar, type CalendarEvent } from "./ClubCalendar";
 
 type Props = { params: Promise<{ clubSlug: string }> };
 
+/** Sempre dati freschi: la dashboard mostra contatori in tempo reale. */
+export const dynamic = "force-dynamic";
+
+function count(sql: string, ...params: unknown[]): number {
+  try {
+    const row = sqliteDb.prepare(sql).get(...params) as { n?: number } | undefined;
+    return row?.n ?? 0;
+  } catch {
+    return 0;
+  }
+}
+
+function fetchScheduledEvents(tenantId: string): CalendarEvent[] {
+  try {
+    const stmt = sqliteDb.prepare(`
+      SELECT
+        e.id          AS id,
+        e.name        AS name,
+        e.date_start  AS dateStart,
+        e.date_end    AS dateEnd,
+        e.status      AS status,
+        f.name        AS formatName
+      FROM events e
+      LEFT JOIN formats f ON f.id = e.format_id
+      WHERE e.tenant_id = ?
+        AND e.status IN ('scheduled','open')
+      ORDER BY e.date_start ASC
+    `);
+    return stmt.all(tenantId) as CalendarEvent[];
+  } catch {
+    return [];
+  }
+}
+
 export default async function ClubDashboardPage({ params }: Props) {
   const { clubSlug } = await params;
-  const layoutRequestHref = `/app/club/${clubSlug}/layout-request`;
+  const tenant = await tenantsRepo.findBySlug(clubSlug);
+  const tenantId = tenant?.id ?? "";
+
+  // 4 KPI gestionali — query reali, dati live.
+  const openEvents = count(
+    `SELECT COUNT(*) AS n FROM events WHERE tenant_id = ? AND status = 'open'`,
+    tenantId
+  );
+  const scheduledEvents = count(
+    `SELECT COUNT(*) AS n FROM events WHERE tenant_id = ? AND status = 'scheduled'`,
+    tenantId
+  );
+  const pendingListEntries = count(
+    `SELECT COUNT(*) AS n FROM pr_list_entries WHERE tenant_id = ? AND status = 'REQUESTED'`,
+    tenantId
+  );
+  const staffCount = count(
+    `SELECT COUNT(*) AS n FROM memberships
+     WHERE tenant_id = ?
+       AND revoked_at IS NULL
+       AND role != 'customer'`,
+    tenantId
+  );
+
+  const cards: Array<{ href: string; title: string; value: number }> = [
+    { href: `/app/club/${clubSlug}/serate`, title: "Serate aperte", value: openEvents },
+    { href: `/app/club/${clubSlug}/serate`, title: "Serate programmate", value: scheduledEvents },
+    { href: `/app/club/${clubSlug}/serate`, title: "Iscrizioni da approvare", value: pendingListEntries },
+    { href: `/app/club/${clubSlug}/sedi`, title: "Staff", value: staffCount },
+  ];
+
+  const events = fetchScheduledEvents(tenantId);
 
   return (
     <>
-      <h1 className={`h1 ${styles.pageTitle}`}>Area locale Tavò</h1>
-      <p className={styles.pageDesc}>
-        Il tuo spazio operativo per il locale affiliato. Da qui gestirai eventi, liste PR e le richieste di accesso. Una delle prime azioni disponibili è richiedere la piantina del privé o del locale.
-      </p>
-      <div className={styles.cardGrid}>
-        <article className={styles.card}>
-          <h2 className={styles.cardTitle}>Il tuo spazio affiliato</h2>
-          <p className={styles.cardDesc}>
-            Questo è lo spazio Tavò dedicato al tuo locale. L&apos;affiliazione è attiva: qui troverai gli strumenti per eventi, liste PR e gestione delle richieste, man mano che li attiveremo.
-          </p>
-        </article>
-        <Link href={layoutRequestHref} className={styles.card} style={{ textDecoration: "none", color: "inherit" }}>
-          <h2 className={styles.cardTitle}>Richiesta piantina</h2>
-          <p className={styles.cardDesc}>
-            Richiedi la piantina del locale o della sola sala privata. Puoi indicare se preferisci un sopralluogo in sede o l&apos;invio di materiale da remoto. Dopo l&apos;invio, il team Tavò valuterà la richiesta.
-          </p>
-          <span className="nav-link" style={{ marginTop: "var(--space-2)", fontWeight: 600 }}>
-            Vai alla richiesta →
-          </span>
-        </Link>
-        <article className={styles.card} style={{ gridColumn: "1 / -1" }}>
-          <h2 className={styles.cardTitle}>Cosa troverai qui</h2>
-          <p className={styles.cardDesc}>
-            In questo spazio saranno disponibili: richiesta e gestione della piantina locale o privé, pubblicazione eventi, liste PR, gestione richieste di accesso e gli altri strumenti dedicati ai locali affiliati Tavò.
-          </p>
-        </article>
+      <ClubDashAutoRefresh />
+      <h1 className={styles.dashTitle}>Dashboard</h1>
+      <div className={styles.kpiGrid}>
+        {cards.map((c) => (
+          <Link
+            key={c.title}
+            href={c.href}
+            className={styles.kpiCard}
+            style={{ textDecoration: "none", color: "inherit" }}
+          >
+            <span className={styles.kpiCardTitle}>{c.title}</span>
+            <span className={styles.kpiCardValue}>{c.value}</span>
+          </Link>
+        ))}
       </div>
+
+      <ClubCalendar events={events} clubSlug={clubSlug} />
     </>
   );
 }

@@ -31,6 +31,11 @@
   text-align: left;
 }
 
+/* Spaziatura locale del BackLink condiviso in questa pagina */
+.backSpacing {
+  margin-bottom: var(--space-6);
+}
+
 .back {
   display: inline-flex;
   align-items: center;
@@ -56,15 +61,12 @@
   background: color-mix(in srgb, var(--accent) 8%, transparent);
 }
 
-/* Pannello principale tipo client di posta */
+/* Pannello principale tipo client di posta — warm-dark coerente con palette v2 */
 .inbox {
   width: 100%;
   border-radius: var(--r-xl);
-  border: 1px solid color-mix(in srgb, var(--line) 82%, transparent);
-  background: linear-gradient(165deg, #14182a 0%, #0e111f 48%, #090c14 100%);
-  box-shadow:
-    0 28px 72px rgba(0, 0, 0, 0.45),
-    inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--line);
+  background: var(--bg-elev);
   overflow: hidden;
 }
 
@@ -73,8 +75,8 @@
   flex-direction: column;
   gap: var(--space-6);
   padding: var(--space-6) var(--space-6);
-  border-bottom: 1px solid color-mix(in srgb, var(--line) 75%, transparent);
-  background: rgba(0, 0, 0, 0.2);
+  border-bottom: 1px solid var(--line);
+  background: transparent;
 }
 
 @media (min-width: 640px) {
@@ -160,18 +162,59 @@
   flex-direction: column;
   gap: var(--space-4);
   padding: var(--space-4) var(--space-6);
-  border-bottom: 1px solid color-mix(in srgb, var(--line) 65%, transparent);
-  background: rgba(0, 0, 0, 0.14);
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
 }
 
 @media (min-width: 768px) {
   .filterBar {
-    flex-direction: row;
-    flex-wrap: wrap;
-    align-items: flex-end;
-    gap: var(--space-6) var(--space-10);
     padding: var(--space-6) var(--space-8);
+    gap: var(--space-5);
+  }
 }
+
+/* Riga 1 toolbar: [Cerca grande] [Stato segmenti] */
+.filterTopRow {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  align-items: stretch;
+}
+
+@media (min-width: 768px) {
+  .filterTopRow {
+    flex-direction: row;
+    align-items: center;
+    gap: var(--space-6);
+  }
+}
+
+.searchCell {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.statusCell {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  flex: 0 0 auto;
+}
+
+@media (max-width: 767px) {
+  .searchCell,
+  .statusCell {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--space-3);
+  }
+  .searchCell .filterLabel,
+  .statusCell .filterLabel {
+    text-align: left;
+  }
 }
 
 .filterRow {
@@ -250,6 +293,19 @@
   box-shadow:
     0 1px 2px color-mix(in srgb, #000 22%, transparent),
     inset 0 1px 0 color-mix(in srgb, #fff 8%, transparent);
+}
+
+/* Variante icon-only: bottoni quadrati con solo SVG */
+.segmentIcon {
+  flex: 0 0 auto;
+  width: 36px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.segmentIcon svg {
+  display: block;
 }
 
 .filterRowFull {

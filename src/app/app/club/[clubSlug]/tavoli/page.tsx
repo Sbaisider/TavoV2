@@ -66,32 +66,21 @@ export default async function TavoliPage({ params }: Props) {
     }
   }
 
+  const tavoliSubtitle = workingEvent
+    ? workingEvent.status === "scheduled"
+      ? `Serata programmata · ${workingEvent.name}`
+      : `Serata aperta · ${workingEvent.name}`
+    : null;
+
   return (
     <>
-      <h1 className={`h1 ${styles.pageTitle}`}>Tavoli</h1>
-      {workingEvent ? (
-        <p className={styles.pageDesc}>
-          {workingEvent.status === "scheduled" ? (
-            <>
-              Serata <strong>programmata</strong> ({workingEvent.name}): puoi preparare prenotazioni e stato tavoli
-              prima dell’apertura in sala. Stessi dati dopo il passaggio a serata aperta.
-            </>
-          ) : (
-            <>
-              Prenotazioni e stato live per la serata aperta: <strong>{workingEvent.name}</strong>
-            </>
-          )}
-        </p>
-      ) : (
-        <p className={styles.pageDesc}>
-          Struttura e disposizione dei tavoli della sede. Programma o apri una serata da Serate per gestire
-          prenotazioni e stato live sui tavoli standard.
-        </p>
-      )}
+      <div className={styles.dashHead}>
+        <h1 className={styles.dashTitle}>Tavoli</h1>
+        {tavoliSubtitle ? <span className={styles.dashSub}>{tavoliSubtitle}</span> : null}
+      </div>
       {!workingEvent && tenantLocations.length > 1 && !structureLocationId ? (
-        <p className={styles.pageDesc}>
-          Più sedi attive: programma o apri una serata sulla sede da gestire, oppure assicurati che una sola sede abbia
-          una piantina attiva per poter usare questa pagina senza contesto serata.
+        <p className={styles.dashHint}>
+          Programma o apri una serata per gestire i tavoli, oppure assicurati che una sola sede abbia una piantina attiva.
         </p>
       ) : null}
       <TavoliClient

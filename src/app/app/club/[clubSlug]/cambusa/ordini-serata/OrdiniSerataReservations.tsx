@@ -21,7 +21,7 @@ export type OrdiniSerataReservationRow = {
 export type OrdiniSerataOrderRow = {
   id: string;
   status: string;
-  /** Contesto applicativo (Cambusa / Serate), da `source_ui`. */
+  /** Contesto applicativo (Ordini / Serate), da `source_ui`. */
   uiOriginLabel: string;
   /** Nome operatore che ha creato l’ordine (`created_by_user_id`). */
   creatorDisplayName: string;
@@ -65,7 +65,7 @@ export function OrdiniSerataReservations({
         Ordini della serata
       </h2>
       <p className={styles.pageDesc} style={{ marginBottom: "var(--space-4)" }}>
-        Elenco unico di tutti gli ordini della serata aperta. <strong>Origine UI</strong> indica il contesto (Cambusa
+        Elenco unico di tutti gli ordini della serata aperta. <strong>Origine UI</strong> indica il contesto (Ordini
         o Serate); <strong>Creato da</strong> è l&apos;utente autenticato che ha creato la bozza. Valori imposti dal
         sistema, non dall&apos;operatore.
       </p>

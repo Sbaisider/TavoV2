@@ -237,7 +237,7 @@ export function SerataLiveMap({
           <p className={styles.pageDesc} style={{ marginBottom: "var(--space-4)", fontSize: "13px" }}>
             Gli ordini si creano sempre su una <strong>prenotazione</strong> della serata (non su un tavolo generico).
             Aprendo il tavolo sulla mappa, usa <strong>Crea ordine</strong> nel modale prenotazione (stesso dominio ordini
-            di Cambusa → Ordini serata, contesto Serate in modale).
+            di Ordini → Ordini serata, contesto Serate in modale).
           </p>
           <LiveFloorplanView
             clubSlug={clubSlug}

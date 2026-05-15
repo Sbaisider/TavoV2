@@ -26,8 +26,8 @@ const PAGES: Gruppo[] = [
     titolo: "Operativo serata",
     servizi: [
       { Icon: IconTables, titolo: "Tavoli in tempo reale", desc: "Stato di ogni tavolo aggiornato in diretta per cassa, staff e PR." },
-      { Icon: IconReceipt, titolo: "Ordini in tempo reale", desc: "Ogni ordine registrato subito, visibile a cassa e cambusa." },
-      { Icon: IconCambusa, titolo: "Cambusa & storico", desc: "Archivio completo degli ordini per riconciliare il giorno dopo." },
+      { Icon: IconReceipt, titolo: "Ordini in tempo reale", desc: "Ogni ordine registrato subito, visibile a cassa e ordini." },
+      { Icon: IconCambusa, titolo: "Ordini & storico", desc: "Archivio completo degli ordini per riconciliare il giorno dopo." },
       { Icon: IconCalendar, titolo: "Lifecycle eventi", desc: "Una sola serata aperta per locale, stati controllati." },
     ],
   },

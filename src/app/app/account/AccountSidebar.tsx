@@ -4,6 +4,7 @@ import type { ReactElement } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import styles from "./account.module.css";
+import { BackLink } from "../BackLink";
 
 const SECTIONS: {
   href: string;
@@ -34,9 +35,7 @@ export default function AccountSidebar() {
   return (
     <aside className={styles.sidebar} aria-label="Sezioni account">
       <div className={styles.sidebarHeader}>
-        <Link href="/app" className={styles.sidebarBackLink}>
-          <span aria-hidden>←</span> Torna all&apos;hub
-        </Link>
+        <BackLink className={styles.sidebarBack} />
         <h2 className={styles.sidebarTitle}>Account</h2>
       </div>
       <nav className={styles.sidebarNav}>

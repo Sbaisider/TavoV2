@@ -15,8 +15,9 @@
     transform 0.22s ease;
 }
 
+/* Niente translate al hover: la card resta ferma. */
 .root:hover {
-  transform: translateY(-1px);
+  transform: none;
 }
 
 /* RESERVED — rame / amber operativo */

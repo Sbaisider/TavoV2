@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname, useParams } from "next/navigation";
+import { usePathname, useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import styles from "./club.module.css";
 import {
@@ -15,6 +15,16 @@ import {
   IconWarehouse,
   IconAnalytics,
 } from "./NavIcons";
+
+function IconLogout() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden>
+      <path d="M14 4h4a2 2 0 012 2v12a2 2 0 01-2 2h-4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+      <path d="M10 16l-4-4 4-4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M6 12h11" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+    </svg>
+  );
+}
 
 function NavChevron({ expanded }: { expanded: boolean }) {
   return (
@@ -41,10 +51,25 @@ function NavChevron({ expanded }: { expanded: boolean }) {
 export function ClubNav() {
   const pathname = usePathname();
   const params = useParams();
+  const router = useRouter();
   const clubSlug = params?.clubSlug as string | undefined;
+  const [loggingOut, setLoggingOut] = useState(false);
+
+  async function handleLogout() {
+    if (loggingOut) return;
+    setLoggingOut(true);
+    try {
+      const res = await fetch("/api/auth/logout", { method: "POST", credentials: "include" });
+      if (res.ok) router.push("/accedi");
+      else window.location.href = "/accedi";
+    } catch {
+      window.location.href = "/accedi";
+    } finally {
+      setLoggingOut(false);
+    }
+  }
 
   const dashboardHref = clubSlug ? `/app/club/${clubSlug}` : "/app/club";
-  const layoutRequestHref = clubSlug ? `/app/club/${clubSlug}/layout-request` : "/app/club/layout-request";
   const serateHref = clubSlug ? `/app/club/${clubSlug}/serate` : "/app/club";
   const sediHref = clubSlug ? `/app/club/${clubSlug}/sedi` : "/app/club";
   const piantineHref = clubSlug ? `/app/club/${clubSlug}/piantine` : "/app/club";
@@ -69,7 +94,6 @@ export function ClubNav() {
   const struttura = [
     { href: sediHref, label: "Sedi", icon: <IconLocations /> },
     { href: piantineHref, label: "Piantine", icon: <IconFloorplan /> },
-    { href: layoutRequestHref, label: "Richiesta piantina", icon: <IconLayoutRequest /> },
   ] as const;
 
   const cambusaSub = [
@@ -82,8 +106,9 @@ export function ClubNav() {
 
   return (
     <nav className={styles.sidebar} aria-label="Area locale">
-      <ul className={styles.navList}>
-        <li className={styles.navSectionLabel}>Operativo</li>
+      <div className={styles.sidebarInner}>
+        <ul className={styles.navList}>
+          <li className={styles.navSectionLabel}>Operativo</li>
 
         {operativi.map(({ href, label, icon }) => (
           <li key={href} className={styles.navItem}>
@@ -111,7 +136,7 @@ export function ClubNav() {
               <span className={styles.navIcon}>
                 <IconCambusa />
               </span>
-              <span style={{ flex: 1, textAlign: "left" }}>Cambusa</span>
+              <span style={{ flex: 1, textAlign: "left" }}>Ordini</span>
               <NavChevron expanded={cambusaExpanded} />
             </button>
             {cambusaExpanded ? (
@@ -164,19 +189,33 @@ export function ClubNav() {
 
         <li className={styles.navSectionLabel}>Struttura</li>
 
-        {struttura.map(({ href, label, icon }) => (
-          <li key={href} className={styles.navItem}>
-            <Link
-              href={href}
-              className={`${styles.navLink} ${isActive(href) ? styles.navLinkActive : ""}`}
-              aria-current={isActive(href) ? "page" : undefined}
-            >
-              <span className={styles.navIcon}>{icon}</span>
-              <span>{label}</span>
-            </Link>
-          </li>
-        ))}
-      </ul>
+          {struttura.map(({ href, label, icon }) => (
+            <li key={href} className={styles.navItem}>
+              <Link
+                href={href}
+                className={`${styles.navLink} ${isActive(href) ? styles.navLinkActive : ""}`}
+                aria-current={isActive(href) ? "page" : undefined}
+              >
+                <span className={styles.navIcon}>{icon}</span>
+                <span>{label}</span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+
+        <div className={styles.sidebarFoot}>
+          <button
+            type="button"
+            className={styles.logoutBtn}
+            onClick={handleLogout}
+            disabled={loggingOut}
+            aria-busy={loggingOut}
+          >
+            <IconLogout />
+            <span>{loggingOut ? "Uscita…" : "Esci"}</span>
+          </button>
+        </div>
+      </div>
     </nav>
   );
 }

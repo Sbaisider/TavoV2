@@ -117,119 +117,77 @@ export function FloorplanEditorClient({ layoutId }: { layoutId?: string }) {
   };
 
   return (
-    <section style={{ marginTop: "var(--space-6)" }}>
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: "var(--space-3)",
-          border: "1px solid var(--line)",
-          borderRadius: 10,
-          padding: "10px 12px",
-          background: "#101625",
-        }}
-      >
-        <div style={{ display: "flex", alignItems: "center", gap: "var(--space-3)", flexWrap: "wrap" }}>
-          <Link href="/app/admin/floorplan-library" className="btn small">
-            Back
-          </Link>
-          <div
-            style={{
-              fontSize: 12,
-              color: "var(--muted)",
-              border: "1px solid var(--line)",
-              borderRadius: 999,
-              padding: "3px 8px",
-            }}
+    <div className={styles.editorRoot}>
+      {/* Top bar Figma-style: back · nome piantina · save */}
+      <div className={styles.editorTopBar}>
+        <Link href="/app/admin/piantine" className={styles.editorTopBackBtn} aria-label="Torna a Piantine">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden>
+            <path d="M15 18l-6-6 6-6" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        </Link>
+
+        <input
+          className={styles.editorNameInput}
+          value={newLayoutName}
+          onChange={(e) => setNewLayoutName(e.target.value)}
+          placeholder="Nome piantina…"
+          maxLength={200}
+          aria-label="Nome piantina"
+        />
+
+        <div className={styles.editorTopRight}>
+          {createSuccess ? <span className={styles.editorSaveBadge}>✓ Salvato</span> : null}
+          {createError ? <span className={styles.editorErrorBadge} role="alert">{createError}</span> : null}
+          <button
+            type="button"
+            className={styles.editorSaveBtn}
+            disabled={createLoading || loadingLayout}
+            onClick={() => void handleCreateGlobalLayout()}
           >
-            {isEditMode ? "Draft" : "New Draft"}
-          </div>
-          <span style={{ fontSize: 12, color: "var(--muted)" }}>
-            {createLoading ? "Salvataggio..." : createSuccess ? "Salvato" : "Editoriale"}
-          </span>
-        </div>
-        <button
-          type="button"
-          className="btn primary"
-          disabled={createLoading || loadingLayout}
-          onClick={() => void handleCreateGlobalLayout()}
-        >
-          {createLoading ? (isEditMode ? "Aggiornamento..." : "Creazione...") : isEditMode ? "Aggiorna layout" : "Crea layout"}
-        </button>
-      </div>
-
-      <div style={{ display: "flex", gap: "var(--space-4)", flexWrap: "wrap", marginTop: "var(--space-4)" }}>
-        <div className={styles.field} style={{ minWidth: 220 }}>
-          <label className={styles.fieldLabel} htmlFor="newLayoutName">
-            Nome layout
-          </label>
-          <input
-            id="newLayoutName"
-            className={styles.fieldInput}
-            value={newLayoutName}
-            onChange={(e) => setNewLayoutName(e.target.value)}
-            placeholder="es. Standard sala"
-            maxLength={200}
-          />
-        </div>
-        <div className={styles.field}>
-          <label className={styles.fieldLabel} htmlFor="canvasW">
-            Larghezza canvas
-          </label>
-          <input
-            id="canvasW"
-            type="number"
-            className={styles.fieldInput}
-            style={{ maxWidth: 120 }}
-            value={canvasW}
-            onChange={(e) => setCanvasW(Number(e.target.value) || 1920)}
-            min={100}
-            max={10000}
-          />
-        </div>
-        <div className={styles.field}>
-          <label className={styles.fieldLabel} htmlFor="canvasH">
-            Altezza canvas
-          </label>
-          <input
-            id="canvasH"
-            type="number"
-            className={styles.fieldInput}
-            style={{ maxWidth: 120 }}
-            value={canvasH}
-            onChange={(e) => setCanvasH(Number(e.target.value) || 1080)}
-            min={100}
-            max={10000}
-          />
+            {createLoading ? "…" : isEditMode ? "Salva" : "Crea"}
+          </button>
         </div>
       </div>
 
-      {loadingLayout && (
-        <p className={styles.pageDesc} style={{ marginTop: "var(--space-4)" }}>
-          Caricamento layout...
-        </p>
-      )}
-
-      <div style={{ height: "min(70vh, 640px)", marginTop: "var(--space-4)" }}>
+      {/* Canvas full-height */}
+      <div className={styles.editorCanvasWrap}>
         <FloorPlanTemplateEditor
           key={editorKey}
           ref={editorRef}
           templateId={isEditMode ? layoutId : "global-create"}
           initialDocument={initialEditorDoc}
         />
+        {loadingLayout ? (
+          <div className={styles.editorLoading} aria-live="polite">Caricamento…</div>
+        ) : null}
       </div>
 
-      {createError && (
-        <p className={styles.pageDesc} style={{ color: "var(--error, #f87171)" }} role="alert">
-          {createError}
-        </p>
-      )}
-      {createSuccess && (
-        <p className={styles.pageDesc} style={{ color: "var(--success, #34d399)" }} role="status">
-          {createSuccess}
-        </p>
-      )}
-    </section>
+      {/* Campi avanzati canvas W/H nascosti in un dettaglio collapsibile (raro uso) */}
+      <details className={styles.editorAdvanced}>
+        <summary>Dimensioni canvas</summary>
+        <div className={styles.editorAdvancedRow}>
+          <label className={styles.editorAdvancedField}>
+            <span>W</span>
+            <input
+              type="number"
+              value={canvasW}
+              onChange={(e) => setCanvasW(Number(e.target.value) || 1920)}
+              min={100}
+              max={10000}
+            />
+          </label>
+          <label className={styles.editorAdvancedField}>
+            <span>H</span>
+            <input
+              type="number"
+              value={canvasH}
+              onChange={(e) => setCanvasH(Number(e.target.value) || 1080)}
+              min={100}
+              max={10000}
+            />
+          </label>
+        </div>
+      </details>
+    </div>
   );
 }

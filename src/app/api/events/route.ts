@@ -132,8 +132,8 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(jsonSuccess(result.event, requestId));
   }
 
-  return NextResponse.json(
-    jsonErrorStructured("BAD_REQUEST", result.error, requestId),
-    { status: 400 }
-  );
+  // Use specific code when available (es. EVENT_DAY_TAKEN per regola 1 serata/giorno)
+  const errCode = result.code ?? "BAD_REQUEST";
+  const status = result.code === "EVENT_DAY_TAKEN" ? 409 : 400;
+  return NextResponse.json(jsonErrorStructured(errCode, result.error, requestId), { status });
 }

@@ -29,10 +29,13 @@ type Props = {
 
 const STATUS_STYLES: Record<string, { bg: string; text: string }> = {
   draft: { bg: "var(--muted)", text: "var(--bg)" },
-  scheduled: { bg: "rgba(59, 130, 246, 0.25)", text: "#93c5fd" },
-  open: { bg: "rgba(34, 197, 94, 0.25)", text: "#86efac" },
-  closed: { bg: "rgba(100, 116, 139, 0.4)", text: "var(--muted)" },
-  cancelled: { bg: "rgba(239, 68, 68, 0.25)", text: "#fca5a5" },
+  scheduled: {
+    bg: "color-mix(in srgb, var(--accent) 14%, var(--surface))",
+    text: "color-mix(in srgb, var(--accent) 92%, var(--text))",
+  },
+  open: { bg: "rgba(34, 197, 94, 0.18)", text: "#86efac" },
+  closed: { bg: "rgba(100, 116, 139, 0.32)", text: "var(--muted)" },
+  cancelled: { bg: "rgba(239, 68, 68, 0.20)", text: "#fca5a5" },
 };
 
 const STATUS_LABELS_IT: Record<string, string> = {
@@ -355,10 +358,7 @@ export function SerateListClient({ clubSlug, tenantId, initialEvents, initialFor
         {events.length === 0 ? (
           <div className={dash.tableFrame}>
             <p className={dash.emptyPanel}>
-              <strong>Elenco vuoto</strong>
-              {canManage
-                ? "Usa «Crea serata» per aggiungere la prima serata."
-                : "Non sono presenti serate per questo club."}
+              <strong>Nessuna serata</strong>
             </p>
           </div>
         ) : filteredEvents.length === 0 ? (

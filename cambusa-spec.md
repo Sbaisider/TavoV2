@@ -1,14 +1,14 @@
-# Cambusa — Specifica funzionale
+# Ordini — Specifica funzionale
 
 **Versione documento:** 1.0  
 **Prodotto:** Tavó (gestionale multitenant per discoteche)  
-**Ambito:** modulo Cambusa — ordini di serata  
+**Ambito:** modulo Ordini — ordini di serata  
 
 Questo documento descrive il comportamento atteso del sistema in modo **completo**, **non ambiguo** e **implementabile**. Non contiene codice né vincoli di stack tecnologico oltre a quanto necessario per chiarire requisiti non funzionali.
 
-### Principio di dominio (Cambusa — Ordini)
+### Principio di dominio (Ordini — Ordini)
 
-**Nel modulo Cambusa, l’unità operativa canonica è la prenotazione della serata.** Ogni ordine è associato a una **prenotazione** (`reservationId`). Il **tavolo standard** (identificativo fisico / `venueTableId` o equivalente nel modello Tavó) è **solo** un riferimento strutturale **derivato** dalla prenotazione (nome, numero, posizione in planimetria) e **non** è il soggetto logico di ordini, lock, budget, audit primario, storico operativo o canali realtime: su questi aspetti il pivot è sempre la prenotazione (e l’`eventId` della serata).
+**Nel modulo Ordini, l’unità operativa canonica è la prenotazione della serata.** Ogni ordine è associato a una **prenotazione** (`reservationId`). Il **tavolo standard** (identificativo fisico / `venueTableId` o equivalente nel modello Tavó) è **solo** un riferimento strutturale **derivato** dalla prenotazione (nome, numero, posizione in planimetria) e **non** è il soggetto logico di ordini, lock, budget, audit primario, storico operativo o canali realtime: su questi aspetti il pivot è sempre la prenotazione (e l’`eventId` della serata).
 
 ---
 
@@ -16,7 +16,7 @@ Questo documento descrive il comportamento atteso del sistema in modo **completo
 
 ### 1.1 Ruolo del modulo
 
-La **Cambusa** è il modulo che gestisce gli **ordini effettuati durante una serata** (evento operativo del club). Gli ordini alimentano il flusso operativo tra sala (camerieri) e retrostanza/cambusa (cambusiere).
+La **Ordini** è il modulo che gestisce gli **ordini effettuati durante una serata** (evento operativo del club). Gli ordini alimentano il flusso operativo tra sala (camerieri) e retrostanza/cambusa (cambusiere).
 
 ### 1.2 Concetti fondamentali
 
@@ -24,7 +24,7 @@ La **Cambusa** è il modulo che gestisce gli **ordini effettuati durante una ser
 |----------|-------------|
 | **Club (tenant)** | Entità che possiede sedi, serate, menu, utenti e configurazioni. |
 | **Serata (evento)** | Evento legato al club con ciclo di vita (es. programmata, aperta, chiusa). Identificata da `eventId`. |
-| **Serata aperta** | Unica serata del club in stato che consente operatività Cambusa per quel club. **Regola di business:** per ogni club può esistere **al massimo una** serata aperta alla volta. |
+| **Serata aperta** | Unica serata del club in stato che consente operatività Ordini per quel club. **Regola di business:** per ogni club può esistere **al massimo una** serata aperta alla volta. |
 | **Prenotazione (serata)** | Prenotazione legata alla serata aperta o a una serata storica; identificata da `reservationId`. È il **soggetto logico** per ordini, lock di editing, budget, permessi sulle bozze, audit e notifiche operative. |
 | **Tavolo (standard)** | Riferimento **fisico** alla postazione (nel dominio Tavó: tipicamente `venueTableId` / `venue_table_id`). Compare in UI e negli snapshot **come dato derivato** dalla prenotazione; **non** è il pivot degli ordini. |
 | **Ordine** | Insieme di righe prodotto, creato in un istante, con stato, fonte e totali; **sempre** ancorato a una prenotazione della serata. |
@@ -53,7 +53,7 @@ Sempre valorizzati e **derivati** dalla prenotazione (per UI, query e consultazi
 
 ---
 
-## 2. Struttura del modulo Cambusa
+## 2. Struttura del modulo Ordini
 
 ### 2.1 OrdiniSerata (vista operativa)
 
@@ -63,7 +63,7 @@ Sempre valorizzati e **derivati** dalla prenotazione (per UI, query e consultazi
 
 - Mostra **solo** ordini con:
   - `eventId` = serata aperta del club corrente, e
-  - `status` ∈ {**`INVIATO`**, **`LETTO`**, **`TERMINATO`**} — **escludere** di default le **`BOZZA`** (non sono ordini operativi Cambusa; cfr. **Gestione BOZZA (scadenza, lock, cleanup)**) e **`ANNULLATO`** (ordini operativi chiusi; gli annullati restano in DB e in audit — §7, **Audit**).
+  - `status` ∈ {**`INVIATO`**, **`LETTO`**, **`TERMINATO`**} — **escludere** di default le **`BOZZA`** (non sono ordini operativi Ordini; cfr. **Gestione BOZZA (scadenza, lock, cleanup)**) e **`ANNULLATO`** (ordini operativi chiusi; gli annullati restano in DB e in audit — §7, **Audit**).
 - **Eccezione controllata:** inclusione di **BOZZA attive** in questa lista **solo** per ruoli / policy esplicita e **mai** per **BOZZA scadute** come voci operative.
 - Se **non** esiste serata aperta per il club: **lista vuota** e UI coerente (nessun ordine, creazione bloccata o disabilitata con messaggio esplicito).
 
@@ -97,7 +97,7 @@ Per ogni ordine in lista devono essere mostrati:
 
 Tutti i filtri seguenti devono essere presenti nell’UI OrdiniSerata e applicarsi **in AND** (intersezione):
 
-1. **Stato:** multi-selezione o tab; **default consigliato per vista operativa Cambusa:** INVIATO, LETTO, TERMINATO (esclusi **BOZZA** e **`ANNULLATO`**). **BOZZA** e **`ANNULLATO`** ammessi **solo** come opzioni esplicite per ruoli/diagnostica; **BOZZA scadute** **non** devono comparire come selezionabili per simulare ordini attivi (**Gestione BOZZA**).
+1. **Stato:** multi-selezione o tab; **default consigliato per vista operativa Ordini:** INVIATO, LETTO, TERMINATO (esclusi **BOZZA** e **`ANNULLATO`**). **BOZZA** e **`ANNULLATO`** ammessi **solo** come opzioni esplicite per ruoli/diagnostica; **BOZZA scadute** **non** devono comparire come selezionabili per simulare ordini attivi (**Gestione BOZZA**).
 2. **Tavolo (filtro UI):** filtra gli ordini le cui prenotazioni risultano associate a quel tavolo fisico; opzione “Tutti i tavoli”. È un criterio **derivato**, non il pivot dei dati.
 3. **Fonte (utente):** selezione di un utente che ha creato almeno un ordine nella serata corrente, opzione “Tutti gli utenti”.
 
@@ -207,10 +207,10 @@ ANNULLATO
 
 | Stato | Definizione |
 |-------|-------------|
-| **BOZZA** | Ordine in creazione; **modificabile** solo da chi **detiene il lock** valido sulla prenotazione per quell’ordine (righe, quantità, note) nei limiti §6 e **Lock prenotazione**, e con **versione attesa** valida a ogni mutazione (**Versioning / concorrenza reale**); non ancora inviato alla Cambusa. |
-| **INVIATO** | Ordine confermato e inviato alla Cambusa; **non** modificabile da cameriere; contenuto immutabile salvo **eccezione cambusiere** (§6.2, **Regole di modifica ordine**). |
-| **LETTO** | Ordine **visualizzato** dal cambusiere in Cambusa (presa visione operativa). |
-| **TERMINATO** | Ordine **completato** dalla Cambusa; **stato finale operativo** (nessuna ulteriore lavorazione ordine). |
+| **BOZZA** | Ordine in creazione; **modificabile** solo da chi **detiene il lock** valido sulla prenotazione per quell’ordine (righe, quantità, note) nei limiti §6 e **Lock prenotazione**, e con **versione attesa** valida a ogni mutazione (**Versioning / concorrenza reale**); non ancora inviato alla Ordini. |
+| **INVIATO** | Ordine confermato e inviato alla Ordini; **non** modificabile da cameriere; contenuto immutabile salvo **eccezione cambusiere** (§6.2, **Regole di modifica ordine**). |
+| **LETTO** | Ordine **visualizzato** dal cambusiere in Ordini (presa visione operativa). |
+| **TERMINATO** | Ordine **completato** dalla Ordini; **stato finale operativo** (nessuna ulteriore lavorazione ordine). |
 | **ANNULLATO** | Ordine **annullato logicamente**; **stato finale**; record **non** eliminato (§7). |
 
 ### 4.3 Stato iniziale
@@ -259,7 +259,7 @@ Alla **prima persistenza** dell’ordine (creazione lato server): **sempre** `BO
 - Il lock **non** sostituisce il **versioning**: **detenere lock valido** **non** rende ammissibile una write su **versione non attuale** (**Versioning / concorrenza reale**).
 - Il lock **non** blocca:
   - **visualizzazione** della prenotazione / contesto UI (con etichetta tavolo derivata);
-  - **Cambusa** (gestione ordini **INVIATO** e successivi);
+  - **Ordini** (gestione ordini **INVIATO** e successivi);
   - **budget** (calcolo e controlli non dipendono dal lock);
   - flussi **cambusiere** che non competono con la “nuova BOZZA cameriere” sullo stesso lock prenotazione.
 - **Owner** può **forzare lo sblocco** della **prenotazione** (rilascio lock; disposizione della BOZZA: annullamento o altro esito documentato) con **audit** completo (**Audit**).
@@ -397,9 +397,9 @@ totaleConsumatoAttuale + nuovoTotaleOrdine ≤ budget_prenotazione
 
 ### Natura della BOZZA
 
-- La **BOZZA** è uno **stato transitorio** di **editing**, non un ordine operativo per la Cambusa.
+- La **BOZZA** è uno **stato transitorio** di **editing**, non un ordine operativo per la Ordini.
 - Esiste per consentire a un utente **autorizzato** di comporre o modificare un ordine **prima** dell’invio (`BOZZA` → `INVIATO` o equivalente).
-- Fino a tale transizione la BOZZA **non** è un ordine **operativo** per la coda Cambusa (nessuna presa in carico come ordine inviato, nessun flusso `INVIATO` / `LETTO` / `TERMINATO` sulla bozza).
+- Fino a tale transizione la BOZZA **non** è un ordine **operativo** per la coda Ordini (nessuna presa in carico come ordine inviato, nessun flusso `INVIATO` / `LETTO` / `TERMINATO` sulla bozza).
 - La BOZZA **non consuma budget** (cfr. **Budget enforcement atomico**); anche se i contenuti sono “completi”, resta **fuori** dalla `sommaOrdiniCheConsumanoBudget`.
 - La BOZZA **non** deve comparire nelle **viste operative standard** dove si elencano **solo** ordini inviati / in lavorazione / terminati (**OrdiniSerata** default §2.1); può comparire **solo** in viste coerenti con **editing** e **permessi** (es. contesto prenotazione cameriere, flussi di creazione).
 - Il punto di massima fragilità del dominio: abbandono schermata, refresh, chiusura browser, perdita connessione, **lock orfani**, dati incompleti, retry tardivi. Richiede **regole di scadenza e cleanup esplicite** sotto.
@@ -424,12 +424,12 @@ Record in stato **`ANNULLATO`** per **azione autorizzata** di annullamento (§7)
 
 #### Ordine inviato / operativo
 
-Ordine uscito da BOZZA **attiva** ed entrato in **`INVIATO`** (e seguenti). È il soggetto del flusso operativo Cambusa.
+Ordine uscito da BOZZA **attiva** ed entrato in **`INVIATO`** (e seguenti). È il soggetto del flusso operativo Ordini.
 
 **Divieti di confusione:**
 
 - **Scadenza BOZZA ≠ annullamento.**
-- **BOZZA scaduta ≠ ordine inviato** e **non** entra nello **storico operativo** come ordine lavorato dalla Cambusa.
+- **BOZZA scaduta ≠ ordine inviato** e **non** entra nello **storico operativo** come ordine lavorato dalla Ordini.
 - BOZZA scaduta: ammessa **tracciabilità** audit/debug; **vietato** trattarla come ordine operativo aperto o come `ANNULLATO` senza transizione esplicita a `ANNULLATO` ove prevista da policy.
 
 ### Timeout e finestra di validità della BOZZA
@@ -461,7 +461,7 @@ Aggiornano **`ultimaAttivitàSignificativa`** **solo** azioni che mutano il cont
 
 ### Effetti della scadenza
 
-- BOZZA **scaduta**: **non** modificabile; **non** inviabile; **non** in consumo budget; **non** in liste operative standard Cambusa; **nessuna** notifica operativa come per ordine inviato.
+- BOZZA **scaduta**: **non** modificabile; **non** inviabile; **non** in consumo budget; **non** in liste operative standard Ordini; **nessuna** notifica operativa come per ordine inviato.
 - Ogni **lock** associato è **decaduto** / assente per effetto dominio; tentativi di scrittura successivi: **falliscono** con errore di dominio **stabile** (es. **`BOZZA_SCADUTA`**, **`BOZZA_NON_EDITABILE`**, **`INVIO_NON_CONSENTITO_SU_BOZZA_SCADUTA`** — cfr. §13.5).
 - **Vietato** “resuscitare” la BOZZA scaduta per: retry HTTP tardivo, doppio click, refresh, richieste duplicate, replay idempotente che implicherebbe mutazione oltre lo stato già valutato scaduto (il replay restituisce esito coerente **senza** riattivazione).
 - Per ripartire: **nuova BOZZA** o percorso esplicito documentato; **non** transizione implicita a stato operativo.
@@ -497,7 +497,7 @@ Aggiornano **`ultimaAttivitàSignificativa`** **solo** azioni che mutano il cont
 ### Storico, audit, visibilità
 
 - BOZZA scaduta: ammessa in **audit** / tracciamento tecnico / viste diagnostiche **distinte** dalla operatività.
-- **Viste operative standard** Cambusa: **non** devono confondere BOZZA scaduta con ordine **operativo**, **aperto** o **`ANNULLATO`**.
+- **Viste operative standard** Ordini: **non** devono confondere BOZZA scaduta con ordine **operativo**, **aperto** o **`ANNULLATO`**.
 - Storico utente/manager: deve **distinguere** tra ordine **annullato**, ordine **operativo**, **BOZZA scaduta** (etichetta esplicita, non generica “ordine”).
 
 ### Principio anti-zombie
@@ -507,7 +507,7 @@ Il sistema **non** deve lasciare in circolazione:
 - BOZZE **senza** owner chiaro ma **ancora** trattate come editabili;
 - lock **scaduti** presentati come **attivi**;
 - righe di BOZZA **scaduta** nei **conteggi** operativi o nel **budget**;
-- BOZZE **scadute** come ordini “**aperti**” in coda Cambusa;
+- BOZZE **scadute** come ordini “**aperti**” in coda Ordini;
 - transizioni **implicite** da BOZZA scaduta a **`INVIATO`** o stati consumanti;
 - stato **stale** client che **contraddice** la scadenza già valutata dal server.
 
@@ -565,7 +565,7 @@ Il sistema **non** deve lasciare in circolazione:
 ### Anti-ambiguità
 
 - **Lock valido** e **BOZZA attiva** **non** implicano **versione attesa** ancora valida: il **versioning** resta obbligatorio ove previsto (**Versioning / concorrenza reale**).
-- La BOZZA **non** è un ordine operativo Cambusa fino a transizione esplicita consentita.
+- La BOZZA **non** è un ordine operativo Ordini fino a transizione esplicita consentita.
 - La **scadenza** **non** è **annullamento** (`ANNULLATO`).
 - Il **cleanup logico** precede e basta per la correttezza; il **cleanup fisico** è accessorio.
 - Il **job schedulato** **rileva** / normalizza lo sporco, **non** definisce retroattivamente la validità temporale della BOZZA.
@@ -587,7 +587,7 @@ Il sistema **non** deve lasciare in circolazione:
 
 ### Scopo e boundary
 
-- Questa sezione definisce il **contratto server-side** per tutte le operazioni che **leggono** o **mutano** una BOZZA in ambito **operativo** del modulo Cambusa / OrdiniSerata.
+- Questa sezione definisce il **contratto server-side** per tutte le operazioni che **leggono** o **mutano** una BOZZA in ambito **operativo** del modulo Ordini / OrdiniSerata.
 - Il contratto disciplina: **precondizioni**; **controlli canonici** server; **esiti ammessi**; **transizioni** coerenti con §4 e **Gestione BOZZA**; **errori stabili**; **invarianti** di dominio.
 - **Nessun** percorso server (handler, servizio, job, processo asincrono) che tocchi la BOZZA in senso operativo può **aggirare** queste regole o applicarne di **divergenti**.
 - Il **server** è l’**unica autorità** su: validità (**attiva** / **scaduta**); editabilità; inviabilità; scadenza; effetti su lock, budget e flussi operativi.
@@ -626,7 +626,7 @@ Per **ogni** operazione della lista, l’implementazione server deve definire in
 - **Ammessa** solo con serata **aperta**, prenotazione valida, permessi §6, assenza di violazione del **parallelismo BOZZA** / lock prenotazione già definito.
 - **Produce** record ordine in stato **BOZZA** (semantica **attiva** alla nascita) con vincoli §3, §5 e lock come da **Lock prenotazione**.
 - **Non** entra nel consumo budget (**Budget enforcement atomico**).
-- **Non** genera effetti operativi Cambusa (nessun ingresso in coda come `INVIATO` senza invio esplicito).
+- **Non** genera effetti operativi Ordini (nessun ingresso in coda come `INVIATO` senza invio esplicito).
 - **Non** crea una seconda BOZZA **attiva** concorrente sulla stessa prenotazione ove il dominio la vieta.
 
 #### b) Lettura BOZZA singola
@@ -731,7 +731,7 @@ Per **ogni** operazione della lista, l’implementazione server deve definire in
 - **Vietato** duplicare nel backend logiche **divergenti** sulla validità della BOZZA **o** sul **versioning** delle mutazioni coperte.
 - **Handler**, **job**, **processi asincroni** e **servizi di lettura/scrittura** rispettano **lo stesso** contratto; possono **orchestrare**, **non** **ridefinire** il dominio.
 - Il **layer di persistenza** **non** è autorità semantica sullo stato BOZZA: la semantica è **sempre** applicata dal **perimetro** che implementa questo contratto.
-- Gli entrypoint che mutano o espongono la BOZZA devono rispettare anche il **Mapping operativo API / server flow della Cambusa** (stessa operazione logica = stessi controlli).
+- Gli entrypoint che mutano o espongono la BOZZA devono rispettare anche il **Mapping operativo API / server flow della Ordini** (stessa operazione logica = stessi controlli).
 
 ### Anti-ambiguità (contratto server-side)
 
@@ -855,15 +855,15 @@ Per **ogni** operazione della lista, l’implementazione server deve definire in
 - **Conflitto di versione** **non** è **conflitto di lock**.
 - **Entrypoint** diversi **non** possono avere **regole diverse** sulla **stessa** mutazione.
 - **Richieste duplicate** o **quasi simultanee** **non** causano **lost update** sulle mutazioni coperte.
-- Il **Mapping operativo API / server flow della Cambusa** elenca per ogni mutazione **versione attesa** / **lock** / **budget** richiesti: **stesso elenco** per **stessa operazione logica** su **qualsiasi** entrypoint.
+- Il **Mapping operativo API / server flow della Ordini** elenca per ogni mutazione **versione attesa** / **lock** / **budget** richiesti: **stesso elenco** per **stessa operazione logica** su **qualsiasi** entrypoint.
 
 ---
 
-## Mapping operativo API / server flow della Cambusa
+## Mapping operativo API / server flow della Ordini
 
 ### Scopo della sezione
 
-- Questa sezione **traduce** il dominio Cambusa in **operazioni server concrete** e in **vincoli minimi** su ogni entrypoint che le implementa.
+- Questa sezione **traduce** il dominio Ordini in **operazioni server concrete** e in **vincoli minimi** su ogni entrypoint che le implementa.
 - Definisce il **comportamento obbligatorio** di ogni flusso operativo: **non** sostituisce **Gestione BOZZA**, **Contratto server-side della BOZZA**, **Versioning / concorrenza reale**, **Budget enforcement atomico**, **Lock prenotazione**, §4, §6, §7; le **applica** in modo **uniforme**.
 - Impone **coerenza** tra: **attore**; **stato di partenza**; **precondizioni**; **controlli** (lock, validità BOZZA, versioning, budget, permessi, stato macchina); **esito**; **errori**.
 - **Vietato** che entrypoint diversi implementino **insiemi divergenti** di controlli o **semantica divergente** per la **stessa operazione logica**.
@@ -875,7 +875,7 @@ Operazioni operative minime mappate sotto:
 1. creare **BOZZA** da **cameriere**  
 2. creare **BOZZA** da **cambusiere** (prima persistenza ordine)  
 3. leggere **ordine singolo**  
-4. leggere **liste operative** Cambusa (es. OrdiniSerata e equivalenti)  
+4. leggere **liste operative** Ordini (es. OrdiniSerata e equivalenti)  
 5. **acquisire lock** prenotazione / sessione BOZZA (cameriere)  
 6. **riacquisire lock** prenotazione / sessione BOZZA  
 7. **salvare / modificare** contenuto **BOZZA**  
@@ -920,12 +920,12 @@ Per **ogni** operazione del catalogo, i sotto-blocchi normativi seguenti usano *
 - **Effetti vietati:** `INVIATO` senza operazione **h**; consumo budget; seconda BOZZA attiva incompatibile; successo senza lock ove il modello lo impone.  
 - **Esito positivo:** record **BOZZA** **attiva**; lock detenuto dall’attore; payload di lettura coerente con **Gestione BOZZA** / **Contratto server-side della BOZZA**.  
 - **Errori stabili:** `RESERVATION_LOCKED_BY_DRAFT`; `NO_OPEN_EVENT`; `RESERVATION_NOT_IN_EVENT`; `FORBIDDEN`; `BUDGET_EXCEEDED` ove applicabile; `IDEMPOTENCY_REPLAY` ove replay; contesto non valido.  
-- **Note di visibilità / risposta:** risposta **non** presenta BOZZA come **operativa Cambusa**; **non** espone BOZZA **scaduta** come **attiva**.
+- **Note di visibilità / risposta:** risposta **non** presenta BOZZA come **operativa Ordini**; **non** espone BOZZA **scaduta** come **attiva**.
 
 #### b) Creare BOZZA da cambusiere
 
 - **Attore ammesso:** **cambusiere** (§6.2).  
-- **Contesto di ingresso:** **Cambusa** / serata aperta; **prenotazione** selezionata obbligatoriamente (§5.3) — **non** si introduce selezione “solo tavolo” senza `reservationId` risolto.  
+- **Contesto di ingresso:** **Ordini** / serata aperta; **prenotazione** selezionata obbligatoriamente (§5.3) — **non** si introduce selezione “solo tavolo” senza `reservationId` risolto.  
 - **Precondizioni:** stessi vincoli di contesto del cameriere; parallelismo BOZZA / lock come da **Lock prenotazione** ove applicabile alle **nuove** BOZZA cameriere-concorrenti.  
 - **Controlli server obbligatori:** come **a)** salvo attore; **`sourceType`** = cambusiere; **`sourceUserId`** / snapshot nome da **sistema** (non manuale).  
 - **Lock richiesto?** **Sì** — stessa semantica di **a)** per **nuova** BOZZA soggetta a lock prenotazione.  
@@ -952,7 +952,7 @@ Per **ogni** operazione del catalogo, i sotto-blocchi normativi seguenti usano *
 - **Errori stabili:** `FORBIDDEN`; `NO_OPEN_EVENT` ove contesto operativo lo richiede; record non trovato / non disponibile (categoria stabile).  
 - **Note di visibilità / risposta:** dettaglio e liste **allineati** su **stessa semantica** (§2.1, **Visibilità** sotto).
 
-#### d) Leggere liste operative Cambusa
+#### d) Leggere liste operative Ordini
 
 - **Attore ammesso:** **cambusiere**, **owner** (pieno operativo); **manager** **sola lettura** default §6.3; **cameriere** **no** lista globale OrdiniSerata §6.1.  
 - **Contesto di ingresso:** serata **aperta**; filtri §2.1.  
@@ -1096,7 +1096,7 @@ Per **ogni** operazione del catalogo, i sotto-blocchi normativi seguenti usano *
 - **Lock richiesto?** **No** come prerequisito **autonomo**; **non** altera regole lock.  
 - **Versione attesa richiesta?** **No** (non è mutazione esplicita client su contenuto).  
 - **Budget check nel perimetro atomico?** **No**.  
-- **Effetti ammessi:** materializzazione **derivata** (flag/scadenza); **nessun** effetto operativo Cambusa **fittizio**.  
+- **Effetti ammessi:** materializzazione **derivata** (flag/scadenza); **nessun** effetto operativo Ordini **fittizio**.  
 - **Effetti vietati:** **creare** la scadenza nel tempo; **riattivare** BOZZA; transizioni di **business** mascherate da cleanup.  
 - **Esito positivo:** rappresentazione **allineata** alla verità canonica.  
 - **Errori stabili:** **N/A** come risposta **dedicata** — il cleanup **non** sostituisce i codici delle operazioni **g)**/**h)**.  
@@ -1175,7 +1175,7 @@ Per **ogni** operazione del catalogo, i sotto-blocchi normativi seguenti usano *
 
 ### Boundary backend applicativo
 
-- Il mapping vale per **tutti** gli entrypoint server Cambusa (HTTP, RPC, job che mutano lo stesso perimetro, **processi asincroni**).  
+- Il mapping vale per **tutti** gli entrypoint server Ordini (HTTP, RPC, job che mutano lo stesso perimetro, **processi asincroni**).  
 - **Vietato** implementare lo **stesso** comportamento logico con **controlli diversi**.  
 - Il mapping è il **ponte obbligatorio** tra **dominio** e **implementazione**: la correttezza **prodotto** passa da qui, **non** da decisioni locali non documentate.
 
@@ -1192,7 +1192,7 @@ Per **ogni** operazione del catalogo, i sotto-blocchi normativi seguenti usano *
 
 ## 5. Creazione ordine
 
-Le operazioni server di **creazione BOZZA**, **salvataggio**, **invio** e vincoli collegati sono **profilate** nel **Mapping operativo API / server flow della Cambusa** (operazioni **1**, **2**, **7**, **8** e tabella riassuntiva).
+Le operazioni server di **creazione BOZZA**, **salvataggio**, **invio** e vincoli collegati sono **profilate** nel **Mapping operativo API / server flow della Ordini** (operazioni **1**, **2**, **7**, **8** e tabella riassuntiva).
 
 ### 5.1 Prerequisiti server
 
@@ -1216,7 +1216,7 @@ Se uno dei prerequisiti fallisce, la creazione **non** deve persistere alcun ord
 - Possibilità di rimuovere righe prima del salvataggio.
 - **Budget prenotazione (obbligatorio in UI)** — §5.4.
 
-**Al salvataggio bozza (persistenza prima dell’invio alla Cambusa):**
+**Al salvataggio bozza (persistenza prima dell’invio alla Ordini):**
 
 - `sourceType` = `"cameriere"`.
 - `sourceUserId` = utente loggato.
@@ -1230,7 +1230,7 @@ Se uno dei prerequisiti fallisce, la creazione **non** deve persistere alcun ord
 - Ogni `OrderItem` con snapshot prezzo/nome dal Menu **nel momento del submit** lato server (il client invia `productId` + qty + notes; il server valida e applica prezzo corrente autorizzato).
 - Validazione **BOZZA** (stato, finestra temporale, lock ove richiesto, **versione attesa** ove obbligatoria — **Versioning / concorrenza reale**) e persistenza righe: **un’unica decisione atomica** lato server (**Gestione BOZZA**, **Contratto server-side della BOZZA** — **Atomicità della validazione BOZZA nelle operazioni di scrittura**).
 
-**Invio alla Cambusa (azione distinta “Invia ordine”):**
+**Invio alla Ordini (azione distinta “Invia ordine”):**
 
 - Transizione `BOZZA` → **`INVIATO`** (cameriere **con lock valido** su quella prenotazione per l’ordine, **BOZZA attiva** non scaduta, **versione attesa** valida, permessi §6.1; **Gestione BOZZA**, **Contratto server-side della BOZZA**, **Versioning / concorrenza reale**).
 - Rilascio **lock prenotazione** legato a quella BOZZA.
@@ -1240,7 +1240,7 @@ Se uno dei prerequisiti fallisce, la creazione **non** deve persistere alcun ord
 
 ### 5.3 Cambusiere — flusso UX
 
-1. Entra in **Cambusa → OrdiniSerata** (serata aperta implicita).
+1. Entra in **Ordini → OrdiniSerata** (serata aperta implicita).
 2. Azione **“Crea ordine”**.
 
 **Differenze rispetto al cameriere:**
@@ -1285,7 +1285,7 @@ Mostrare chiaramente:
 
 ## 6. Permessi e ruoli
 
-Ruoli citati: **cameriere**, **cambusiere**, **manager**, **owner**. Mapping esatto su ruoli tecnici Tavó (`RESERVATION_CREATE_ROLES`, ecc.) va definito in fase implementativa con tabella di mapping **1:1** documentata nel README tecnico Cambusa.
+Ruoli citati: **cameriere**, **cambusiere**, **manager**, **owner**. Mapping esatto su ruoli tecnici Tavó (`RESERVATION_CREATE_ROLES`, ecc.) va definito in fase implementativa con tabella di mapping **1:1** documentata nel README tecnico Ordini.
 
 ### 6.1 Cameriere
 
@@ -1297,7 +1297,7 @@ Ruoli citati: **cameriere**, **cambusiere**, **manager**, **owner**. Mapping esa
 | Annullare ordine (`→ ANNULLATO`) | **Solo** propri ordini, **fino a `TERMINATO` escluso** (regole dettaglio §7) |
 | Modificare ordini `INVIATO`, `LETTO`, `TERMINATO` | **No** |
 | Modificare ordini di **altri** camerieri | **No** |
-| Vedere ordini in OrdiniSerata (lista globale Cambusa) | **No** — vedi **vista contestuale prenotazione / “tavolo”** (§9) per lettura sulle **proprie** azioni e ordini visibili in quel contesto |
+| Vedere ordini in OrdiniSerata (lista globale Ordini) | **No** — vedi **vista contestuale prenotazione / “tavolo”** (§9) per lettura sulle **proprie** azioni e ordini visibili in quel contesto |
 | Cambiare stato `INVIATO` / `LETTO` / `TERMINATO` | **No** (compito cambusiere / owner) |
 
 ### 6.2 Cambusiere
@@ -1328,7 +1328,7 @@ Ruoli citati: **cameriere**, **cambusiere**, **manager**, **owner**. Mapping esa
 
 ## Regole di modifica ordine
 
-- **Cameriere:** contenuto ordine modificabile **solo** in **BOZZA** e **con lock valido** sulla prenotazione (**Lock prenotazione**); **ogni** salvataggio richiede **versione attesa** valida (**Versioning / concorrenza reale**). Dopo **`INVIATO`** è **immutabile** per il cameriere. Profilo operativo server: **Mapping operativo API / server flow della Cambusa** (operazioni **7**, **8** per cameriere; **10** per cambusiere/owner).
+- **Cameriere:** contenuto ordine modificabile **solo** in **BOZZA** e **con lock valido** sulla prenotazione (**Lock prenotazione**); **ogni** salvataggio richiede **versione attesa** valida (**Versioning / concorrenza reale**). Dopo **`INVIATO`** è **immutabile** per il cameriere. Profilo operativo server: **Mapping operativo API / server flow della Ordini** (operazioni **7**, **8** per cameriere; **10** per cambusiere/owner).
 - **Correzione post-invio (cameriere):** **annullare** l’ordine (ove consentito, §7) e **crearne uno nuovo**.
 - **Eccezione cambusiere:** può modificare il **contenuto** di ordini **non `TERMINATO`** (`INVIATO`, `LETTO`, e `BOZZA` se di sua competenza operativa), con **motivazione obbligatoria**, **audit completo** (**Audit**, §6.2) e **versione attesa** su ogni mutazione (**Versioning / concorrenza reale**).
 
@@ -1398,7 +1398,7 @@ Tracciare almeno i seguenti **eventi** (log applicativo o tabella dedicata, tena
 | Evento | Comportamento atteso |
 |--------|----------------------|
 | Nuovo ordine / BOZZA | Aggiornamento **vista contestuale prenotazione** (UI può essere etichettata “tavolo”) per utenti autorizzati sugli **ordini di quella prenotazione**; **OrdiniSerata** per cambusiere rispetta il dataset §2.1 (**senza** BOZZA in default operativo; **senza** trattare BOZZA scaduta come ordine operativo — **Gestione BOZZA**). |
-| Ordine a **`INVIATO`** | Entra nel flusso Cambusa: visibile in **OrdiniSerata** senza refresh manuale ove applicabile; viste legate agli **ordini della prenotazione** aggiornate. |
+| Ordine a **`INVIATO`** | Entra nel flusso Ordini: visibile in **OrdiniSerata** senza refresh manuale ove applicabile; viste legate agli **ordini della prenotazione** aggiornate. |
 | Cambio stato | Propagato immediatamente; client autorizzati ricevono il nuovo `status`. |
 | Annullamento (`ANNULLATO`) | Ordine **esce** dalle viste operative **default** (§2.1); resta tracciato e consultabile dove previsto (storico prenotazione/serata, filtri, **Audit**). |
 
@@ -1406,8 +1406,8 @@ Tracciare almeno i seguenti **eventi** (log applicativo o tabella dedicata, tena
 
 ### 8.2 Badge cambusiere
 
-- **Conteggio** degli ordini in stato **`INVIATO`** ancora **non** segnati **`LETTO`** (coda “da prendere in carico”), aggregato sulla **serata aperta** — **decisione di specifica:** badge = ordini `INVIATO` con assenza di `LETTO` (equivalente operativo a “nuovi per la Cambusa”). Il conteggio **non** è definito per “tavolo standard” come entità; riflette la coda **ordini** (ciascuno legato a una **prenotazione**).
-- Visibile in punto navigazione Cambusa / OrdiniSerata (implementazione layout lasciata al design system).
+- **Conteggio** degli ordini in stato **`INVIATO`** ancora **non** segnati **`LETTO`** (coda “da prendere in carico”), aggregato sulla **serata aperta** — **decisione di specifica:** badge = ordini `INVIATO` con assenza di `LETTO` (equivalente operativo a “nuovi per la Ordini”). Il conteggio **non** è definito per “tavolo standard” come entità; riflette la coda **ordini** (ciascuno legato a una **prenotazione**).
+- Visibile in punto navigazione Ordini / OrdiniSerata (implementazione layout lasciata al design system).
 - Aggiornamento in tempo reale con le stesse garanzie del §8.1.
 
 ### 8.3 Idempotenza e duplicati (collegamento §11)
@@ -1454,7 +1454,7 @@ Quando la serata passa da aperta a chiusa:
 |----------|---------------|
 | Prodotto rimosso dal Menu dopo creazione ordine | Storico ordine **invariato**; il prodotto **non** è più selezionabile per **nuovi** ordini. |
 | Cambio prezzo prodotto | Nuovi ordini usano nuovo prezzo al submit server-side; ordini esistenti **invariati** (snapshot). |
-| Doppio click / doppio submit creazione | Server deve garantire **idempotenza** tramite **idempotency key** (header o campo UUID inviato una volta dal client) oppure deduplica su finestra temporale + stesso utente + stesso payload hash — **decisione di specifica:** **obbligatorio** `Idempotency-Key` (o campo body) per `POST` creazione ordine; stessa chiave entro TTL (es. 24h) → stessa risposta senza secondo ordine. Su **BOZZA scaduta**, retry / replay **non** devono riattivare né inviare la bozza (**Gestione BOZZA**, **Contratto server-side della BOZZA**, **Mapping operativo API / server flow della Cambusa**, **Regola deterministica per richieste tardive**). |
+| Doppio click / doppio submit creazione | Server deve garantire **idempotenza** tramite **idempotency key** (header o campo UUID inviato una volta dal client) oppure deduplica su finestra temporale + stesso utente + stesso payload hash — **decisione di specifica:** **obbligatorio** `Idempotency-Key` (o campo body) per `POST` creazione ordine; stessa chiave entro TTL (es. 24h) → stessa risposta senza secondo ordine. Su **BOZZA scaduta**, retry / replay **non** devono riattivare né inviare la bozza (**Gestione BOZZA**, **Contratto server-side della BOZZA**, **Mapping operativo API / server flow della Ordini**, **Regola deterministica per richieste tardive**). |
 | Serata chiusa durante compilazione ordine | Al submit: **blocco** con messaggio “Serata non più aperta”; nessun insert. |
 | Perdita connessione durante submit | UI in stato errore con possibilità **retry** solo se idempotency evita duplicati (§12); su mutazioni versionate, retry **non** aggira **`ORDER_VERSION_CONFLICT`** / stale — serve riallineamento versione (**Versioning / concorrenza reale**). |
 | Unico tavolo eliminato/ricreato a metà serata | Ordini restano legati alla **prenotazione** (`reservationId`); `venueTableId` / snapshot possono riferire l’identificativo fisico originale. Se il tavolo non esiste più, in storico mostrare `tableNameSnapshot` e indicatore “tavolo non più attivo” opzionale in UI. |
@@ -1520,7 +1520,7 @@ Quando la serata passa da aperta a chiusa:
 - Contratti errori strutturati (`code`, `message`, `requestId`) allineati al resto di Tavó.
 - Codici suggeriti: `NO_OPEN_EVENT`, `RESERVATION_NOT_IN_EVENT`, `RESERVATION_LOCKED_BY_DRAFT`, `LOCK_NON_VALIDO`, `BOZZA_SCADUTA`, `BOZZA_NON_EDITABILE`, `INVIO_NON_CONSENTITO_SU_BOZZA_SCADUTA`, `BUDGET_EXCEEDED`, `ORDER_NOT_MODIFIABLE`, `ORDER_ALREADY_ANNULLED`, `ORDER_ALREADY_PROCESSED`, `ORDER_VERSION_CONFLICT`, `VERSIONE_ATTESA_MANCANTE`, `SCRITTURA_STANTIA`, `STATO_NON_COMPATIBILE`, `OPERAZIONE_NON_CONSENTITA`, `FORBIDDEN`, `IDEMPOTENCY_REPLAY` (cfr. **Budget enforcement atomico (hard constraint)**, **Gestione BOZZA (scadenza, lock, cleanup)**, **Contratto server-side della BOZZA** — **Error model server-side della BOZZA** — e **Versioning / concorrenza reale** — **Error model della concorrenza reale**). `SCRITTURA_STANTIA` e `ORDER_VERSION_CONFLICT` sono **varianti semanticamente equivalenti** per **stale write**; usarne **una** in API con mapping stabile.
 - Per operazioni su **BOZZA**: **vietati** esiti generici o ambigui che non permettano di distinguere **scadenza**, **non editabilità**, **lock non valido**, **invio non consentito** e **conflitto di versione**; le risposte devono essere **deterministiche** per la stessa condizione dominio (cfr. **Conseguenze sugli errori (BOZZA / lock)** in **Fonte di verità, modello di validità e atomicità della BOZZA**, categorie in **Error model server-side della BOZZA** e **Versioning / concorrenza reale**).
-- L’associazione **operazione logica → controlli → codici** è ricapitolata nel **Mapping operativo API / server flow della Cambusa**; **vietata** implementazione ad hoc per entrypoint che bypassa quella mappa.
+- L’associazione **operazione logica → controlli → codici** è ricapitolata nel **Mapping operativo API / server flow della Ordini**; **vietata** implementazione ad hoc per entrypoint che bypassa quella mappa.
 
 ---
 
@@ -1531,7 +1531,7 @@ Quando la serata passa da aperta a chiusa:
 - Ove è stata necessaria una scelta (es. timeout **lock** ~120 s con rilascio lock e BOZZA persistita, **`T_bozza`** e **Gestione BOZZA**, salto `INVIATO` → `TERMINATO`), è **esplicitata** come decisione di specifica.
 - La **BOZZA** in lettura/scrittura server è vincolata dal **Contratto server-side della BOZZA**: **nessun** entrypoint backend applica regole **divergenti** sulla stessa BOZZA.
 - **Versioning / concorrenza reale** è vincolante per le mutazioni **concorrenza-sensibili**: **lock**, **BOZZA attiva** e **lettura recente** **non** sostituiscono la **versione attesa** atomica.
-- **Mapping operativo API / server flow della Cambusa:** ogni entrypoint che implementa un’operazione elencata nel mapping deve applicare **lo stesso insieme** di controlli e **errori coerenti**; **vietate** varianti divergenti.
+- **Mapping operativo API / server flow della Ordini:** ogni entrypoint che implementa un’operazione elencata nel mapping deve applicare **lo stesso insieme** di controlli e **errori coerenti**; **vietate** varianti divergenti.
 
 ---
 
@@ -1543,7 +1543,7 @@ Quando la serata passa da aperta a chiusa:
 - [ ] Lock prenotazione (BOZZA cameriere) + timeout ~120 s (**rilascio lock**, BOZZA persistita; riacquisizione **solo** se BOZZA ancora **attiva**; **Gestione BOZZA**) + override owner con audit  
 - [ ] **Gestione BOZZA** + **Contratto server-side della BOZZA:** `T_bozza`, ultima attività significativa, scadenza, cleanup opportunistico + job, anti-zombie, codici errore dedicati; **Fonte di verità server**, lazy canonico, atomicità check+write, richieste tardive deterministiche; **unico perimetro** canonico (handler, job, letture operative)  
 - [ ] **Versioning / concorrenza reale:** versione attesa su modifica BOZZA, invio, annullamento, modifica contenuto cambusiere, transizioni stato; atomicità check versione + write; errori distinti (`VERSIONE_ATTESA_MANCANTE`, `SCRITTURA_STANTIA` / `ORDER_VERSION_CONFLICT`, …); **nessun** bypass per lock o BOZZA attiva soli  
-- [ ] **Mapping operativo API / server flow della Cambusa:** tabella cross-operazione rispettata; **nessun** entrypoint con controlli divergenti sulla stessa operazione logica  
+- [ ] **Mapping operativo API / server flow della Ordini:** tabella cross-operazione rispettata; **nessun** entrypoint con controlli divergenti sulla stessa operazione logica  
 - [ ] Permessi per ruolo su ogni endpoint (§6)  
 - [ ] OrdiniSerata + filtri + sort (§2.1)  
 - [ ] Storico raggruppato per serata inclusi `ANNULLATO` etichettati (manager/owner)  
@@ -1557,11 +1557,11 @@ Quando la serata passa da aperta a chiusa:
 
 # Rischi e punti critici
 
-1. **Fonte “budget prenotazione”:** se non esiste ancora nel modello dati Tavó, è un **blocco funzionale** per il requisito UI obbligatorio; va progettato e versionato **prima** del rilascio Cambusa operativa. L’enforcement **atomico** (**Budget enforcement atomico**) è vincolante per evitare sforamenti sotto concorrenza.
+1. **Fonte “budget prenotazione”:** se non esiste ancora nel modello dati Tavó, è un **blocco funzionale** per il requisito UI obbligatorio; va progettato e versionato **prima** del rilascio Ordini operativa. L’enforcement **atomico** (**Budget enforcement atomico**) è vincolante per evitare sforamenti sotto concorrenza.
 
 2. **Realtime su reti deboli:** rischio di UI “fantasma” o conteggi badge errati senza strategia di **re-sync** e **versioning** ordine; rischio di **submit su dato stantio** se il client **non** gestisce **`ORDER_VERSION_CONFLICT`** / equivalenti (**Versioning / concorrenza reale**).
 
-3. **Doppio submit senza idempotenza:** rischio duplicazione ordini e contestazioni economiche; mitigazione **obbligatoria** lato server, in coerenza con **Budget enforcement atomico**, **Gestione BOZZA**, **Contratto server-side della BOZZA**, **Mapping operativo API / server flow della Cambusa** e §11.
+3. **Doppio submit senza idempotenza:** rischio duplicazione ordini e contestazioni economiche; mitigazione **obbligatoria** lato server, in coerenza con **Budget enforcement atomico**, **Gestione BOZZA**, **Contratto server-side della BOZZA**, **Mapping operativo API / server flow della Ordini** e §11.
 
 4. **Allineamento ruoli Tavó vs etichette “cameriere/cambusiere”:** errore di mapping permessi espone dati tra staff o blocca operatività; richiede tabella di mapping e test di sicurezza.
 

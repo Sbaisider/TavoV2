@@ -231,14 +231,9 @@ export function SerataLiveMap({
           />
         ) : null}
         <section style={{ marginTop: "var(--space-8)" }} aria-labelledby="serata-piantina-heading">
-          <h2 id="serata-piantina-heading" className={styles.cardTitle} style={{ marginBottom: "var(--space-3)", fontSize: "1.1rem" }}>
+          <h2 id="serata-piantina-heading" className={styles.cardTitle} style={{ marginBottom: "var(--space-4)", fontSize: "1.1rem" }}>
             Piantina serata
           </h2>
-          <p className={styles.pageDesc} style={{ marginBottom: "var(--space-4)", fontSize: "13px" }}>
-            Gli ordini si creano sempre su una <strong>prenotazione</strong> della serata (non su un tavolo generico).
-            Aprendo il tavolo sulla mappa, usa <strong>Crea ordine</strong> nel modale prenotazione (stesso dominio ordini
-            di Ordini → Ordini serata, contesto Serate in modale).
-          </p>
           <LiveFloorplanView
             clubSlug={clubSlug}
             eventId={eventId}

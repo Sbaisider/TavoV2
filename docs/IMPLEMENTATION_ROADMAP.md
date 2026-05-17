@@ -85,6 +85,37 @@ This document maps the current codebase to **TAVO_SYSTEM_SPEC.md**, lists what t
     - **Hint poligono** lungo "Invio o doppio click: chiudi • Esc: annulla • Alt+click edge: nuovo vertice" → pill compatta **"Poligono attivo"** con tooltip al hover (`title`).
     - **CSS rewrite completo** (`FloorPlanTemplateEditor.module.css`): rimossi TUTTI i blu pre-palette v2 (`#0b0f17`, `#0f1420`, `#121a28`, `#0d131f`, `#121927`). Sostituiti con `var(--bg)`, `var(--bg-elev)`, `var(--surface)`, `var(--line)`. Tool buttons trasparenti di default, hover amber 6%, attivo amber 12% (no più riquadri pieni). Workspace bar a 40px altezza (era ~50). Left toolbar 56px (era 64). Inspector con scrollbar custom 6px line. Empty state e floating hint con `backdrop-filter: blur(8px)` e `color-mix(var(--bg-elev) 92%, transparent)`.
 
+  **14.N — Post-batch fix: floorplan request flow + viewer read-only + Ordini tabs + indicator (2026-05-15, fine sessione).**
+  - **Bug fix flusso approvazione richiesta piantina** (`/api/admin/floorplan-requests/[id]/route.ts`): la colonna `floorplan_requests.assigned_template_id` ha una FK su `floorplan_templates.id` (binario legacy). Approvando con un `global_floorplan_layouts` id l'UPDATE falliva con FOREIGN KEY constraint (con `PRAGMA foreign_keys = ON`). Soluzione: tracciamento di `assignedKind = "layout" | "template" | null`; persisto `assigned_template_id` SOLO se è davvero un template legacy, altrimenti `NULL`. La fonte di verità per il "cosa è stato creato" resta `created_floorplan_id`.
+  - **Atomicità approvazione**: l'intero blocco (INSERT `floorplans` + INSERT `floorplan_objects` + UPDATE `floorplan_requests`) ora avvolto in `sqliteDb.transaction(...)` con SQL raw. Se l'UPDATE finale fallisce → rollback completo → niente più orfane. Pre-fetch async (template/layout/location/parse documentJson/conversione oggetti) fuori dalla transazione. Email post-approvazione fire-and-forget invariata.
+  - **Cleanup orphan floorplans**: nuovo `scripts/cleanup-orphan-floorplans.ts` (TypeScript + better-sqlite3). Definizione orfana: `floorplans` non referenziata da nessuna `floorplan_requests.created_floorplan_id`. Raggruppa per `(tenant_id, location_id, name)`, per ogni cluster con N>1 retry-residui tiene il più recente, cancella gli altri. Flag `--confirm` per eseguire (dry-run di default), `--relink` per legare la riga tenuta alla request APPROVED corrispondente. Backup automatico pre-esecuzione. Pattern allineato a `wipe-discoteche.ts`.
+  - **Floorplan viewer read-only `/app/club/[clubSlug]/piantine/[id]`** — refactor `ClubFloorplanEditor.tsx`:
+    - Rimosso paragrafo descrittivo "Piantina assegnata dal platform admin..." dalla page wrapper.
+    - Rimosso hint floating "Ctrl + rotella per zoom".
+    - Pulsante "← Torna alle piantine" sostituito con "← Indietro" stile `nav-link` testuale (era pill `.btn small`), allineato al pattern serate.
+    - Spacing tra titolo piantina e canvas portato a `var(--space-6)` (era 0, canvas attaccato).
+    - **Strumento lente con Z tenuto premuto** (Photoshop/Figma-style, stesso pattern dell'editor admin): `keydown` Z → `readZoomToolActive = true`, cursor `zoom-in`; drag orizzontale = scrubby zoom (`deltaX * 0.005 → scale`), ancorato al world point sotto il cursore iniziale (resta fermo durante lo zoom); `keyup` Z → reset. Ignora se focus su input/textarea/contenteditable.
+    - **Zoom controls riprogettati come pill segmentata** stile editor: `−` | `xx%` o `Adatta` (clickable per reset a fit) | `+`. Border 1px line, blur 12px, ombra, height 32px uniforme. Posizionata top-right del canvas.
+    - Senza Z e con zoom > 1: drag classico per pan (cursor `grab`/`grabbing`).
+  - **Pagina Ordini con tab orizzontali (area locale)** — pattern allineato all'admin Piantine:
+    - Nuove classi `.clubTabs`, `.clubTab`, `.clubTabActive`, `.clubTabContent` in `src/app/app/club/club.module.css`.
+    - `cambusa/ordini-serata/page.tsx` e `cambusa/storico-ordini/page.tsx` mostrano entrambe il titolo `<h1>Ordini</h1>` + `<OrdiniTabsNav>` (tab "Ordini serata" / "Storico ordini") con tab attivo determinato dalla route.
+    - **Sidebar club**: la voce "Ordini" non è più espandibile con submenu. Singolo link che punta a `ordini-serata` (default). `ClubNav.tsx` semplificato (rimossi `cambusaExpanded`, `NavChevron`, `useEffect`).
+  - **Tab indicator amber via pseudo-elemento** (sia admin sia club): la `border-bottom: var(--accent)` sul tab attivo non era visibile in alcuni casi (sospetto cascade/overflow clip su `.adminTabs { overflow-x: auto }`). Soluzione bulletproof: `.adminTab::after` / `.clubTab::after` block assoluto `bottom: -1px`, `height: 2px`, `background: transparent` di base → `var(--accent)` su classe active. Niente più dipendenza da border-bottom. **Admin tabs nav** estratta in `PiantineTabsNav.tsx` client component che usa `useSearchParams()` per reattività istantanea al click dei `<Link>` (il render server-side del page con `searchParams` non sempre rerendera, lasciando l'underline stale).
+  - **«Crea ordine» nascosto a serata chiusa** (era visible disabled con toast). Tre file:
+    - `EventTavoliSection.tsx`: condizione `r.operationalMatter === "ACTIVE" && serataIsOpen`.
+    - `UnifiedVenueTableModal.tsx`: aggiunto `props.serataIsOpen` al check render.
+    - `OrdiniSerataReservations.tsx`: `canOrder = r.operationalMatter === "ACTIVE" && serataIsOpen`.
+    - Rimosso import e logica `showSerataClosedOrderToast` dove non più usata.
+  - **Admin Assegnazioni piantine** (`/app/admin/piantine?tab=assegnazioni`) — `FloorplanAssignmentsClient.tsx` + `admin-floorplan-assignment.service.ts`:
+    - Nuovo `AssignmentStatus = "assigned" | "legacy" | "not_assigned"`. **Legacy** = floorplan creato via flusso richiesta approvata (senza `floorplan_assignments` row corrispondente). `listLocationsForClub` ora carica anche `floorplans` per detectarle e popola `floorplanByLocation` map (senza filtro `isActive`, perché lato club l'eventuale `is_active=0` residuo va comunque rimosso).
+    - **Tabella "Piantine assegnate"** sopra il form di assegnazione: mostra tutte le sedi del club con piantina (sia assigned sia legacy), badge amber `LEGACY` con tooltip per le legacy, bottone `Rimuovi` per riga.
+    - **Regola business: una sede = una piantina**. Bottone `Assegna` è `disabled` se la sede selezionata ha già una piantina (assigned o legacy), con `title` esplicativo. Backend protetto in modo difensivo: `requestAssign` blocca con messaggio rosso se forzato.
+    - **Modale di conferma custom** (sostituisce `window.confirm` che non permette di rinominare bottoni). `pendingConfirm` state con `{ title, message, confirmLabel, tone: "primary"|"danger", onConfirm }`. Usa le classi `.modalBackdrop` / `.modal` / `.modalHead` / `.modalBody` / `.modalFoot` esistenti. ESC + click backdrop + X chiudono. `autoFocus` sul bottone primario. Per la rimozione: label `Rimuovi` (red, `.btnReject`), conferma "Rimuovere «X» da «Y»? L'azione è definitiva.".
+    - **Cleanup completo `unassignLayoutFromLocation`**: dopo `unassignAndRemoveSnapshot` standard, esegue `sqliteDb.transaction` che per ogni `floorplans` (anche `is_active=0`) della sede: 1) sgancia `venue_tables.floorplan_id` e `floorplan_object_id` → NULL; 2) **nullifica `floorplan_requests.created_floorplan_id`** (FK verso `floorplans.id`, era la causa del `FOREIGN KEY constraint failed` sul DELETE); 3) DELETE `floorplan_objects`; 4) DELETE `floorplans`. Atomic, no residui.
+  - **Listing piantine lato club** (`/api/club/[clubSlug]/floorplans/route.ts`): aggiunto filtro `fp.isActive` (mostra solo piantine attive). Le `is_active=0` (residuo unassign passati) non appaiono più al club. Semantica corretta: `is_active=0` = "soft-deleted".
+  - **File toccati (high level)**: `src/app/api/admin/floorplan-requests/[id]/route.ts`, `src/services/admin-floorplan-assignment.service.ts`, `src/app/app/admin/floorplan-assignments/FloorplanAssignmentsClient.tsx`, `src/app/app/admin/piantine/{page.tsx,PiantineTabsNav.tsx}`, `src/app/app/admin/admin.module.css`, `src/app/app/club/{ClubNav.tsx,club.module.css}`, `src/app/app/club/[clubSlug]/piantine/[floorplanId]/page.tsx`, `src/app/app/club/[clubSlug]/piantine/PiantineListClient.tsx`, `src/app/app/club/[clubSlug]/cambusa/ordini-serata/{page.tsx,OrdiniSerataReservations.tsx}`, `src/app/app/club/[clubSlug]/cambusa/storico-ordini/page.tsx`, `src/app/app/club/[clubSlug]/serate/[eventId]/EventTavoliSection.tsx`, `src/components/floor-plan/{ClubFloorplanEditor.tsx,UnifiedVenueTableModal.tsx}`, `src/app/api/club/[clubSlug]/floorplans/route.ts`, `scripts/cleanup-orphan-floorplans.ts`.
+
   **13.1 — Schema DB e migration.** Migration `0040_oauth_and_password_reset.sql` introduce 3 tabelle nuove: `oauth_accounts` (link tra `users` e provider OAuth, unique `(provider, provider_account_id)`), `oauth_states` (state CSRF + PKCE code_verifier monouso, durata 10 min) e `password_reset_tokens` (token monouso, durata 1h, hash SHA-256). Migration `0041_marketing_opt_in.sql` aggiunge `users.marketing_opt_in_at` (timestamp consenso) e `pending_users.marketing_opt_in` (booleano propagato al user dopo verify email).
 
   **13.2 — OAuth (Google / Apple / Microsoft).** Helper unificato in `src/lib/oauth/providers.ts` con flusso OpenID Connect + PKCE S256 per Google e Microsoft; Apple usa `response_mode=form_post` con `client_secret` JWT firmato ES256 generato al volo via `jose.importPKCS8`. Coppia di route dinamiche `src/app/api/auth/oauth/[provider]/{start,callback}/route.ts` gestisce sia GET (Google/MS) che POST (Apple form_post). Service `auth.service.ts → oauthLogin` con politica di **auto-link su email verificata**: 1) se l'account OAuth (provider, sub) esiste già → login utente collegato; 2) se non esiste → cerca user per email — se verificata e `emailVerified` del provider = true → linka, altrimenti rifiuta; 3) se l'utente non esiste → crea nuovo user con `password_hash = "oauth-only:noop"` (placeholder non matchabile da bcrypt) e `email_verified_at = now`. 2FA TOTP rispettata anche su flusso OAuth (challenge separato). Setup credenziali documentato in `docs/AUTH_SETUP.md`.
@@ -140,6 +171,62 @@ Link e route esistenti preservati al 100% (`/`, `/accedi`, `/registrati`, `/disc
 ### Next recommended step
 
 - **Step 11** and **Step 11.5** are complete. **Step 12A/12B/12C are deprecated** (see §6 deprecation block) and the corresponding code/tables (`floorplan_layouts`, `floorplan_layout_tables`, `floorplan-layouts.service`, `floorplan-layouts.repo`, `floorplan-layout-tables.repo`, `floorplan-layout-schema`, `/api/admin/floorplans/[layoutId]*`, `/app/admin/floorplans/*`, `/api/club/[clubSlug]/floorplan` singolare) have been removed. The operational floorplan domain is the **binario A**: `global_floorplan_layouts` + `floorplan-editor` UI under `/app/admin/floorplan-editor` + `admin-floorplan-assignment.service` + runtime `floorplans` / `floorplan_objects` / `venue_tables`. **Next:** PR one-list-per-event (Step 9 in §5) and editorial→operational bridge alignment.
+
+### Step 15 — Ordini: modello dati + ciclo di vita ordini + MVP Magazzino (in corso, 2026-05-17)
+
+**Stato modulo Ordini (ex-Cambusa): ~30%.** Esiste lo schema minimale `event_orders` (solo BOZZA), creazione bozza idempotente da Cambusa/Serata, framework permessi e UI shell con tab `ordini-serata` / `storico-ordini`. Manca tutto il dominio reale: stati post-BOZZA, righe ordine, audit, storico funzionante.
+
+**Stato modulo Magazzino: 0%.** Lo Step 15 lo porta a ~25% includendo il **MVP necessario a Ordini**: zone per (tenant, location), stock per (zona, prodotto) con modello doppio, CRUD admin minimale. Restano fuori: bolla OCR, trasferimenti tra zone, storico movimenti, alert soglia, reportistica.
+
+**Decisioni di design fissate con il founder (2026-05-17), allineate in `cambusa-spec.md` → "Amendment 2026-05-17 — Decisioni operative vincolanti":**
+
+A. **Stati confermati**: `BOZZA → INVIATO → LETTO → TERMINATO` + `ANNULLATO`. Niente `IN_PREPARAZIONE`/`PRONTO`.
+
+B. **Concorrenza con optimistic concurrency** via campo `version int default 1` su `event_orders`. **Cancellato** il modello lock-prenotazione-TTL-120s della spec 1.0: nessun lock pessimistico, nessuna sessione di editing, nessuna riacquisizione. Mutazione → `UPDATE … WHERE id=? AND version=?`; 0 righe → 409 Conflict. Mutazioni sulle righe (`event_order_items`) incrementano `version` dell’ordine padre.
+
+C. **BOZZA senza scadenza per inattività**. Cancellato il capitolo "Gestione BOZZA (scadenza, lock, cleanup)" della spec 1.0. Pulizia solo a chiusura serata.
+
+D. **Niente edit post-INVIATO**, anche cambusiere. Aggiunte successive → nuovo ordine sulla stessa `reservation_id`. La UI deve raggruppare per prenotazione.
+
+E. **Nuova tabella `products`** per tenant (id, tenant_id, name, category text libero, `default_price_cents` integer, `active` 0/1 per soft archive, `sort_order`, created_at, updated_at). Prezzi in centesimi. IVA inclusa, non modellata. Sostituisce il "Menu esistente" citato nella spec 1.0, che nel DB non esiste.
+
+F. **Nuova tabella `event_order_items`** (righe): id, order_id FK, product_id FK, `name_snapshot`, `unit_price_cents_snapshot`, quantity ≥ 1, notes nullable, created_at. **Snapshot all’aggiunta della riga**, non all’invio dell’ordine.
+
+G. **Modifiche a `event_orders`**: aggiungere `version`, `total_cents` (denormalizzato), `status_changed_at`, `status_changed_by_user_id` FK users, `cancelled_reason` nullable, **`zone_id` FK → `magazzino_zones`** (immutabile dopo creazione); CHECK su `status` esteso ai 5 valori.
+
+H. **Integrazione Magazzino**: i prodotti di un ordine vengono erogati da **una zona di magazzino**, scelta dal cameriere all'apertura BOZZA. Flow: prenotazione → scelta zona (tra quelle abilitate `active_for_orders=1`) → vista prodotti con stock real-time → quantità → conferma → stock della zona scala.
+
+I. **Nuova tabella `magazzino_zones`**: id, tenant_id FK, location_id FK → `locations`, name, `active_for_orders` 0/1 (flag globale, toggle owner), sort_order, created_at, updated_at. UNIQUE(tenant_id, location_id, name).
+
+J. **Nuova tabella `magazzino_stock` con modello doppio**: id, tenant_id, zone_id FK, product_id FK, `quantity` (stock fisico), `qty_reserved` (impegnato in INVIATO/LETTO), `default_quantity` nullable (default al primo inserimento prodotto-in-zona), updated_at. UNIQUE(zone_id, product_id). **Disponibile = quantity − qty_reserved**.
+
+K. **Semantica scalo stock (vincolante, transazione atomica)**:
+- `BOZZA → INVIATO`: per ogni riga `UPDATE magazzino_stock SET qty_reserved = qty_reserved + N WHERE zone_id = ordine.zone_id AND product_id = item.product_id AND (quantity - qty_reserved) >= N`. Zero righe per anche solo una riga → **blocco hard** `STOCK_INSUFFICIENT` con dettaglio, rollback completo.
+- `INVIATO/LETTO → TERMINATO`: per ogni riga `UPDATE … SET quantity = quantity - N, qty_reserved = qty_reserved - N`. Consumo fisico qui.
+- `INVIATO/LETTO → ANNULLATO`: per ogni riga `UPDATE … SET qty_reserved = qty_reserved - N` (ripristino).
+- BOZZA: nessun effetto stock.
+
+**Scope concreto Step 15 (in ordine di esecuzione):**
+
+1. Migration drizzle (`0043_orders_full_model.sql`): crea `products`, `warehouse_zones`, `warehouse_stock`, `event_order_items`; ALTER `event_orders` (6 colonne nuove incluso `zone_id`). Status enum esteso a TS-only (no CHECK SQL su `event_orders.status`). ✅ Completato 2026-05-17.
+2. Repo + service per `products` (CRUD + soft archive). Pagina **`/app/club/[clubSlug]/magazzino/catalogo`** (tab del modulo Magazzino). ✅ Completato 2026-05-17. File: `src/lib/products/categories.ts`, `src/repos/products.repo.ts`, `src/services/products.service.ts`, 4 route API sotto `src/app/api/club/[clubSlug]/products/`, struttura pagine `src/app/app/club/[clubSlug]/magazzino/{page,catalogo,zone,stock}/`, `MagazzinoTabsNav`, `CatalogoProdottiClient`. Voce sidebar Magazzino attivata in `ClubNav.tsx` (rimosso badge `presto`). CSS aggiunto in fondo a `club.module.css` (pattern outline soft amber).
+3. Repo + service per `warehouse_zones` (CRUD per location, toggle `active_for_orders`). Pagina **`/app/club/[clubSlug]/magazzino/zone`** (tab del modulo Magazzino).
+4. Repo + service per `warehouse_stock` (set/adjust quantità per zona-prodotto, `default_quantity` al primo INSERT). Pagina **`/app/club/[clubSlug]/magazzino/stock`** (tab del modulo Magazzino — smistamento manuale).
+4-bis. **Attivare voce "Magazzino" in `ClubNav.tsx`**: oggi è `<span aria-disabled>` con badge `presto` (righe 110-118). Sostituire con `<Link href={magazzinoHref}>` e rimuovere il badge. Aggiungere `MagazzinoTabsNav` (3 tab: Catalogo / Zone / Stock) allineato al pattern `OrdiniTabsNav`.
+5. Service `addOrderItem` / `updateOrderItem` / `removeOrderItem` con: snapshot prezzo all'INSERT, ricalcolo `total_cents` ordine, incremento `version` ordine in transazione. **Nessun effetto stock in BOZZA.**
+6. Service di transizione con effetto stock atomico (K):
+   - `sendOrder` (BOZZA→INVIATO) con check stock + reserved increment.
+   - `markRead` (INVIATO→LETTO): solo cambio stato, nessun effetto stock.
+   - `markDone` (LETTO/INVIATO→TERMINATO) con quantity decrement + reserved decrement.
+   - `cancelOrder` con reserved restore (se l'ordine era INVIATO/LETTO).
+   - Tutte con check `version` + check permessi (framework `lib/cambusa/permissions.ts`).
+7. Route API: `POST /event-orders/:id/items`, `PATCH /event-orders/:id/items/:itemId`, `DELETE …`, `POST /event-orders/:id/send`, `POST /event-orders/:id/mark-read`, `POST /event-orders/:id/mark-done`, `POST /event-orders/:id/cancel`. Endpoint stock: `GET /api/club/:slug/magazzino/zones`, `GET /api/club/:slug/magazzino/stock?zoneId=`.
+8. UI "Ordini serata": creazione ordine con **selezione zona obbligatoria** prima dei prodotti, lista prodotti con stock disponibile real-time, lista ordini raggruppata per prenotazione, dettaglio ordine con righe, azioni stato in base al ruolo, gestione 409 con toast "Ricarica", gestione `STOCK_INSUFFICIENT` con messaggio chiaro.
+9. UI "Storico ordini": query su eventi `status != "open"`, sola lettura.
+
+**Versioni `.docx` di roadmap e spec rimandate al prossimo batch documentale** (regola standard: aggiornamento batch a fine sprint, ma queste decisioni rientrano nelle eccezioni "regole funzionali fondanti + modifiche al modello dati DB" → propagate subito ai `.md`).
+
+**Fuori scope Step 15** (rimandati a sprint Magazzino successivo): bolla OCR di carico prodotti, trasferimenti tra zone, storico movimenti (`stock_movements`), alert su soglia bassa, reportistica avanzata magazzino, override zone abilitate per-serata.
 
 ### Step 6 — Fully Completed (100%)
 

@@ -12,6 +12,157 @@ Questo documento descrive il comportamento atteso del sistema in modo **completo
 
 ---
 
+## Amendment 2026-05-17 — Decisioni operative vincolanti
+
+**Le decisioni di questa sezione hanno precedenza** sui blocchi precedenti della spec datati 1.0. Quando entra in conflitto con un capitolo successivo (in particolare *Lock prenotazione*, *Gestione BOZZA (scadenza, lock, cleanup)*, *Versioning / concorrenza reale*), prevale questa sezione. Le sezioni superate vanno considerate **storiche**; saranno riscritte al prossimo batch documentale.
+
+### A. Stati ordine — confermati a 4 + ANNULLATO
+
+`BOZZA → INVIATO → LETTO → TERMINATO`, più `ANNULLATO` da qualunque stato pre-`TERMINATO`. Nessuno stato intermedio aggiuntivo (`IN_PREPARAZIONE`, `PRONTO` citati nel §Budget enforcement sono **non applicabili**: tutte le fasi tra `INVIATO` e `TERMINATO` ricadono su `LETTO`).
+
+### B. Concorrenza — optimistic concurrency, NIENTE lock pessimistico TTL
+
+**Il capitolo *Lock prenotazione* è superato.** Niente lock 120s, niente sessione di editing, niente riacquisizione, niente owner operativo basato sul lock.
+
+Modello adottato:
+- Campo `version int default 1` su `event_orders`.
+- Ogni mutazione (sull’ordine o su una sua riga) esegue `UPDATE … WHERE id = ? AND version = ? SET version = version + 1` nello stesso perimetro atomico.
+- Zero righe aggiornate → risposta **409 Conflict**, client ricarica.
+- Mutazioni delle righe (`event_order_items`) incrementano la `version` dell’ordine padre.
+
+Conseguenza sui permessi BOZZA: la BOZZA è modificabile da qualunque utente autorizzato (cameriere autore o altri ruoli abilitati) finché `status = BOZZA` e la `version` attesa è valida. Non esiste “owner operativo del lock”.
+
+### C. BOZZA — niente scadenza per inattività
+
+**Il capitolo *Gestione BOZZA (scadenza, lock, cleanup)* è superato.** Niente TTL di inattività, niente `ultimaAttivitàSignificativa`, niente cleanup opportunistico, niente “BOZZA scaduta” come stato derivato.
+
+Una BOZZA resta valida finché:
+- la serata è aperta;
+- l’ordine non è stato `INVIATO` né `ANNULLATO`.
+
+Pulizia delle BOZZA residue: solo a **chiusura serata** (operazione esplicita dell’owner/admin), cascade o flag.
+
+### D. Modifica post-INVIATO — non ammessa, mai
+
+Una volta che un ordine passa da `BOZZA` a `INVIATO`, il contenuto è **immutabile**, anche per il cambusiere. Le aggiunte successive del cliente generano un **nuovo ordine** sulla stessa `reservationId`. La UI raggruppa visivamente per prenotazione così il totale tavolo resta leggibile anche con N ordini.
+
+Conseguenza: l’“eccezione cambusiere” citata in §4.5 e §6.2 della spec storica **non si applica**.
+
+### E. Catalogo prodotti — nuova tabella `products` per tenant
+
+Il riferimento al “Menu esistente” in §3.3 è **storico**: nel modello dati Tavó questa tabella **non esiste**. Viene introdotta `products` per tenant:
+
+| Campo | Tipo | Note |
+|---|---|---|
+| `id` | text PK | |
+| `tenant_id` | text FK → `tenants` | partizionamento multitenant |
+| `name` | text | |
+| `category` | text | categoria libera (“bottiglie”, “shot”, “ingressi”, “extra”) |
+| `default_price_cents` | integer | prezzi in centesimi, no float |
+| `active` | integer (0/1) | soft archive (mai DELETE, per preservare gli ordini storici) |
+| `sort_order` | integer | ordinamento UI |
+| `created_at`, `updated_at` | text | |
+
+Nessuna giacenza/stock qui (sarà roba di Magazzino). IVA inclusa nel `default_price_cents`, **non modellata separatamente** (scorpori eventuali per fatture/report si fanno a runtime).
+
+### F. `event_order_items` — nuova tabella righe ordine
+
+| Campo | Tipo | Note |
+|---|---|---|
+| `id` | text PK | |
+| `order_id` | text FK → `event_orders` | |
+| `product_id` | text FK → `products` | per analytics; non usato per prezzo dopo l’inserimento |
+| `name_snapshot` | text | **congelato all’aggiunta della riga** |
+| `unit_price_cents_snapshot` | integer | **congelato all’aggiunta della riga** |
+| `quantity` | integer | ≥ 1 |
+| `notes` | text NULL | opzionale (es. “no ghiaccio”) |
+| `created_at` | text | |
+
+**Snapshot all’aggiunta, non all’invio.** Se l’owner cambia il prezzo prodotto a serata in corso, le righe in bozza già inserite **non** si ricalcolano. Il cameriere, se vuole il nuovo prezzo, rimuove e ri-aggiunge la riga.
+
+Nessuno `status` per riga (la decisione D rende le righe immutabili dopo `INVIATO`); nessun `cancelled_at` per riga (in BOZZA si cancella e basta).
+
+### G. Modifiche a `event_orders` (tabella esistente)
+
+| Campo aggiunto | Tipo | Note |
+|---|---|---|
+| `version` | int NOT NULL DEFAULT 1 | optimistic concurrency (B) |
+| `total_cents` | int NOT NULL DEFAULT 0 | denormalizzato, ricalcolato in transazione a ogni mutazione riga; ogni mutazione riga incrementa anche `version` |
+| `status_changed_at` | text | audit: timestamp ultima transizione |
+| `status_changed_by_user_id` | text FK → `users` | audit: autore della transizione |
+| `cancelled_reason` | text NULL | obbligatorio quando `status = ANNULLATO` |
+
+CHECK su `status` esteso a `('BOZZA','INVIATO','LETTO','TERMINATO','ANNULLATO')`.
+
+### H. Integrazione con Magazzino (zone + stock per zona)
+
+**I prodotti di un ordine sono erogati da una zona di magazzino**, non da un catalogo astratto. Magazzino diventa dipendenza diretta di Ordini.
+
+Flusso ordine:
+
+> prenotazione → **scelta zona** tra quelle abilitate → vista prodotti con stock real-time della zona → quantità → conferma → stock della zona scala.
+
+L'owner gestisce le zone della propria sede (es. *Cambusa*, *BarMusa*, *BarMain*); decide quali zone sono **abilitate per gli ordini di serata** tramite flag globale `active_for_orders`; carica i prodotti a magazzino e li smista nelle zone con quantità (e quantità di default opzionale al primo inserimento prodotto-in-zona).
+
+### I. Nuova tabella `magazzino_zones`
+
+| Campo | Tipo | Note |
+|---|---|---|
+| `id` | text PK | |
+| `tenant_id` | text FK → `tenants` | partizionamento multitenant |
+| `location_id` | text FK → `locations` | la zona vive in una sede specifica |
+| `name` | text | es. "Cambusa", "BarMusa", "BarMain" |
+| `active_for_orders` | integer (0/1) | toggle owner; solo zone con `=1` compaiono al cameriere in creazione ordine |
+| `sort_order` | integer | ordinamento UI |
+| `created_at`, `updated_at` | text | |
+
+UNIQUE(tenant_id, location_id, name) per evitare duplicati di nome zona dentro la stessa sede.
+
+### J. Nuova tabella `magazzino_stock`
+
+| Campo | Tipo | Note |
+|---|---|---|
+| `id` | text PK | |
+| `tenant_id` | text FK → `tenants` | |
+| `zone_id` | text FK → `magazzino_zones` | |
+| `product_id` | text FK → `products` | |
+| `quantity` | integer | stock fisico reale in zona (non scende mai sotto 0 se la regola K regge) |
+| `qty_reserved` | integer DEFAULT 0 | quantità impegnata in ordini `INVIATO`/`LETTO` (modello doppio committed/available) |
+| `default_quantity` | integer NULL | valore di default applicato al primo smistamento del prodotto in questa zona |
+| `updated_at` | text | |
+
+UNIQUE(zone_id, product_id). **Disponibile per nuovo ordine = `quantity − qty_reserved`**.
+
+### K. Modifiche `event_orders` per integrazione zona
+
+Aggiungere:
+
+| Campo | Tipo | Note |
+|---|---|---|
+| `zone_id` | text FK → `magazzino_zones` | scelta dal cameriere all'apertura BOZZA; **immutabile** dopo creazione |
+
+L'ordine eroga da **una sola zona** (decisione vincolante). Per servire un cliente da zone diverse si creano due ordini distinti sulla stessa `reservation_id`.
+
+### L. Scalo stock — semantica vincolante
+
+Tutte le operazioni di scalo stock avvengono in **transazione atomica**, nello stesso perimetro dell'incremento `version` dell'ordine.
+
+| Transizione | Effetto su `magazzino_stock` (per ogni riga ordine, N = quantity riga) |
+|---|---|
+| `BOZZA → INVIATO` (`sendOrder`) | `UPDATE … SET qty_reserved = qty_reserved + N WHERE zone_id = ordine.zone_id AND product_id = item.product_id AND (quantity - qty_reserved) >= N`. Se zero righe aggiornate per una qualunque riga ordine → **blocco hard**: errore `STOCK_INSUFFICIENT` (con dettaglio zona/prodotto/disponibile), rollback completo dell'invio. |
+| `INVIATO/LETTO → TERMINATO` (`markDone`) | `UPDATE … SET quantity = quantity - N, qty_reserved = qty_reserved - N`. Il consumo fisico avviene qui. |
+| `INVIATO/LETTO → ANNULLATO` (`cancelOrder`) | `UPDATE … SET qty_reserved = qty_reserved - N`. Le bottiglie non sono mai uscite dalla zona. |
+| `BOZZA → ANNULLATO` o cancellazione BOZZA | **Nessun effetto stock** (la BOZZA non riserva). |
+| `LETTO`, transizioni `INVIATO → LETTO` | **Nessun effetto stock** (il prodotto è già impegnato). |
+
+Il modello "doppio" (`quantity` + `qty_reserved`) coesiste senza ambiguità: `quantity` rappresenta lo stock fisico in zona, `qty_reserved` quanto è già "promesso" a clienti. Nessun overselling possibile finché la `sendOrder` è atomica.
+
+### M. Reportistica magazzino — fuori scope MVP
+
+Restano **fuori** dallo Step 15: bolla OCR di carico, trasferimenti tra zone, storico movimenti (`stock_movements`), alert su soglia minima, reportistica avanzata. Verranno introdotti nei prossimi sprint del modulo Magazzino.
+
+---
+
 ## 1. Contesto generale
 
 ### 1.1 Ruolo del modulo

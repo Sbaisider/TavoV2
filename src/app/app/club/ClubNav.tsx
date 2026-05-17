@@ -59,6 +59,12 @@ export function ClubNav() {
   const cambusaPrefix = clubSlug ? `/app/club/${clubSlug}/cambusa` : "";
   const cambusaActive = Boolean(cambusaPrefix && pathname.startsWith(cambusaPrefix));
 
+  // Magazzino: voce singola in sidebar, pagina interna con tab (Catalogo / Zone / Stock).
+  // La voce sidebar punta a Catalogo (default; /magazzino redirect-a /magazzino/catalogo).
+  const magazzinoHref = clubSlug ? `/app/club/${clubSlug}/magazzino` : "/app/club";
+  const magazzinoPrefix = clubSlug ? `/app/club/${clubSlug}/magazzino` : "";
+  const magazzinoActive = Boolean(magazzinoPrefix && pathname.startsWith(magazzinoPrefix));
+
   const operativi = [
     { href: dashboardHref, label: "Dashboard", icon: <IconDashboard /> },
     { href: serateHref, label: "Serate", icon: <IconCalendar /> },
@@ -107,15 +113,20 @@ export function ClubNav() {
           </li>
         ) : null}
 
-        <li className={styles.navItem} aria-disabled="true">
-          <span className={`${styles.navLink} ${styles.navLinkDisabled}`}>
-            <span className={styles.navIcon}>
-              <IconWarehouse />
-            </span>
-            <span>Magazzino</span>
-            <span className={styles.navBadgeSoon}>presto</span>
-          </span>
-        </li>
+        {clubSlug ? (
+          <li className={styles.navItem}>
+            <Link
+              href={magazzinoHref}
+              className={`${styles.navLink} ${magazzinoActive ? styles.navLinkActive : ""}`}
+              aria-current={magazzinoActive ? "page" : undefined}
+            >
+              <span className={styles.navIcon}>
+                <IconWarehouse />
+              </span>
+              <span>Magazzino</span>
+            </Link>
+          </li>
+        ) : null}
 
         <li className={styles.navItem} aria-disabled="true">
           <span className={`${styles.navLink} ${styles.navLinkDisabled}`}>

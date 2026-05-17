@@ -329,7 +329,114 @@ export const tableReservations = sqliteTable(
   })
 );
 
-/** Ordini serata: vista unica per evento; `source_ui` impostato dal server (percorso API), mai dall'utente. */
+// --- Catalogo prodotti + Magazzino MVP (Step 15, 2026-05-17) ---
+// Naming: in DB `warehouse_*` per evitare conflitto con `location_zones` (zone tavoli);
+// in UI il modulo si chiama "Magazzino". Vedi `cambusa-spec.md` → Amendment 2026-05-17.
+
+/** Catalogo prodotti per tenant. Soft archive via `active=0`, mai DELETE hard. */
+export const products = sqliteTable(
+  "products",
+  {
+    id: text("id").primaryKey(),
+    tenantId: text("tenant_id").notNull().references(() => tenants.id),
+    name: text("name").notNull(),
+    /** Categoria libera: "bottiglie", "shot", "ingressi", "extra"… */
+    category: text("category").notNull(),
+    /** Prezzo al pubblico in centesimi (IVA inclusa, non modellata separatamente). */
+    defaultPriceCents: integer("default_price_cents").notNull(),
+    /** Soft archive: 1 = visibile, 0 = archiviato (mantenuto per integrità storico ordini). */
+    active: integer("active", { mode: "boolean" }).notNull().default(true),
+    sortOrder: integer("sort_order").notNull().default(0),
+    createdAt: text("created_at").notNull(),
+    updatedAt: text("updated_at").notNull(),
+  },
+  (table) => ({
+    tenantIdx: index("products_tenant_id_idx").on(table.tenantId),
+    tenantActiveIdx: index("products_tenant_active_idx").on(table.tenantId, table.active),
+  })
+);
+
+export type Product = typeof products.$inferSelect;
+
+/**
+ * Zone di magazzino per (tenant, location). L'owner crea le zone (es. "Cambusa",
+ * "BarMusa", "BarMain") e decide quali sono abilitate alle vendite serata tramite
+ * `active_for_orders`. Il cameriere, in creazione ordine, vede solo le zone con flag=1.
+ */
+export const warehouseZones = sqliteTable(
+  "warehouse_zones",
+  {
+    id: text("id").primaryKey(),
+    tenantId: text("tenant_id").notNull().references(() => tenants.id),
+    locationId: text("location_id").notNull().references(() => locations.id),
+    name: text("name").notNull(),
+    /** Flag globale: 1 = zona usabile dai camerieri per nuovi ordini, 0 = nascosta in UI ordine. */
+    activeForOrders: integer("active_for_orders", { mode: "boolean" }).notNull().default(true),
+    sortOrder: integer("sort_order").notNull().default(0),
+    createdAt: text("created_at").notNull(),
+    updatedAt: text("updated_at").notNull(),
+  },
+  (table) => ({
+    tenantLocationIdx: index("warehouse_zones_tenant_location_idx").on(table.tenantId, table.locationId),
+    tenantLocationNameUdx: uniqueIndex("warehouse_zones_tenant_location_name_uidx").on(
+      table.tenantId,
+      table.locationId,
+      table.name
+    ),
+  })
+);
+
+export type WarehouseZone = typeof warehouseZones.$inferSelect;
+
+/**
+ * Stock per (zona, prodotto) con modello doppio (committed/available):
+ *   - `quantity`     = stock fisico reale in zona
+ *   - `qtyReserved`  = quantità impegnata in ordini INVIATO/LETTO
+ *   - disponibile per nuovo ordine = `quantity - qtyReserved`
+ *
+ * Semantica scalo (vincolante, in transazione atomica nei service Ordini):
+ *   BOZZA→INVIATO: qtyReserved += N (con blocco hard se quantity-qtyReserved < N)
+ *   INVIATO/LETTO→TERMINATO: quantity -= N AND qtyReserved -= N
+ *   INVIATO/LETTO→ANNULLATO: qtyReserved -= N (le bottiglie non sono mai uscite)
+ *
+ * CHECK SQL: quantity ≥ 0, qtyReserved ≥ 0, qtyReserved ≤ quantity (no overselling).
+ */
+export const warehouseStock = sqliteTable(
+  "warehouse_stock",
+  {
+    id: text("id").primaryKey(),
+    tenantId: text("tenant_id").notNull().references(() => tenants.id),
+    zoneId: text("zone_id").notNull().references(() => warehouseZones.id),
+    productId: text("product_id").notNull().references(() => products.id),
+    quantity: integer("quantity").notNull().default(0),
+    qtyReserved: integer("qty_reserved").notNull().default(0),
+    /** Valore di default applicato al primo INSERT del prodotto in questa zona (opzionale). */
+    defaultQuantity: integer("default_quantity"),
+    updatedAt: text("updated_at").notNull(),
+  },
+  (table) => ({
+    zoneIdx: index("warehouse_stock_zone_idx").on(table.zoneId),
+    zoneProductUdx: uniqueIndex("warehouse_stock_zone_product_uidx").on(table.zoneId, table.productId),
+  })
+);
+
+export type WarehouseStock = typeof warehouseStock.$inferSelect;
+
+// --- Ordini serata: ciclo di vita completo (Step 15, 2026-05-17) ---
+
+/**
+ * Ordini serata: vista unica per evento; `source_ui` impostato dal server (percorso API),
+ * mai dall'utente.
+ *
+ * Ciclo di vita stato (vincolante): BOZZA → INVIATO → LETTO → TERMINATO, + ANNULLATO
+ * da qualunque stato pre-TERMINATO. Vedi `cambusa-spec.md` → Amendment 2026-05-17.
+ *
+ * Concorrenza: optimistic via `version`. Ogni mutazione (sull'ordine o sulle sue righe)
+ * incrementa `version` in transazione; UPDATE WHERE version=? → 0 righe = 409 Conflict.
+ *
+ * Erogazione: l'intero ordine eroga da `zone_id` (warehouse_zones), scelto in BOZZA
+ * e immutabile lato service dopo creazione.
+ */
 export const eventOrders = sqliteTable(
   "event_orders",
   {
@@ -343,7 +450,23 @@ export const eventOrders = sqliteTable(
     sourceUi: text("source_ui", {
       enum: ["CAMBUSA_ORDINI_SERATA", "SERATA_PRENOTAZIONE"],
     }).notNull(),
-    status: text("status", { enum: ["BOZZA"] }).notNull().default("BOZZA"),
+    status: text("status", {
+      enum: ["BOZZA", "INVIATO", "LETTO", "TERMINATO", "ANNULLATO"],
+    })
+      .notNull()
+      .default("BOZZA"),
+    /** Zona di magazzino da cui l'ordine eroga; nullable solo per righe legacy pre-0043. */
+    zoneId: text("zone_id").references(() => warehouseZones.id),
+    /** Optimistic concurrency: WHERE id=? AND version=? → SET version=version+1. */
+    version: integer("version").notNull().default(1),
+    /** Totale ordine in centesimi; denormalizzato, ricalcolato in transazione a ogni mutazione riga. */
+    totalCents: integer("total_cents").notNull().default(0),
+    /** Audit transizioni di stato: timestamp ISO dell'ultima transizione. */
+    statusChangedAt: text("status_changed_at"),
+    /** Audit transizioni di stato: utente che ha eseguito l'ultima transizione. */
+    statusChangedByUserId: text("status_changed_by_user_id").references(() => users.id),
+    /** Motivo annullamento (obbligatorio a livello service quando status=ANNULLATO). */
+    cancelledReason: text("cancelled_reason"),
     createdAt: text("created_at").notNull(),
     updatedAt: text("updated_at").notNull(),
   },
@@ -354,6 +477,38 @@ export const eventOrders = sqliteTable(
 );
 
 export type EventOrder = typeof eventOrders.$inferSelect;
+
+/**
+ * Righe ordine. Snapshot di nome e prezzo congelati **all'aggiunta della riga**, non
+ * all'invio dell'ordine: se l'owner cambia il prezzo prodotto a serata in corso, le
+ * righe già in bozza non si ricalcolano (decisione 2026-05-17).
+ *
+ * Niente status per riga (lo stato è dell'ordine). Niente cancelled_at: in BOZZA si
+ * cancella e basta; post-INVIATO l'ordine è immutabile e ulteriori aggiunte generano
+ * un nuovo ordine sulla stessa prenotazione.
+ *
+ * FK: order_id ON DELETE CASCADE (riga senza ordine non ha vita).
+ *     product_id ON DELETE RESTRICT (storico ordini protetto; usare soft archive).
+ */
+export const eventOrderItems = sqliteTable(
+  "event_order_items",
+  {
+    id: text("id").primaryKey(),
+    orderId: text("order_id").notNull().references(() => eventOrders.id, { onDelete: "cascade" }),
+    productId: text("product_id").notNull().references(() => products.id, { onDelete: "restrict" }),
+    nameSnapshot: text("name_snapshot").notNull(),
+    unitPriceCentsSnapshot: integer("unit_price_cents_snapshot").notNull(),
+    quantity: integer("quantity").notNull(),
+    notes: text("notes"),
+    createdAt: text("created_at").notNull(),
+  },
+  (table) => ({
+    orderIdx: index("event_order_items_order_id_idx").on(table.orderId),
+    productIdx: index("event_order_items_product_id_idx").on(table.productId),
+  })
+);
+
+export type EventOrderItem = typeof eventOrderItems.$inferSelect;
 
 // --- Requests-only mode: table requests (no venue linkage, demand only) ---
 

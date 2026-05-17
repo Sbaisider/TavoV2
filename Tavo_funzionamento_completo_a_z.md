@@ -527,6 +527,44 @@ L'editor `/app/admin/floorplan-editor` è stato ripulito visivamente:
 - Inspector laterale destro ridotto a contenuti contestuali (rimossi titoli e sezioni ridondanti).
 - Palette di colori coerente con il resto dell'app (warm-dark + amber), niente più sfondi blu.
 
+### Post-batch 14.N — fix e rifiniture (fine sessione 2026-05-15)
+
+**Regola business "una sede = una piantina"**
+
+Una sede del club può avere **una sola piantina** assegnata. Se l'admin prova ad assegnarne una nuova a una sede che già ne ha, il bottone "Assegna" risulta **disabled** con tooltip esplicativo: "La sede ha già una piantina assegnata. Rimuovila prima per assegnarne un'altra." Per cambiare piantina serve prima rimuovere quella esistente (bottone Rimuovi sulla riga della tabella "Piantine assegnate") e poi assegnare la nuova.
+
+**Tabella "Piantine assegnate" nell'admin**
+
+Sopra il form "Nuova assegnazione" in `/app/admin/piantine?tab=assegnazioni` ora c'è una tabella che mostra:
+- tutte le sedi del club selezionato che hanno una piantina (con bottone **Rimuovi** per riga);
+- un badge amber **LEGACY** sulle piantine create attraverso il vecchio flusso (richiesta cliente → admin approva → piantina assegnata): visivamente identiche alle altre, ma sotto il cofano non hanno una "assignment row" formale. L'admin può rimuoverle comunque con un click.
+
+Il bottone Rimuovi apre un **modale di conferma** (sostituisce il dialog browser nativo) con titolo "Rimuovere la piantina?" e bottoni "Annulla" / "Rimuovi" (rosso). ESC + click sullo sfondo + X chiudono.
+
+**Floorplan viewer lato club (apertura piantina dalla pagina Piantine)**
+
+Aprendo una piantina assegnata (`/app/club/[slug]/piantine/[id]`) il club vede ora:
+- pulsante "← Indietro" stile link (era pillola grande);
+- canvas pulito (rimossi paragrafo descrittivo "Piantina assegnata dal platform admin…" e hint "Ctrl + rotella per zoom");
+- pill segmentata in alto a destra con `−` / `xx%` o `Adatta` / `+` per controllare lo zoom;
+- **strumento lente con Z tenuto premuto**: tieni Z e trascina orizzontalmente per zoomare ancorato al punto sotto il cursore (identico all'editor admin, comportamento Photoshop/Figma).
+
+**Pagina Ordini con tab**
+
+`Ordini serata` e `Storico ordini` sono ora due tab della stessa pagina **Ordini** (titolo unico H1). Stessa esperienza visiva della pagina Piantine admin (tab con riga gialla sotto quello attivo). La sidebar club non espande più "Ordini" in un sub-menu — è una singola voce che porta su "Ordini serata" e da lì si naviga tramite i tab.
+
+**Bottone «Crea ordine» nascosto a serata chiusa**
+
+Prima il bottone appariva grigio/disabilitato con un toast al click. Ora **non viene proprio mostrato** se la serata è chiusa, sia nella card prenotazione della pagina serata, sia nel modale tavolo dalla mappa, sia nella pagina Ordini serata. Riduce il rumore visivo e elimina interazioni inutili.
+
+**Email di approvazione/rifiuto richiesta piantina — fix interno**
+
+Quando il platform admin approva una richiesta piantina assegnando una nuova piantina creata con l'editor, il sistema crea atomicamente: il floorplan, gli oggetti grafici, l'aggiornamento della richiesta. Se qualcosa va storto, ora viene fatto rollback completo: niente più "piantine fantasma" residue in DB. È stato inoltre fornito uno script di manutenzione (`scripts/cleanup-orphan-floorplans.ts`) per pulire eventuali floorplan orfani lasciati da errori passati.
+
+**Listing piantine lato club**
+
+Le piantine "soft-deleted" (residuo di rimozioni precedenti) non vengono più mostrate al club. La pagina `Piantine` del club ora rispecchia esattamente quello che l'admin ha realmente assegnato.
+
 ---
 
 **Fine documento.**

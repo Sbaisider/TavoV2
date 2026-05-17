@@ -22,6 +22,12 @@ export async function listByTenantAndEventId(
       createdByUserId: eventOrders.createdByUserId,
       sourceUi: eventOrders.sourceUi,
       status: eventOrders.status,
+      zoneId: eventOrders.zoneId,
+      version: eventOrders.version,
+      totalCents: eventOrders.totalCents,
+      statusChangedAt: eventOrders.statusChangedAt,
+      statusChangedByUserId: eventOrders.statusChangedByUserId,
+      cancelledReason: eventOrders.cancelledReason,
       createdAt: eventOrders.createdAt,
       updatedAt: eventOrders.updatedAt,
       creatorDisplayName: users.displayName,
@@ -35,20 +41,7 @@ export async function listByTenantAndEventId(
     .where(and(eq(eventOrders.tenantId, tenantId), eq(eventOrders.eventId, eventId)))
     .orderBy(desc(eventOrders.createdAt));
 
-  return rows.map((r) => ({
-    id: r.id,
-    tenantId: r.tenantId,
-    eventId: r.eventId,
-    reservationId: r.reservationId,
-    createdByUserId: r.createdByUserId,
-    sourceUi: r.sourceUi,
-    status: r.status,
-    createdAt: r.createdAt,
-    updatedAt: r.updatedAt,
-    creatorDisplayName: r.creatorDisplayName,
-    reservationGuestName: r.reservationGuestName,
-    venueTableCode: r.venueTableCode,
-  }));
+  return rows;
 }
 
 export async function findBozzaByReservationId(reservationId: string): Promise<EventOrder | null> {

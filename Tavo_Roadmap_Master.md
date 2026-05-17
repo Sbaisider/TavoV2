@@ -616,6 +616,17 @@ Sprint trasversale che ridisegna tutte le aree autenticate, rinomina il modulo O
 13. **Sidebar admin ancorata** — non scrolla più con il main. Stesso pattern shell fissa di /app/personal e /app/club.
 14. **Floorplan editor Figma-style** — page wrapper svuotato, top bar minimal (back + nome inline + Salva), canvas full-height, inspector pulito, CSS rewrite con palette warm-dark + amber (eliminati tutti i blu pre-palette v2).
 
+### Post-batch 14.N (2026-05-15, fine sessione)
+
+15. **Bug fix flusso approvazione richiesta piantina** — la FK `floorplan_requests.assigned_template_id → floorplan_templates.id` impediva di approvare con un `global_floorplan_layouts` id. Risolto persistendo `assigned_template_id` solo per template legacy; per i layout nuovi il riferimento resta su `created_floorplan_id`. L'intero blocco approvazione (INSERT floorplan + INSERT objects + UPDATE request) ora in transazione SQLite atomic → niente più piantine orfane su errore.
+16. **Cleanup orphan floorplans** — nuovo `scripts/cleanup-orphan-floorplans.ts` che rimuove i `floorplans` non referenziati dalle richieste, raggruppa per `(tenant, location, name)` e mantiene il più recente per ogni cluster di retry. Dry-run di default + `--confirm` + `--relink` opzionale per ricucire la request APPROVED al floorplan rimasto.
+17. **Floorplan viewer read-only club** — pulsante "← Indietro" stile nav-link, rimosso paragrafo descrittivo e hint "Ctrl + rotella per zoom", spacing titolo→canvas a 24px. Strumento lente con **Z tenuto premuto** (drag orizzontale = scrubby zoom ancorato al punto cliccato, identico all'editor admin). Controlli zoom riprogettati come pill segmentata stile editor.
+18. **Pagina Ordini con tab** — `/app/club/[slug]/cambusa/ordini-serata` e `/storico-ordini` ora hanno titolo unico "Ordini" + tab nav "Ordini serata" / "Storico ordini" (stesso pattern admin Piantine). Sidebar club: "Ordini" è una singola voce non più espandibile.
+19. **Tab indicator amber via pseudo-elemento** — sia admin (Piantine create/Assegnazioni/Richieste) sia club (Ordini serata/Storico ordini): la riga gialla sotto il tab attivo è ora un pseudo-elemento `::after` posizionato in assoluto, non più un `border-bottom`. Soluzione bulletproof a problemi di cascade/overflow clip. Admin tabs nav estratta in client component con `useSearchParams()` per reattività istantanea al click.
+20. **«Crea ordine» nascosto a serata chiusa** — il bottone scompare del tutto (non più visible disabled con toast) in tutti i 3 punti: card prenotazione nella pagina serata, modale tavolo aperto dalla mappa, lista prenotazioni in Ordini serata.
+21. **Admin Assegnazioni piantine** — tabella "Piantine assegnate" sopra il form: mostra le sedi del club con piantina (assigned o "legacy" = floorplan creato via richiesta approvata, senza assignment row), badge amber `LEGACY` per le seconde, bottone `Rimuovi` per riga. Regola business: **una sede = una piantina**. Il bottone Assegna è disabled se la sede ha già una piantina (tooltip esplicativo). Modale di conferma custom (sostituisce `window.confirm`) con bottoni rinominabili. Cleanup completo `unassignLayoutFromLocation` che nullifica `floorplan_requests.created_floorplan_id` prima del DELETE per evitare il FK constraint failed.
+22. **Listing piantine lato club** — il listing `/api/club/[slug]/floorplans` ora filtra `is_active = 1`: le piantine soft-deleted (residuo di unassign passati) non appaiono più al club.
+
 ### Cosa NON cambia
 
 - Schema DB (nessuna migration richiesta in questo sprint).

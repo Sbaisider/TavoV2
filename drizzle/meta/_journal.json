@@ -260,6 +260,13 @@
       "when": 1772072000000,
       "tag": "0042_email_change_recovery_codes_login_history",
       "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1772072100000,
+      "tag": "0043_orders_full_model",
+      "breakpoints": true
     }
   ]
 }

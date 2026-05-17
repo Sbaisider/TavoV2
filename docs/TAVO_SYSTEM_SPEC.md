@@ -1412,5 +1412,42 @@ Tutte le aree autenticate (admin, customer area, area locale) aderiscono ora all
   - Hint poligono lungo → pill compatta "Poligono attivo" con tooltip.
   - CSS rewrite completo del `FloorPlanTemplateEditor.module.css`: tutti i blu pre-palette v2 sostituiti con warm-dark + amber.
 
+### 35.11 Regola business — una sede = una piantina (Step 14.N)
+
+- Una `locations` row del club può avere **una sola piantina attiva** alla volta. Vincolo enforced sia lato UI (bottone "Assegna" disabled se la sede ha già una piantina, con tooltip) sia lato service (`requestAssign` blocca con errore se forzato).
+- Per cambiare la piantina di una sede, l'admin deve prima rimuovere quella esistente dalla tabella "Piantine assegnate" (bottone Rimuovi per riga). Poi può assegnare la nuova.
+- Stati di una sede in `admin-floorplan-assignment.service.ts`:
+  - `assigned` — esiste `floorplan_assignments` row attiva (`is_active=1`) che punta al floorplan visibile dal club.
+  - `legacy` — non c'è `floorplan_assignments` ma c'è un `floorplans` row residuo, creato via vecchio flusso "richiesta cliente → admin approva → assegna piantina". Lato club resta visibile finché non viene rimosso. Mostrato in UI con badge `LEGACY` per distinguerlo.
+  - `not_assigned` — nessuna piantina su quella sede.
+
+### 35.12 Atomicità approvazione richiesta piantina (Step 14.N)
+
+- L'approvazione di una richiesta piantina con assegnazione contestuale (`PATCH /api/admin/floorplan-requests/[id]` con `status='APPROVED'` + `assignedTemplateId`) deve essere **atomic**: o tutto succede (INSERT floorplan + INSERT objects + UPDATE request) o niente (rollback).
+- Implementazione: `sqliteDb.transaction(...)` con SQL raw per evitare residui orfani in caso di errore. Le validazioni async (lookup template/layout/location, parse `documentJson`, conversione objects) restano fuori dalla transazione (better-sqlite3 transactions sono sync).
+- FK `floorplan_requests.assigned_template_id → floorplan_templates.id`: per i layout del binario nuovo (`global_floorplan_layouts`) la colonna deve restare `NULL` (l'id del layout NON è un template id). La verità di "cosa è stato creato" è `floorplan_requests.created_floorplan_id`.
+
+### 35.13 Rimozione piantina assegnata — gestione FK (Step 14.N)
+
+- Quando l'admin rimuove la piantina da una sede (`DELETE /api/admin/floorplan-assignments`), il service `unassignLayoutFromLocation` deve:
+  1. Eseguire lo `unassignAndRemoveSnapshot` standard (disattiva `floorplan_assignments` row, mette `is_active=0` sui floorplan attivi).
+  2. Pulizia esplicita (in transazione) per ogni `floorplans` row residua della sede (anche `is_active=0`):
+     - `UPDATE venue_tables SET floorplan_id = NULL, floorplan_object_id = NULL` per le righe che la referenziano.
+     - **`UPDATE floorplan_requests SET created_floorplan_id = NULL`** per le righe che la referenziano (la FK su `floorplans.id` blocca altrimenti il DELETE con `SQLITE_CONSTRAINT_FOREIGNKEY`).
+     - `DELETE FROM floorplan_objects WHERE floorplan_id = ?`.
+     - `DELETE FROM floorplans WHERE id = ?`.
+- 3 FK conosciute verso `floorplans.id`: `floorplan_objects.floorplan_id`, `venue_tables.floorplan_id`, `floorplan_requests.created_floorplan_id`. Tutte e 3 devono essere gestite prima del DELETE (no cascade declared).
+
+### 35.14 Listing piantine lato club — filtro is_active (Step 14.N)
+
+- L'endpoint `GET /api/club/[clubSlug]/floorplans` filtra `fp.isActive` quando lista le piantine del club. Le piantine "soft-deleted" (`is_active=0`) — tipicamente residui di unassign — non devono apparire all'utente finale del club.
+- Coerentemente, anche il viewer `/app/club/[slug]/piantine/[id]` non dovrebbe essere accessibile per piantine `is_active=0`. Caso edge: bookmark a una piantina poi rimossa → la pagina 404 (la query `getByIdAndTenantId` ritorna comunque la row, è il listing nuovo a non includerla; per coerenza piena un futuro fix può aggiungere il check `isActive` anche al server component del viewer).
+
+### 35.15 Tab nav UI pattern — admin Piantine e club Ordini (Step 14.N)
+
+- I tab orizzontali con underline amber sotto il tab attivo usano un **pseudo-elemento `::after`** posizionato in assoluto, NON un `border-bottom`. Questo evita problemi di cascade e overflow clip (es. `overflow-x: auto` sul container).
+- Pattern condiviso fra admin (`adminTab` / `adminTabActive` in `admin.module.css`) e club (`clubTab` / `clubTabActive` in `club.module.css`). Stesse misure (`height: 2px`, `bottom: -1px`, `background: var(--accent)` su active).
+- Per tab basati su `?query=...` (es. `/admin/piantine?tab=assegnazioni`), la nav deve essere un **client component** che usa `useSearchParams()` per la classe active. Il render server-side con `searchParams` come prop non sempre rerendera al click di un `<Link>`, lasciando l'underline stale. Esempio: `src/app/app/admin/piantine/PiantineTabsNav.tsx`.
+
 Questo serve a evitare che, a ogni nuova implementazione, si torni a discutere da zero cose già chiarite.
 

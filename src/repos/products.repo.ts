@@ -6,9 +6,16 @@ import type { Product } from "@/db/schema";
 export type InsertProduct = Pick<
   Product,
   "id" | "tenantId" | "name" | "category" | "defaultPriceCents" | "sortOrder" | "createdAt" | "updatedAt"
->;
+> & {
+  description?: string | null;
+  volumeLabel?: string | null;
+  notes?: string | null;
+  imageUrl?: string | null;
+};
 
-export type ProductPatch = Partial<Pick<Product, "name" | "category" | "defaultPriceCents" | "sortOrder">>;
+export type ProductPatch = Partial<
+  Pick<Product, "name" | "category" | "defaultPriceCents" | "sortOrder" | "description" | "volumeLabel" | "notes" | "imageUrl">
+>;
 
 /** List prodotti del tenant. Ordinati per sortOrder ASC, poi name ASC. */
 export async function listByTenantId(
@@ -60,6 +67,10 @@ export async function insertProduct(data: InsertProduct & { active?: boolean }):
     name: data.name,
     category: data.category,
     defaultPriceCents: data.defaultPriceCents,
+    description: data.description ?? null,
+    volumeLabel: data.volumeLabel ?? null,
+    notes: data.notes ?? null,
+    imageUrl: data.imageUrl ?? null,
     active: data.active ?? true,
     sortOrder: data.sortOrder,
     createdAt: data.createdAt,
@@ -78,6 +89,10 @@ export async function updateProduct(
   if (patch.category !== undefined) set.category = patch.category;
   if (patch.defaultPriceCents !== undefined) set.defaultPriceCents = patch.defaultPriceCents;
   if (patch.sortOrder !== undefined) set.sortOrder = patch.sortOrder;
+  if (patch.description !== undefined) set.description = patch.description;
+  if (patch.volumeLabel !== undefined) set.volumeLabel = patch.volumeLabel;
+  if (patch.notes !== undefined) set.notes = patch.notes;
+  if (patch.imageUrl !== undefined) set.imageUrl = patch.imageUrl;
   await db
     .update(products)
     .set(set)
@@ -88,5 +103,28 @@ export async function setActive(id: string, tenantId: string, active: boolean, u
   await db
     .update(products)
     .set({ active, updatedAt })
+    .where(and(eq(products.id, id), eq(products.tenantId, tenantId)));
+}
+
+/**
+ * Hard delete del prodotto. Cascade su `warehouse_stock` (riga inventario sparisce).
+ * RESTRICT su `event_order_items` e `stock_load_items`: il DB rifiuta se ci sono righe
+ * collegate. Il service controlla in anticipo per dare messaggio user-friendly.
+ */
+export async function deleteProduct(id: string, tenantId: string): Promise<void> {
+  await db
+    .delete(products)
+    .where(and(eq(products.id, id), eq(products.tenantId, tenantId)));
+}
+
+export async function setImageUrl(
+  id: string,
+  tenantId: string,
+  imageUrl: string | null,
+  updatedAt: string
+): Promise<void> {
+  await db
+    .update(products)
+    .set({ imageUrl, updatedAt })
     .where(and(eq(products.id, id), eq(products.tenantId, tenantId)));
 }

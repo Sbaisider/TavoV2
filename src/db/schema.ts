@@ -344,6 +344,14 @@ export const products = sqliteTable(
     category: text("category").notNull(),
     /** Prezzo al pubblico in centesimi (IVA inclusa, non modellata separatamente). */
     defaultPriceCents: integer("default_price_cents").notNull(),
+    /** Descrizione cliente-facing (visibile in UI ordine). Aggiunto 2026-05-17 (migration 0044). */
+    description: text("description"),
+    /** Litraggio/formato testo libero: "0.7L", "1.5L", "750ml", "33cl", "shot 4cl"… */
+    volumeLabel: text("volume_label"),
+    /** Note solo gestionali, non visibili in UI cameriere. */
+    notes: text("notes"),
+    /** Path relativo immagine prodotto (filesystem locale: /uploads/products/<uuid>.webp). */
+    imageUrl: text("image_url"),
     /** Soft archive: 1 = visibile, 0 = archiviato (mantenuto per integrità storico ordini). */
     active: integer("active", { mode: "boolean" }).notNull().default(true),
     sortOrder: integer("sort_order").notNull().default(0),
@@ -359,6 +367,54 @@ export const products = sqliteTable(
 export type Product = typeof products.$inferSelect;
 
 /**
+ * Categorie prodotto per tenant (migration 0046, 2026-05-17).
+ * Sostituisce l'enum hard-coded `PRODUCT_CATEGORIES` (`src/lib/products/categories.ts`).
+ * `products.category` resta `text`: la "FK" è soft (validazione service-side per non bloccare
+ * archiviazione di una categoria che ha prodotti storici).
+ */
+export const productCategories = sqliteTable(
+  "product_categories",
+  {
+    id: text("id").primaryKey(),
+    tenantId: text("tenant_id").notNull().references(() => tenants.id),
+    name: text("name").notNull(),
+    sortOrder: integer("sort_order").notNull().default(0),
+    active: integer("active", { mode: "boolean" }).notNull().default(true),
+    createdAt: text("created_at").notNull(),
+    updatedAt: text("updated_at").notNull(),
+  },
+  (table) => ({
+    tenantIdx: index("product_categories_tenant_idx").on(table.tenantId),
+    tenantNameUdx: uniqueIndex("product_categories_tenant_name_uidx").on(table.tenantId, table.name),
+  })
+);
+
+export type ProductCategoryRow = typeof productCategories.$inferSelect;
+
+/**
+ * Litraggi/formati prodotto per tenant. Pattern analogo a productCategories.
+ * Es. "0.7L", "1.5L", "750ml", "33cl", "shot 4cl".
+ */
+export const productVolumes = sqliteTable(
+  "product_volumes",
+  {
+    id: text("id").primaryKey(),
+    tenantId: text("tenant_id").notNull().references(() => tenants.id),
+    label: text("label").notNull(),
+    sortOrder: integer("sort_order").notNull().default(0),
+    active: integer("active", { mode: "boolean" }).notNull().default(true),
+    createdAt: text("created_at").notNull(),
+    updatedAt: text("updated_at").notNull(),
+  },
+  (table) => ({
+    tenantIdx: index("product_volumes_tenant_idx").on(table.tenantId),
+    tenantLabelUdx: uniqueIndex("product_volumes_tenant_label_uidx").on(table.tenantId, table.label),
+  })
+);
+
+export type ProductVolume = typeof productVolumes.$inferSelect;
+
+/**
  * Zone di magazzino per (tenant, location). L'owner crea le zone (es. "Cambusa",
  * "BarMusa", "BarMain") e decide quali sono abilitate alle vendite serata tramite
  * `active_for_orders`. Il cameriere, in creazione ordine, vede solo le zone con flag=1.
@@ -372,6 +428,13 @@ export const warehouseZones = sqliteTable(
     name: text("name").notNull(),
     /** Flag globale: 1 = zona usabile dai camerieri per nuovi ordini, 0 = nascosta in UI ordine. */
     activeForOrders: integer("active_for_orders", { mode: "boolean" }).notNull().default(true),
+    /**
+     * Flag magazzino centrale: 1 = zona speciale buffer che accoglie le merci caricate dalle bolle,
+     * prima di essere smistate alle zone fisiche. Una sola per tenant (partial UNIQUE index).
+     * `activeForOrders` deve essere 0 lato service (i camerieri non vendono dal magazzino centrale).
+     * Aggiunto 2026-05-17 (migration 0044).
+     */
+    isMainWarehouse: integer("is_main_warehouse", { mode: "boolean" }).notNull().default(false),
     sortOrder: integer("sort_order").notNull().default(0),
     createdAt: text("created_at").notNull(),
     updatedAt: text("updated_at").notNull(),
@@ -383,6 +446,10 @@ export const warehouseZones = sqliteTable(
       table.locationId,
       table.name
     ),
+    /** Una sola zona main_warehouse per tenant (partial UNIQUE su tenant_id WHERE flag=1). */
+    mainWarehousePerTenantUdx: uniqueIndex("warehouse_zones_main_per_tenant_uidx")
+      .on(table.tenantId)
+      .where(sql`${table.isMainWarehouse} = 1`),
   })
 );
 
@@ -421,6 +488,62 @@ export const warehouseStock = sqliteTable(
 );
 
 export type WarehouseStock = typeof warehouseStock.$inferSelect;
+
+/**
+ * Carichi di magazzino (bolle) — sub-step 4 del modulo Magazzino (2026-05-17).
+ * Ogni carico rappresenta l'ingresso di merce nel magazzino centrale. NON eliminabile
+ * in MVP (storia di magazzino). Totali denormalizzati (`total_items`, `total_quantity`)
+ * per evitare aggregazioni in liste.
+ */
+export const stockLoads = sqliteTable(
+  "stock_loads",
+  {
+    id: text("id").primaryKey(),
+    tenantId: text("tenant_id").notNull().references(() => tenants.id),
+    createdByUserId: text("created_by_user_id").notNull().references(() => users.id),
+    /** Nome fornitore (testo libero, opzionale). */
+    supplierName: text("supplier_name"),
+    /** Numero documento bolla / DDT (testo libero, opzionale). */
+    documentRef: text("document_ref"),
+    notes: text("notes"),
+    /** Conteggio righe del carico, denormalizzato all'INSERT. */
+    totalItems: integer("total_items").notNull().default(0),
+    /** Somma `quantity` di tutte le righe del carico, denormalizzato all'INSERT. */
+    totalQuantity: integer("total_quantity").notNull().default(0),
+    createdAt: text("created_at").notNull(),
+  },
+  (table) => ({
+    tenantIdx: index("stock_loads_tenant_id_idx").on(table.tenantId),
+    tenantDateIdx: index("stock_loads_tenant_date_idx").on(table.tenantId, table.createdAt),
+  })
+);
+
+export type StockLoad = typeof stockLoads.$inferSelect;
+
+/**
+ * Righe di un carico. `product_name_snapshot` permette di mostrare il nome originale
+ * anche dopo che il prodotto viene rinominato in catalogo.
+ *
+ * FK: load_id ON DELETE CASCADE (la riga senza carico non ha senso, anche se in MVP
+ * non eliminiamo carichi). product_id ON DELETE RESTRICT (storico magazzino protetto).
+ */
+export const stockLoadItems = sqliteTable(
+  "stock_load_items",
+  {
+    id: text("id").primaryKey(),
+    loadId: text("load_id").notNull().references(() => stockLoads.id, { onDelete: "cascade" }),
+    productId: text("product_id").notNull().references(() => products.id, { onDelete: "restrict" }),
+    productNameSnapshot: text("product_name_snapshot").notNull(),
+    quantity: integer("quantity").notNull(),
+    createdAt: text("created_at").notNull(),
+  },
+  (table) => ({
+    loadIdx: index("stock_load_items_load_idx").on(table.loadId),
+    productIdx: index("stock_load_items_product_idx").on(table.productId),
+  })
+);
+
+export type StockLoadItem = typeof stockLoadItems.$inferSelect;
 
 // --- Ordini serata: ciclo di vita completo (Step 15, 2026-05-17) ---
 

@@ -83,6 +83,9 @@ export async function POST(
     category: typeof rec.category === "string" ? rec.category : "",
     defaultPriceCents: typeof rec.defaultPriceCents === "number" ? rec.defaultPriceCents : NaN,
     sortOrder: typeof rec.sortOrder === "number" ? rec.sortOrder : undefined,
+    description: typeof rec.description === "string" ? rec.description : null,
+    volumeLabel: typeof rec.volumeLabel === "string" ? rec.volumeLabel : null,
+    notes: typeof rec.notes === "string" ? rec.notes : null,
   });
 
   if (!result.ok) {

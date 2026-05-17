@@ -209,10 +209,61 @@ K. **Semantica scalo stock (vincolante, transazione atomica)**:
 **Scope concreto Step 15 (in ordine di esecuzione):**
 
 1. Migration drizzle (`0043_orders_full_model.sql`): crea `products`, `warehouse_zones`, `warehouse_stock`, `event_order_items`; ALTER `event_orders` (6 colonne nuove incluso `zone_id`). Status enum esteso a TS-only (no CHECK SQL su `event_orders.status`). ✅ Completato 2026-05-17.
-2. Repo + service per `products` (CRUD + soft archive). Pagina **`/app/club/[clubSlug]/magazzino/catalogo`** (tab del modulo Magazzino). ✅ Completato 2026-05-17. File: `src/lib/products/categories.ts`, `src/repos/products.repo.ts`, `src/services/products.service.ts`, 4 route API sotto `src/app/api/club/[clubSlug]/products/`, struttura pagine `src/app/app/club/[clubSlug]/magazzino/{page,catalogo,zone,stock}/`, `MagazzinoTabsNav`, `CatalogoProdottiClient`. Voce sidebar Magazzino attivata in `ClubNav.tsx` (rimosso badge `presto`). CSS aggiunto in fondo a `club.module.css` (pattern outline soft amber).
-3. Repo + service per `warehouse_zones` (CRUD per location, toggle `active_for_orders`). Pagina **`/app/club/[clubSlug]/magazzino/zone`** (tab del modulo Magazzino).
-4. Repo + service per `warehouse_stock` (set/adjust quantità per zona-prodotto, `default_quantity` al primo INSERT). Pagina **`/app/club/[clubSlug]/magazzino/stock`** (tab del modulo Magazzino — smistamento manuale).
-4-bis. **Attivare voce "Magazzino" in `ClubNav.tsx`**: oggi è `<span aria-disabled>` con badge `presto` (righe 110-118). Sostituire con `<Link href={magazzinoHref}>` e rimuovere il badge. Aggiungere `MagazzinoTabsNav` (3 tab: Catalogo / Zone / Stock) allineato al pattern `OrdiniTabsNav`.
+2. Repo + service per `products` (CRUD + soft archive). Pagina **`/app/club/[clubSlug]/magazzino/catalogo`** (tab del modulo Magazzino). ✅ Completato 2026-05-17. File: `src/lib/products/categories.ts`, `src/repos/products.repo.ts`, `src/services/products.service.ts`, 4 route API sotto `src/app/api/club/[clubSlug]/products/`, struttura pagine `src/app/app/club/[clubSlug]/magazzino/{page,catalogo,zone,stock}/`, `MagazzinoTabsNav`, `CatalogoProdottiClient`. Voce sidebar Magazzino attivata in `ClubNav.tsx` (rimosso badge `presto`). CSS aggiunto in fondo a `club.module.css` (pattern outline soft amber). Fix successivi 2026-05-17: font bottoni allineato a `ctaPrimary` di SerateList (12px/600/letter-spacing 0.02em), toggle "Mostra archiviati" come pill stilato, underline amber tab via `::after { bottom:0; z-index:2 }` (fix overflow-y implicit hidden), input/select del modale stilati con `.modalFieldInput`/`.modalFieldSelect`, spinner type=number rimosso.
+
+2-bis. **Estensione modello Magazzino — magazzino centrale buffer + campi catalogo estesi (2026-05-17 v2)**. Migration `0044_main_warehouse_and_product_fields.sql`: ALTER `products` ADD `description`, `volume_label`, `notes`, `image_url`; ALTER `warehouse_zones` ADD `is_main_warehouse` + partial UNIQUE index `(tenant_id) WHERE is_main_warehouse=1`. Estendere Catalogo UI con form per i nuovi campi + upload foto (`POST /api/club/[clubSlug]/products/[productId]/image`, storage filesystem locale `public/uploads/products/<uuid>.<ext>`, validazione MIME + max 2MB). Drill-down per zona: click su prodotto nel Catalogo → vista breakdown quantità per zona + quantità in magazzino centrale.
+
+**Refinement 2026-05-17 (post-prima implementazione):** rimossa creazione prodotti dal Catalogo (decisione 20 in memoria). Catalogo è ora SOLO R/U/D — i prodotti nascono nel flusso "Nuovo carico" dello Stock (sub-step 4), insieme alla quantità del carico stesso. Il modale create esistente viene riutilizzato in Stock come sotto-form "Crea prodotto inline". Empty state Catalogo mostra hint: "I prodotti nascono caricando una bolla in Stock".
+
+3. **Zone — CRUD + dettaglio + smistamento dal magazzino centrale (RIDEFINITO 2026-05-17 v2)**. Repo + service per `warehouse_zones` (CRUD zone fisiche per location, toggle `active_for_orders`). Auto-creazione zona `is_main_warehouse=1` al primo accesso al modulo (`ensureMainWarehouse(tenantId)` idempotente). Pagina **`/app/club/[clubSlug]/magazzino/zone`**: lista zone fisiche del club + "+ Nuova zona". Click su zona → dettaglio: tabella prodotti presenti con `quantity` / `qty_reserved` / `default_quantity` per (zona, prodotto). Da qui: "+ Aggiungi prodotto a questa zona dal magazzino" (trasferimento atomico da zona main_warehouse a zona target) e modifica `default_quantity` per (zona, prodotto). NIENTE azioni di add da Stock.
+
+4. **Stock — lista carichi/bolle (RIDEFINITO 2026-05-17 v2)**. Pagina **`/app/club/[clubSlug]/magazzino/stock`**: lista bolle/carichi (storico). "+ Nuovo carico manuale" → form con righe prodotto + quantità → in transazione: aggiorna stock zona `is_main_warehouse=1` (incremento `quantity`). Niente smistamento qui (avviene in Zone). OCR rimandato a sub-step successivo dedicato (parser bolla automatico). ✅ **Completato 2026-05-17**. File: migration `0045_stock_loads.sql` (tabelle `stock_loads` + `stock_load_items`), `src/repos/stock-loads.repo.ts`, `src/services/stock-loads.service.ts`, API `GET/POST /api/club/[clubSlug]/stock-loads` e `PATCH/DELETE /api/club/[clubSlug]/stock-loads/[loadId]`, pagina `magazzino/stock/page.tsx` + `StockListClient.tsx`. CSS aggiunto: `.searchInput`, `.dateInput`, `.btnLg`, `.loadItemsCell`, `.stockLinesSection`, `.stockLineRow`, `.stockNewProductCard`, `.modalLg`.
+
+**Refinement 2026-05-17 — Modifica/Elimina carico (sub-step 4-quater):**
+- **Modifica carico:** SOLO metadati (fornitore, n. bolla, note). Righe (prodotti + quantità) immutabili dopo creazione. Per correggere, fare nuovo carico correttivo.
+- **Elimina carico:** consentito SOLO se la merce caricata è ancora interamente nel magazzino centrale. Pre-check per ogni prodotto del carico: `warehouse_stock.quantity >= riga.quantity` E `qty_reserved == 0`. Se anche una unità è stata smistata o impegnata in ordini → 409 `LOAD_NOT_REVERSIBLE` con messaggio specifico (es. "di 'Greygoose 0.7L' sono già stati consumati 4 unità"). Altrimenti: transazione sync, decremento centrale + DELETE testata (cascade su righe).
+- **Crea prodotto inline:** dentro il modale "Nuovo carico", dropdown prodotto con opzione "+ Crea nuovo prodotto…" che apre sub-card (Nome/Categoria/Litraggio/Prezzo). In transazione singola: INSERT product + load_item + UPSERT warehouse_stock. Niente foto inline (la foto si aggiunge dopo dal Catalogo).
+- **UI filtri Stock:** input ricerca (fornitore/bolla/autore) + input data singola (filtra il giorno esatto). Tabella mostra Data / Fornitore / N. bolla / **Prodotti** (lista compatta nomi separati da `·`, ellipsis + tooltip con lista completa) / Qt. totale / Caricato da / Azioni.
+- **Bottone "+ Nuovo carico":** modifier CSS `.btnLg` (padding orizzontale 18px + min-width 150px) per dare presenza al CTA principale senza alterare `.btnPrimary` standard.
+
+**Lezione architetturale (2026-05-17):** better-sqlite3 (driver SQLite di Tavò) richiede **transactions SINCRONE**. `db.transaction(async (tx) => ...)` di Drizzle fallisce a runtime con "Transaction function cannot return a promise". Pattern corretto in tutto il codebase: `sqliteDb.transaction(() => { sqliteDb.prepare(SQL).run/.get/.all })` con raw SQL prepared statements. Pre-checks fuori transazione possono usare Drizzle async; mutazioni dentro = sync raw SQL. Applicato a: `stock-loads.service.createLoad/deleteLoad`, `warehouse-stock.repo.transferStock/addStockToZone`.
+
+### Step 15-bis — Tassonomie Magazzino (Categorie + Litraggi da DB) + Prezzo via Menù futuro (2026-05-17, completato)
+
+**Migration `0046_product_categories_and_volumes.sql`:**
+- Tabelle `product_categories` e `product_volumes` per tenant: id, name/label, sort_order, active 0/1, timestamps; UNIQUE (tenant_id, name|label).
+- **Backfill automatico al migrate:** per ogni tenant esistente create le 7 categorie hard-coded (bottiglie/shot/birre/cocktail/analcolici/ingressi/extra). Per i litraggi: backfill di tutti i `volume_label` distinct già presenti nei prodotti del tenant.
+
+**Backend (Fase 1):**
+- Repo: `src/repos/product-categories.repo.ts`, `src/repos/product-volumes.repo.ts` (CRUD + count prodotti che usano).
+- Service condiviso: `src/services/product-taxonomies.service.ts` — listCategories/createCategory/updateCategory/deleteCategory + analogo per volumes. Error code `TAXONOMY_IN_USE` (409, contiene `productCount` nei details).
+- API: GET/POST + PATCH/DELETE sotto `/api/club/[clubSlug]/product-categories` e `/product-volumes`.
+
+**UI Fase 1 — 5° e 6° tab Magazzino:**
+- `MagazzinoTabsNav.tsx`: 5 tab → **Catalogo / Zone / Stock / Categorie / Litraggi**.
+- `magazzino/categorie/page.tsx` + `CategorieListClient.tsx`, `magazzino/litraggi/page.tsx` + `LitraggiListClient.tsx`.
+- Tabelle ordinate alfabeticamente (no colonna "Posizione"), modali CRUD semplici, blocco elimina con messaggio specifico se in uso.
+
+**UI Fase 2 — Dropdown da DB ovunque (completata 2026-05-17):**
+- **Catalogo:** server component carica `categories` + `volumes` attivi; client component sostituisce filtro hard-coded `PRODUCT_CATEGORIES` con dropdown da DB. Aggiunto filtro nuovo "Tutti i litraggi" (popolato da DB).
+- **Modale modifica prodotto Catalogo:** dropdown categoria e dropdown litraggio popolati da DB. Pattern safety: se un valore è stato archiviato dopo (es. categoria rimossa) viene mostrato come `"X (rimossa)"` per non sparire al render.
+- **Stock sub-form "+ Crea nuovo prodotto inline":** dropdown categoria e litraggio popolati da DB. Validation client + server.
+- **Validazione service-side:** `productsService.createProduct/updateProduct` ora usa `validateCategoryAgainstDb(tenantId, name)` invece di `isProductCategory()` hard-coded. Idem `stockLoadsService.createLoad` riga "kind=new". Rimosso import di `PRODUCT_CATEGORIES` da client e service.
+
+**Prezzo rimosso da UI Magazzino (decisione 32, 2026-05-17):**
+- Decisione architetturale: i prezzi sono **concetto di vendita** (pagina Menù futura), NON inventario. Modello A semplice: prodotto = voce menù = un prezzo solo.
+- **UI rimossa:** colonna "Prezzo cad." dalla tabella Catalogo, dropdown sort "Prezzo crescente/decrescente" dai filtri Catalogo, campo prezzo dal modale modifica prodotto, campo prezzo dal sub-form "+ Crea nuovo prodotto inline" in Stock.
+- **Backend retro-compatibile:** `products.default_price_cents` resta nel DB. Service accetta `defaultPriceCents` opzionale con default 0. Validazione applicata solo se passato esplicitamente.
+- Quando arriverà la pagina **Menù** (`/app/club/[clubSlug]/menu`, voce sidebar separata accanto a Magazzino — decisione 29), edit prezzo si farà solo lì.
+
+**Elimina prodotto con check storico (decisione 33, 2026-05-17):**
+- Distinzione semantica: **Archivia** (`active=0`, soft, reversibile, mantiene storico) vs **Elimina** (hard DELETE, possibile solo se nessuna riga in `event_order_items` né in `stock_load_items`).
+- Service `productsService.deleteProduct` con pre-check COUNT su entrambe le tabelle → 409 `PRODUCT_IN_USE` con dettagli e messaggio user-friendly ("Archivialo invece di eliminarlo").
+- Cascade automatica su `warehouse_stock` (lo stock è derivato).
+- API: `DELETE /api/club/[clubSlug]/products/[productId]`.
+- UI Catalogo: bottone "Elimina" rosso accanto a Modifica + Archivia/Ripristina, modale conferma.
+
+4-bis. **Voce sidebar Magazzino** ✅ Completato 2026-05-17 (vedi sub-step 2).
 5. Service `addOrderItem` / `updateOrderItem` / `removeOrderItem` con: snapshot prezzo all'INSERT, ricalcolo `total_cents` ordine, incremento `version` ordine in transazione. **Nessun effetto stock in BOZZA.**
 6. Service di transizione con effetto stock atomico (K):
    - `sendOrder` (BOZZA→INVIATO) con check stock + reserved increment.

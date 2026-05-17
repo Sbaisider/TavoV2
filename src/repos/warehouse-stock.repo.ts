@@ -1,0 +1,199 @@
+import { db, sqliteDb } from "@/db";
+import { warehouseStock, products } from "@/db/schema";
+import { eq, and, asc, sql } from "drizzle-orm";
+import type { WarehouseStock, Product } from "@/db/schema";
+
+/** Riga stock arricchita coi campi del prodotto (per la UI "dettaglio zona"). */
+export type StockWithProduct = WarehouseStock & {
+  productName: string;
+  productCategory: string;
+  productImageUrl: string | null;
+  productVolumeLabel: string | null;
+  productActive: boolean;
+};
+
+/**
+ * Lista lo stock di una zona, joinato con i campi prodotto per la UI dettaglio.
+ * Ordinato per sort_order ASC del prodotto, poi name ASC.
+ */
+export async function listByZoneId(zoneId: string): Promise<StockWithProduct[]> {
+  return db
+    .select({
+      id: warehouseStock.id,
+      tenantId: warehouseStock.tenantId,
+      zoneId: warehouseStock.zoneId,
+      productId: warehouseStock.productId,
+      quantity: warehouseStock.quantity,
+      qtyReserved: warehouseStock.qtyReserved,
+      defaultQuantity: warehouseStock.defaultQuantity,
+      updatedAt: warehouseStock.updatedAt,
+      productName: products.name,
+      productCategory: products.category,
+      productImageUrl: products.imageUrl,
+      productVolumeLabel: products.volumeLabel,
+      productActive: products.active,
+    })
+    .from(warehouseStock)
+    .innerJoin(products, eq(warehouseStock.productId, products.id))
+    .where(eq(warehouseStock.zoneId, zoneId))
+    .orderBy(asc(products.sortOrder), asc(products.name));
+}
+
+export async function getByZoneAndProduct(
+  zoneId: string,
+  productId: string
+): Promise<WarehouseStock | null> {
+  const row = await db.query.warehouseStock.findFirst({
+    where: and(eq(warehouseStock.zoneId, zoneId), eq(warehouseStock.productId, productId)),
+  });
+  return row ?? null;
+}
+
+/** Aggiorna SOLO `defaultQuantity` di una riga stock esistente. */
+export async function updateDefaultQuantity(
+  zoneId: string,
+  productId: string,
+  defaultQuantity: number | null,
+  updatedAt: string
+): Promise<void> {
+  await db
+    .update(warehouseStock)
+    .set({ defaultQuantity, updatedAt })
+    .where(and(eq(warehouseStock.zoneId, zoneId), eq(warehouseStock.productId, productId)));
+}
+
+/**
+ * Trasferimento atomico di stock tra due zone (es. dal magazzino centrale a una zona fisica).
+ * Decrementa `quantity` sulla zona origine, incrementa (o crea) la riga sulla destinazione.
+ * Restituisce { ok: true } o { ok: false, code, message } in caso di errore.
+ *
+ * CHECK CONSTRAINT GARANTITO: quantity ≥ 0 e qty_reserved ≤ quantity sono enforced a livello DB.
+ * Se la disponibilità (quantity - qty_reserved) sulla zona origine è < N, il transfer fallisce.
+ */
+export async function transferStock(args: {
+  tenantId: string;
+  fromZoneId: string;
+  toZoneId: string;
+  productId: string;
+  quantity: number;
+  updatedAt: string;
+}): Promise<
+  | { ok: true }
+  | { ok: false; code: "ORIGIN_NOT_FOUND" | "INSUFFICIENT_STOCK"; message: string; available?: number }
+> {
+  // Pre-controllo fuori transazione: legge il fromRow.
+  // L'aggiornamento avviene in transazione SYNC (better-sqlite3).
+  const fromRow = sqliteDb
+    .prepare(`SELECT id, quantity, qty_reserved FROM warehouse_stock WHERE zone_id = ? AND product_id = ?`)
+    .get(args.fromZoneId, args.productId) as
+    | { id: string; quantity: number; qty_reserved: number }
+    | undefined;
+
+  if (!fromRow) {
+    return {
+      ok: false as const,
+      code: "ORIGIN_NOT_FOUND" as const,
+      message: "Il prodotto non è presente nella zona di origine",
+    };
+  }
+  const available = fromRow.quantity - fromRow.qty_reserved;
+  if (available < args.quantity) {
+    return {
+      ok: false as const,
+      code: "INSUFFICIENT_STOCK" as const,
+      message: `Stock insufficiente in origine: disponibili ${available}, richiesti ${args.quantity}`,
+      available,
+    };
+  }
+
+  const runTx = sqliteDb.transaction(() => {
+    // Decrementa origine
+    sqliteDb
+      .prepare(`UPDATE warehouse_stock SET quantity = ?, updated_at = ? WHERE id = ?`)
+      .run(fromRow.quantity - args.quantity, args.updatedAt, fromRow.id);
+
+    // Incrementa destinazione (upsert)
+    const toRow = sqliteDb
+      .prepare(`SELECT id, quantity FROM warehouse_stock WHERE zone_id = ? AND product_id = ?`)
+      .get(args.toZoneId, args.productId) as { id: string; quantity: number } | undefined;
+
+    if (toRow) {
+      sqliteDb
+        .prepare(`UPDATE warehouse_stock SET quantity = ?, updated_at = ? WHERE id = ?`)
+        .run(toRow.quantity + args.quantity, args.updatedAt, toRow.id);
+    } else {
+      sqliteDb
+        .prepare(
+          `INSERT INTO warehouse_stock (id, tenant_id, zone_id, product_id, quantity, qty_reserved, default_quantity, updated_at)
+           VALUES (?, ?, ?, ?, ?, 0, NULL, ?)`
+        )
+        .run(crypto.randomUUID(), args.tenantId, args.toZoneId, args.productId, args.quantity, args.updatedAt);
+    }
+  });
+
+  runTx();
+  return { ok: true as const };
+}
+
+/** Incrementa lo stock di una zona di N unità per un prodotto (upsert). Usato dal carico bolla in Stock. */
+export async function addStockToZone(args: {
+  tenantId: string;
+  zoneId: string;
+  productId: string;
+  quantity: number;
+  updatedAt: string;
+}): Promise<void> {
+  const runTx = sqliteDb.transaction(() => {
+    const existing = sqliteDb
+      .prepare(`SELECT id, quantity FROM warehouse_stock WHERE zone_id = ? AND product_id = ?`)
+      .get(args.zoneId, args.productId) as { id: string; quantity: number } | undefined;
+
+    if (existing) {
+      sqliteDb
+        .prepare(`UPDATE warehouse_stock SET quantity = ?, updated_at = ? WHERE id = ?`)
+        .run(existing.quantity + args.quantity, args.updatedAt, existing.id);
+    } else {
+      sqliteDb
+        .prepare(
+          `INSERT INTO warehouse_stock (id, tenant_id, zone_id, product_id, quantity, qty_reserved, default_quantity, updated_at)
+           VALUES (?, ?, ?, ?, ?, 0, NULL, ?)`
+        )
+        .run(crypto.randomUUID(), args.tenantId, args.zoneId, args.productId, args.quantity, args.updatedAt);
+    }
+  });
+
+  runTx();
+}
+
+/** Conta le righe stock di una zona. Utile per check pre-eliminazione zona. */
+export async function countByZoneId(zoneId: string): Promise<number> {
+  const rows = await db
+    .select({ id: warehouseStock.id })
+    .from(warehouseStock)
+    .where(eq(warehouseStock.zoneId, zoneId));
+  return rows.length;
+}
+
+/**
+ * Aggrega le quantità totali per ogni prodotto del tenant (somma su tutte le zone, incluso
+ * il magazzino centrale). Ritorna una Map per lookup veloce in UI catalogo.
+ * NB: somma `quantity`, non sottrae `qty_reserved` (è lo stock fisico complessivo).
+ */
+export async function getTotalQuantitiesByTenant(tenantId: string): Promise<Map<string, number>> {
+  const rows = await db
+    .select({
+      productId: warehouseStock.productId,
+      total: sql<number>`SUM(${warehouseStock.quantity})`,
+    })
+    .from(warehouseStock)
+    .where(eq(warehouseStock.tenantId, tenantId))
+    .groupBy(warehouseStock.productId);
+  const map = new Map<string, number>();
+  for (const r of rows) {
+    map.set(r.productId, Number(r.total) || 0);
+  }
+  return map;
+}
+
+/** Per evitare re-import: ri-esporta il tipo Product per chi lo importa via questo modulo. */
+export type { Product };

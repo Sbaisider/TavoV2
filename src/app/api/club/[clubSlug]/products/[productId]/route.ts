@@ -56,6 +56,15 @@ export async function PATCH(
   if (rec.sortOrder !== undefined) {
     patch.sortOrder = typeof rec.sortOrder === "number" ? rec.sortOrder : NaN;
   }
+  if (rec.description !== undefined) {
+    patch.description = typeof rec.description === "string" ? rec.description : null;
+  }
+  if (rec.volumeLabel !== undefined) {
+    patch.volumeLabel = typeof rec.volumeLabel === "string" ? rec.volumeLabel : null;
+  }
+  if (rec.notes !== undefined) {
+    patch.notes = typeof rec.notes === "string" ? rec.notes : null;
+  }
 
   const result = await productsService.updateProduct(tenant.id, productId, patch);
   if (!result.ok) {
@@ -63,4 +72,49 @@ export async function PATCH(
     return NextResponse.json(jsonErrorStructured(result.code, result.message, requestId), { status });
   }
   return NextResponse.json(jsonSuccess(result.data, requestId));
+}
+
+/**
+ * DELETE /api/club/[clubSlug]/products/[productId]
+ * Hard delete. Bloccato se il prodotto è presente in ordini storici o carichi storici.
+ * Per "rimuovere dalla vendita" senza perdere lo storico, usare Archivia.
+ */
+export async function DELETE(
+  request: NextRequest,
+  { params }: { params: Promise<{ clubSlug: string; productId: string }> }
+) {
+  const { clubSlug, productId } = await params;
+  const requestId = getOrCreateRequestId(request.headers);
+
+  const auth = await requireAuth(request);
+  if (!auth.session) {
+    return NextResponse.json(jsonErrorStructured("UNAUTHORIZED", "Sessione richiesta", requestId), { status: 401 });
+  }
+
+  const tenant = await tenantsRepo.findBySlug(clubSlug);
+  if (!tenant) {
+    return NextResponse.json(jsonErrorStructured("NOT_FOUND", "Club non trovato", requestId), { status: 404 });
+  }
+
+  const ctx = await requireTenantRole(tenant.id, auth.session, WRITE_ROLES);
+  if (!ctx) {
+    return NextResponse.json(
+      jsonErrorStructured("FORBIDDEN", "Solo owner, admin o manager possono eliminare prodotti", requestId),
+      { status: 403 }
+    );
+  }
+
+  const result = await productsService.deleteProduct(tenant.id, productId);
+  if (!result.ok) {
+    const status = getHttpStatusForProductErrorCode(result.code);
+    const details =
+      "orderItemCount" in result || "loadItemCount" in result
+        ? {
+            orderItemCount: "orderItemCount" in result ? result.orderItemCount : undefined,
+            loadItemCount: "loadItemCount" in result ? result.loadItemCount : undefined,
+          }
+        : undefined;
+    return NextResponse.json(jsonErrorStructured(result.code, result.message, requestId, details), { status });
+  }
+  return NextResponse.json(jsonSuccess({ ok: true }, requestId));
 }

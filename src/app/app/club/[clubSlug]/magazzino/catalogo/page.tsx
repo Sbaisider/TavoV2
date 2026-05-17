@@ -4,6 +4,8 @@ import { requireSession } from "@/lib/auth";
 import { requireMembership } from "@/lib/rbac";
 import * as tenantsRepo from "@/repos/tenants.repo";
 import * as productsService from "@/services/products.service";
+import * as warehouseStockRepo from "@/repos/warehouse-stock.repo";
+import * as taxonomies from "@/services/product-taxonomies.service";
 import { MagazzinoTabsNav } from "../MagazzinoTabsNav";
 import { CatalogoProdottiClient } from "./CatalogoProdottiClient";
 
@@ -21,8 +23,16 @@ export default async function MagazzinoCatalogoPage({ params }: Props) {
 
   const canEdit = WRITE_ROLES.has(ctx.membership.role);
 
-  // Carichiamo TUTTI (inclusi archiviati): il client filtra via toggle "Mostra archiviati".
-  const products = await productsService.listProducts(tenant.id, { activeOnly: false });
+  // Carichiamo TUTTI (inclusi archiviati) + totali stock + categorie e litraggi attivi.
+  const [products, totalsMap, categories, volumes] = await Promise.all([
+    productsService.listProducts(tenant.id, { activeOnly: false }),
+    warehouseStockRepo.getTotalQuantitiesByTenant(tenant.id),
+    taxonomies.listCategories(tenant.id, { activeOnly: true }),
+    taxonomies.listVolumes(tenant.id, { activeOnly: true }),
+  ]);
+
+  const totalsByProduct: Record<string, number> = {};
+  for (const [pid, qty] of totalsMap) totalsByProduct[pid] = qty;
 
   return (
     <main className={styles.main}>
@@ -33,6 +43,9 @@ export default async function MagazzinoCatalogoPage({ params }: Props) {
           clubSlug={clubSlug}
           canEdit={canEdit}
           initialProducts={products}
+          totalsByProduct={totalsByProduct}
+          categories={categories.map((c) => ({ id: c.id, name: c.name }))}
+          volumes={volumes.map((v) => ({ id: v.id, label: v.label }))}
         />
       </div>
     </main>

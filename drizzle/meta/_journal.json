@@ -267,6 +267,27 @@
       "when": 1772072100000,
       "tag": "0043_orders_full_model",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1772072200000,
+      "tag": "0044_main_warehouse_and_product_fields",
+      "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1772072300000,
+      "tag": "0045_stock_loads",
+      "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1772072400000,
+      "tag": "0046_product_categories_and_volumes",
+      "breakpoints": true
     }
   ]
 }

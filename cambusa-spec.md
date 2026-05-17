@@ -159,7 +159,102 @@ Il modello "doppio" (`quantity` + `qty_reserved`) coesiste senza ambiguità: `qu
 
 ### M. Reportistica magazzino — fuori scope MVP
 
-Restano **fuori** dallo Step 15: bolla OCR di carico, trasferimenti tra zone, storico movimenti (`stock_movements`), alert su soglia minima, reportistica avanzata. Verranno introdotti nei prossimi sprint del modulo Magazzino.
+Restano **fuori** dallo Step 15: bolla **OCR automatica** (parser AI/text recognition), trasferimenti arbitrari tra zone (oltre al flow centrale→zona già coperto), storico movimenti dettagliato (`stock_movements` come tabella audit log), alert su soglia minima, reportistica avanzata. Verranno introdotti nei prossimi sprint del modulo Magazzino.
+
+### N. Carico bolla manuale (sub-step 4, implementato 2026-05-17)
+
+Modello concreto del carico merce verso il magazzino centrale.
+
+**Tabelle (migration `0045_stock_loads.sql`):**
+
+| `stock_loads` (testata) |
+|---|
+| `id` text PK, `tenant_id` FK, `created_by_user_id` FK → `users` |
+| `supplier_name` text NULL (fornitore, libero) |
+| `document_ref` text NULL (numero bolla/DDT, libero) |
+| `notes` text NULL |
+| `total_items` int (denormalizzato, numero righe) |
+| `total_quantity` int (denormalizzato, somma quantità righe) |
+| `created_at` text — niente `updated_at` in MVP |
+
+| `stock_load_items` (righe) |
+|---|
+| `id` text PK, `load_id` FK → `stock_loads` **ON DELETE CASCADE** |
+| `product_id` FK → `products` **ON DELETE RESTRICT** |
+| `product_name_snapshot` text (audit: nome originale anche dopo rename catalogo) |
+| `quantity` int CHECK ≥ 1, `created_at` text |
+
+**Flow creazione carico (atomico, SYNC):**
+1. Pre-check `ensureMainWarehouse(tenantId)` — se manca location, errore `NO_LOCATION_AVAILABLE`.
+2. `sqliteDb.transaction(() => {...})`:
+   - INSERT testata `stock_loads` con totali 0
+   - Per ogni riga: se "new" → INSERT `products` (duplicate check case-insensitive su nome attivo, 409 `PRODUCT_DUPLICATE_NAME`) + INSERT `stock_load_items` + UPSERT `warehouse_stock` zona main_warehouse (incremento quantity)
+   - UPDATE totali sulla testata
+3. Errori catchati e mappati a codes specifici.
+
+### O. Crea prodotto inline durante carico (sub-step 4)
+
+Nel modale "Nuovo carico", il dropdown prodotto include opzione **"+ Crea nuovo prodotto…"** (sentinel `__NEW__`). Quando selezionata, appare sub-card con Nome / Categoria / Litraggio / Prezzo (no foto in questo step — la foto si aggiunge dopo dal Catalogo). La creazione del prodotto avviene **nella stessa transazione** del carico → atomicità garantita. Empty state Catalogo riflette esplicitamente questo flusso: "I prodotti nascono caricando una bolla in Stock" — il Catalogo è R/U/D, niente Create diretta.
+
+### P. Modifica/Elimina carico (sub-step 4-quater)
+
+**Modifica carico:** SOLO metadati (`supplier_name`, `document_ref`, `notes`). Righe immutabili dopo creazione. Per correggere quantità o aggiungere/togliere righe, creare un nuovo carico (positivo o negativo). API: `PATCH /api/club/[clubSlug]/stock-loads/[loadId]`.
+
+**Elimina carico:** API `DELETE /api/club/[clubSlug]/stock-loads/[loadId]`. Pre-check per ogni prodotto del carico (aggregato per `product_id` se più righe sullo stesso prodotto):
+
+- `warehouse_stock` zona main_warehouse deve avere `quantity >= riga.quantity` (le unità caricate sono ancora intatte)
+- `qty_reserved` deve essere `0` (nessun ordine impegnato)
+
+Se anche una condizione fallisce → **409 `LOAD_NOT_REVERSIBLE`** con messaggio specifico (es. *"Impossibile eliminare: di 'Greygoose 0.7L' sono già stati consumati 4 unità."*). Altrimenti: transazione SYNC che decrementa `quantity` centrale per ogni prodotto + DELETE testata (cascade su `stock_load_items`).
+
+### Q. Vincolo architetturale — transazioni SQLite SYNC
+
+`db.transaction(async (tx) => ...)` di Drizzle (firma async) **NON funziona** con better-sqlite3 (driver SQLite usato da Tavò) — runtime error: *"Transaction function cannot return a promise"*. Pattern corretto in tutto il codebase (vedi `admin-floorplan-assignment.service.ts`):
+
+```typescript
+import { sqliteDb } from "@/db";
+
+const runTx = sqliteDb.transaction(() => {
+  const row = sqliteDb.prepare("SELECT … WHERE id = ?").get(id);
+  sqliteDb.prepare("UPDATE … SET … WHERE id = ?").run(value, id);
+});
+runTx();
+```
+
+Pre-check fuori transazione possono usare Drizzle async; mutazioni dentro = raw SQL sync. Applicato in: `stock-loads.service.createLoad` / `deleteLoad`, `warehouse-stock.repo.transferStock` / `addStockToZone`.
+
+### R. Tassonomie da DB — categorie e litraggi prodotto (migration 0046, 2026-05-17)
+
+Le categorie e i litraggi prodotto **NON sono più hard-coded** nel codice (vecchia `PRODUCT_CATEGORIES` enum). Sono ora due tabelle per tenant:
+
+| `product_categories` | id text PK, tenant_id FK, name text, sort_order int, active 0/1, timestamps; UNIQUE (tenant_id, name) |
+| `product_volumes`    | id text PK, tenant_id FK, label text, sort_order int, active 0/1, timestamps; UNIQUE (tenant_id, label) |
+
+**FK "soft" su `products`:** `products.category` e `products.volume_label` restano `text` (no SQL FK) per non bloccare l'archiviazione di una tassonomia che ha prodotti storici. Il service valida sempre contro `findByNameAndTenantId` / `findByLabelAndTenantId`.
+
+**UI:** 5 tab in Magazzino (Catalogo / Zone / Stock / Categorie / Litraggi). Dropdown filtro/modali popolati da DB. Pattern safety: se un prodotto ha una tassonomia archiviata, mostro `"X (rimossa)"` nel select.
+
+**Backfill al migrate:** 7 categorie hard-coded preesistenti create per ogni tenant; tutti i `volume_label` distinti dai prodotti esistenti creati come righe `product_volumes`.
+
+### S. Prezzo prodotto — gestito dalla pagina Menù futura (2026-05-17)
+
+Decisione architetturale: i prezzi sono concetto di **vendita** (Menù), non di **inventario** (Magazzino). Conseguenza:
+
+- Campo `products.default_price_cents` resta nel DB.
+- **UI Magazzino:** rimosso tutto ciò che riguarda il prezzo (colonna tabella Catalogo, filtro sort, campi modali).
+- **Service:** `defaultPriceCents` è ora opzionale (default 0 per nuovi prodotti). Validazione applicata solo se passato esplicitamente. Retro-compatibile.
+- **Pagina Menù futura** (`/app/club/[clubSlug]/menu`): voce sidebar separata, sarà l'unico posto dove editare i prezzi. Modello A semplice: un prodotto = una voce di menù = un prezzo solo.
+
+### T. Elimina prodotto vs Archivia (2026-05-17)
+
+Distinzione semantica esplicita:
+
+- **Archivia (`active=0`):** soft delete, reversibile, nasconde dalla vendita ma preserva tutto lo storico ordini/carichi. Disponibile sempre.
+- **Elimina (`DELETE` hard):** rimuove fisicamente il prodotto. Bloccato dal service se ci sono righe in `event_order_items` o `stock_load_items` (409 `PRODUCT_IN_USE` con messaggio specifico). Se passa, cascade su `warehouse_stock` (derivato).
+
+API: `DELETE /api/club/[clubSlug]/products/[productId]` (owner/admin/manager).
+
+UI Catalogo: bottone "Elimina" rosso (`btnGhostDanger`) accanto a Modifica + Archivia/Ripristina. Modale conferma con messaggio chiaro se il backend rifiuta.
 
 ---
 

@@ -1,5 +1,8 @@
+import { db } from "@/db";
+import { eventOrderItems, stockLoadItems } from "@/db/schema";
+import { eq } from "drizzle-orm";
 import * as productsRepo from "@/repos/products.repo";
-import { isProductCategory } from "@/lib/products/categories";
+import * as productCategoriesRepo from "@/repos/product-categories.repo";
 import type { Product } from "@/db/schema";
 
 // --- Error codes (allineati a pattern Tavò: SCREAMING_SNAKE_CASE, mappati a HTTP via http-status-for-code) ---
@@ -7,6 +10,7 @@ export const PRODUCT_ERROR_CODES = {
   BAD_REQUEST: "BAD_REQUEST",
   NOT_FOUND: "PRODUCT_NOT_FOUND",
   DUPLICATE_NAME: "DUPLICATE_PRODUCT_NAME",
+  PRODUCT_IN_USE: "PRODUCT_IN_USE",
 } as const;
 
 export type ProductErrorCode = (typeof PRODUCT_ERROR_CODES)[keyof typeof PRODUCT_ERROR_CODES];
@@ -23,6 +27,7 @@ export function getHttpStatusForProductErrorCode(code: ProductErrorCode): number
     case PRODUCT_ERROR_CODES.NOT_FOUND:
       return 404;
     case PRODUCT_ERROR_CODES.DUPLICATE_NAME:
+    case PRODUCT_ERROR_CODES.PRODUCT_IN_USE:
       return 409;
     default:
       return 500;
@@ -35,6 +40,9 @@ const NAME_MIN = 1;
 const NAME_MAX = 120;
 const PRICE_MIN = 0;
 const PRICE_MAX = 100_000_00; // €100.000 in centesimi: limite di sanità
+const DESCRIPTION_MAX = 500;
+const VOLUME_LABEL_MAX = 30;
+const NOTES_MAX = 1000;
 
 function validateName(name: unknown): { ok: true; value: string } | { ok: false; message: string } {
   if (typeof name !== "string") return { ok: false, message: "Il nome è obbligatorio" };
@@ -44,9 +52,23 @@ function validateName(name: unknown): { ok: true; value: string } | { ok: false;
   return { ok: true, value: trimmed };
 }
 
-function validateCategory(category: unknown): { ok: true; value: string } | { ok: false; message: string } {
-  if (!isProductCategory(category)) return { ok: false, message: "Categoria non valida" };
-  return { ok: true, value: category };
+/**
+ * Validazione categoria contro la tabella `product_categories` del tenant (DB).
+ * Accetta solo categorie ATTIVE. Se la categoria non esiste o è archiviata → BAD_REQUEST.
+ */
+async function validateCategoryAgainstDb(
+  tenantId: string,
+  category: unknown
+): Promise<{ ok: true; value: string } | { ok: false; message: string }> {
+  if (typeof category !== "string" || category.trim().length === 0) {
+    return { ok: false, message: "Categoria obbligatoria" };
+  }
+  const trimmed = category.trim();
+  const dup = await productCategoriesRepo.findByNameAndTenantId(tenantId, trimmed);
+  if (!dup) {
+    return { ok: false, message: `Categoria "${trimmed}" non trovata. Crea la categoria in Magazzino → Categorie.` };
+  }
+  return { ok: true, value: trimmed };
 }
 
 function validatePrice(cents: unknown): { ok: true; value: number } | { ok: false; message: string } {
@@ -66,6 +88,23 @@ function validateSortOrder(value: unknown): { ok: true; value: number } | { ok: 
   return { ok: true, value };
 }
 
+/**
+ * Valida un campo testo opzionale (description/notes/volume_label).
+ * Accetta string, null o undefined. Trim e ritorna null per stringhe vuote.
+ */
+function validateOptionalText(
+  value: unknown,
+  fieldLabel: string,
+  maxLength: number
+): { ok: true; value: string | null } | { ok: false; message: string } {
+  if (value === undefined || value === null) return { ok: true, value: null };
+  if (typeof value !== "string") return { ok: false, message: `${fieldLabel}: tipo non valido` };
+  const trimmed = value.trim();
+  if (trimmed.length === 0) return { ok: true, value: null };
+  if (trimmed.length > maxLength) return { ok: false, message: `${fieldLabel} non può superare ${maxLength} caratteri` };
+  return { ok: true, value: trimmed };
+}
+
 // --- Use cases ---
 
 export async function listProducts(
@@ -78,8 +117,12 @@ export async function listProducts(
 export type CreateProductPayload = {
   name: string;
   category: string;
-  defaultPriceCents: number;
+  /** Opzionale: se non passato, parte da 0 e verrà impostato dalla futura pagina Menù. */
+  defaultPriceCents?: number;
   sortOrder?: number;
+  description?: string | null;
+  volumeLabel?: string | null;
+  notes?: string | null;
 };
 
 export async function createProduct(
@@ -89,14 +132,28 @@ export async function createProduct(
   const nameV = validateName(payload.name);
   if (!nameV.ok) return { ok: false, code: PRODUCT_ERROR_CODES.BAD_REQUEST, message: nameV.message };
 
-  const catV = validateCategory(payload.category);
+  const catV = await validateCategoryAgainstDb(tenantId, payload.category);
   if (!catV.ok) return { ok: false, code: PRODUCT_ERROR_CODES.BAD_REQUEST, message: catV.message };
 
-  const priceV = validatePrice(payload.defaultPriceCents);
-  if (!priceV.ok) return { ok: false, code: PRODUCT_ERROR_CODES.BAD_REQUEST, message: priceV.message };
+  // Prezzo opzionale: se non passato, default 0 (verrà settato dalla pagina Menù futura).
+  let priceCents = 0;
+  if (payload.defaultPriceCents !== undefined) {
+    const priceV = validatePrice(payload.defaultPriceCents);
+    if (!priceV.ok) return { ok: false, code: PRODUCT_ERROR_CODES.BAD_REQUEST, message: priceV.message };
+    priceCents = priceV.value;
+  }
 
   const sortV = validateSortOrder(payload.sortOrder);
   if (!sortV.ok) return { ok: false, code: PRODUCT_ERROR_CODES.BAD_REQUEST, message: sortV.message };
+
+  const descV = validateOptionalText(payload.description, "La descrizione", DESCRIPTION_MAX);
+  if (!descV.ok) return { ok: false, code: PRODUCT_ERROR_CODES.BAD_REQUEST, message: descV.message };
+
+  const volV = validateOptionalText(payload.volumeLabel, "Il litraggio", VOLUME_LABEL_MAX);
+  if (!volV.ok) return { ok: false, code: PRODUCT_ERROR_CODES.BAD_REQUEST, message: volV.message };
+
+  const notesV = validateOptionalText(payload.notes, "Le note", NOTES_MAX);
+  if (!notesV.ok) return { ok: false, code: PRODUCT_ERROR_CODES.BAD_REQUEST, message: notesV.message };
 
   const dup = await productsRepo.findActiveByNameAndTenantId(tenantId, nameV.value);
   if (dup) {
@@ -114,8 +171,11 @@ export async function createProduct(
     tenantId,
     name: nameV.value,
     category: catV.value,
-    defaultPriceCents: priceV.value,
+    defaultPriceCents: priceCents,
     sortOrder: sortV.value,
+    description: descV.value,
+    volumeLabel: volV.value,
+    notes: notesV.value,
     createdAt: now,
     updatedAt: now,
   });
@@ -130,6 +190,28 @@ export async function createProduct(
 }
 
 export type UpdateProductPayload = Partial<CreateProductPayload>;
+
+/**
+ * Aggiorna SOLO l'image_url di un prodotto (chiamato dal route handler upload foto
+ * dopo aver salvato il file su filesystem). Passare null per rimuovere l'immagine.
+ */
+export async function setProductImage(
+  tenantId: string,
+  id: string,
+  imageUrl: string | null
+): Promise<{ ok: true; data: Product } | { ok: false; code: ProductErrorCode; message: string }> {
+  const existing = await productsRepo.getByIdAndTenant(id, tenantId);
+  if (!existing) {
+    return { ok: false, code: PRODUCT_ERROR_CODES.NOT_FOUND, message: "Prodotto non trovato" };
+  }
+  const now = new Date().toISOString();
+  await productsRepo.setImageUrl(id, tenantId, imageUrl, now);
+  const updated = await productsRepo.getByIdAndTenant(id, tenantId);
+  if (!updated) {
+    return { ok: false, code: PRODUCT_ERROR_CODES.NOT_FOUND, message: "Prodotto non recuperabile dopo update immagine" };
+  }
+  return { ok: true, data: updated };
+}
 
 export async function updateProduct(
   tenantId: string,
@@ -161,7 +243,7 @@ export async function updateProduct(
   }
 
   if (payload.category !== undefined) {
-    const catV = validateCategory(payload.category);
+    const catV = await validateCategoryAgainstDb(tenantId, payload.category);
     if (!catV.ok) return { ok: false, code: PRODUCT_ERROR_CODES.BAD_REQUEST, message: catV.message };
     patch.category = catV.value;
   }
@@ -176,6 +258,24 @@ export async function updateProduct(
     const sortV = validateSortOrder(payload.sortOrder);
     if (!sortV.ok) return { ok: false, code: PRODUCT_ERROR_CODES.BAD_REQUEST, message: sortV.message };
     patch.sortOrder = sortV.value;
+  }
+
+  if (payload.description !== undefined) {
+    const descV = validateOptionalText(payload.description, "La descrizione", DESCRIPTION_MAX);
+    if (!descV.ok) return { ok: false, code: PRODUCT_ERROR_CODES.BAD_REQUEST, message: descV.message };
+    patch.description = descV.value;
+  }
+
+  if (payload.volumeLabel !== undefined) {
+    const volV = validateOptionalText(payload.volumeLabel, "Il litraggio", VOLUME_LABEL_MAX);
+    if (!volV.ok) return { ok: false, code: PRODUCT_ERROR_CODES.BAD_REQUEST, message: volV.message };
+    patch.volumeLabel = volV.value;
+  }
+
+  if (payload.notes !== undefined) {
+    const notesV = validateOptionalText(payload.notes, "Le note", NOTES_MAX);
+    if (!notesV.ok) return { ok: false, code: PRODUCT_ERROR_CODES.BAD_REQUEST, message: notesV.message };
+    patch.notes = notesV.value;
   }
 
   const now = new Date().toISOString();
@@ -204,6 +304,53 @@ export async function archiveProduct(
   const updated = await productsRepo.getByIdAndTenant(id, tenantId);
   if (!updated) return { ok: false, code: PRODUCT_ERROR_CODES.NOT_FOUND, message: "Prodotto non recuperabile" };
   return { ok: true, data: updated };
+}
+
+/**
+ * Hard delete del prodotto. Consentito SOLO se non è presente in alcun ordine storico
+ * (`event_order_items`) né in alcun carico bolla storico (`stock_load_items`).
+ * Altrimenti 409 `PRODUCT_IN_USE` con dettagli su quale tabella blocca. Lo stock
+ * (`warehouse_stock`) viene rimosso in cascade se presente.
+ */
+export async function deleteProduct(
+  tenantId: string,
+  id: string
+): Promise<
+  | { ok: true }
+  | { ok: false; code: ProductErrorCode; message: string; orderItemCount?: number; loadItemCount?: number }
+> {
+  const existing = await productsRepo.getByIdAndTenant(id, tenantId);
+  if (!existing) {
+    return { ok: false, code: PRODUCT_ERROR_CODES.NOT_FOUND, message: "Prodotto non trovato" };
+  }
+
+  const orderRows = await db
+    .select({ id: eventOrderItems.id })
+    .from(eventOrderItems)
+    .where(eq(eventOrderItems.productId, id));
+  const orderItemCount = orderRows.length;
+
+  const loadRows = await db
+    .select({ id: stockLoadItems.id })
+    .from(stockLoadItems)
+    .where(eq(stockLoadItems.productId, id));
+  const loadItemCount = loadRows.length;
+
+  if (orderItemCount > 0 || loadItemCount > 0) {
+    const parts: string[] = [];
+    if (orderItemCount > 0) parts.push(`${orderItemCount} ${orderItemCount === 1 ? "riga ordine" : "righe ordini"}`);
+    if (loadItemCount > 0) parts.push(`${loadItemCount} ${loadItemCount === 1 ? "riga di carico" : "righe di carichi"}`);
+    return {
+      ok: false,
+      code: PRODUCT_ERROR_CODES.PRODUCT_IN_USE,
+      message: `Impossibile eliminare: il prodotto è presente in ${parts.join(" e ")}. Archivialo invece di eliminarlo.`,
+      orderItemCount,
+      loadItemCount,
+    };
+  }
+
+  await productsRepo.deleteProduct(id, tenantId);
+  return { ok: true };
 }
 
 export async function restoreProduct(

@@ -916,9 +916,8 @@
   display: flex;
   justify-content: flex-end;
   gap: var(--space-2);
-  padding-top: var(--space-2);
+  padding: var(--space-4) var(--space-6) var(--space-5);
   border-top: 1px solid color-mix(in srgb, var(--line) 60%, transparent);
-  margin-top: var(--space-2);
 }
 
 /* ============================================================
@@ -2546,14 +2545,15 @@
   align-items: center;
   justify-content: center;
   gap: 6px;
-  min-height: 30px;
-  padding: 0 12px;
+  min-height: 34px;
+  padding: 0 16px;
   font-family: inherit;
   font-size: 12px;
   font-weight: 600;
   line-height: 1.2;
   letter-spacing: 0.02em;
   text-transform: none;
+  white-space: nowrap;
   color: color-mix(in srgb, var(--muted) 35%, var(--text) 65%);
   background: transparent;
   border: 1px solid var(--line);
@@ -2578,6 +2578,75 @@
 .toggleBtnActive:hover {
   background: color-mix(in srgb, var(--accent) 16%, transparent);
   border-color: color-mix(in srgb, var(--accent) 50%, var(--line));
+}
+
+/* Input di ricerca inline nel header pagina (allineato in altezza ai bottoni del catalogo). */
+.searchInput {
+  min-height: 34px;
+  padding: 0 12px;
+  font-family: inherit;
+  font-size: 12.5px;
+  line-height: 1.2;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  min-width: 260px;
+  transition: border-color 0.15s, background-color 0.15s;
+}
+
+.searchInput::placeholder {
+  color: var(--subtle);
+}
+
+.searchInput:focus {
+  outline: none;
+  border-color: color-mix(in srgb, var(--accent) 50%, var(--line));
+  background: var(--bg-elev);
+}
+
+/* Filtro range date (Da / A) — sizing allineato a .searchInput e ai bottoni. */
+.dateRangeFilter {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.dateInput {
+  min-height: 34px;
+  padding: 0 10px;
+  font-family: inherit;
+  font-size: 12.5px;
+  line-height: 1.2;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  /* Forza il picker calendar nativo a usare il theme scuro. */
+  color-scheme: dark;
+  transition: border-color 0.15s, background-color 0.15s;
+}
+
+.dateInput:focus {
+  outline: none;
+  border-color: color-mix(in srgb, var(--accent) 50%, var(--line));
+  background: var(--bg-elev);
+}
+
+.dateRangeSeparator {
+  color: var(--subtle);
+  font-size: 14px;
+  line-height: 1;
+}
+
+/* Cella prodotti nella tabella stock loads: lista compatta truncata.
+   Hover sul title HTML mostra il dettaglio completo (lista multilinea). */
+.loadItemsCell {
+  max-width: 320px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
 }
 
 /* --- Buttons (pattern allineato a SerateList.ctaPrimary: quiet default + accendi su hover) ---
@@ -2621,6 +2690,15 @@
 .btnPrimary:disabled {
   opacity: 0.5;
   cursor: not-allowed;
+}
+
+/* Modifier per CTA primari più presenti (es. "+ Nuovo carico" in Stock):
+   stessa altezza/tipografia, ma padding orizzontale più ampio + min-width
+   per dare respiro al testo lungo. */
+.btnLg {
+  padding-left: 18px;
+  padding-right: 18px;
+  min-width: 150px;
 }
 
 .btnReject {
@@ -2697,14 +2775,15 @@
   cursor: not-allowed;
 }
 
-/* Variante più compatta per azioni inline (es. "Archivia" su riga tabella). */
+/* Variante danger inline (es. "Elimina"/"Archivia" su riga tabella). Già rosso di default,
+   stessa altezza di .btnSecondary per allineamento verticale uniforme. */
 .btnGhostDanger {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
-  min-height: 30px;
-  padding: 0 10px;
+  min-height: 34px;
+  padding: 0 12px;
   font-family: inherit;
   font-size: 12px;
   font-weight: 600;
@@ -2712,17 +2791,17 @@
   letter-spacing: 0.02em;
   text-transform: none;
   background: transparent;
-  border: 1px solid var(--line);
-  color: color-mix(in srgb, var(--muted) 25%, var(--text) 75%);
+  border: 1px solid color-mix(in srgb, var(--danger) 35%, var(--line));
+  color: color-mix(in srgb, var(--danger) 85%, var(--text) 15%);
   border-radius: 8px;
   cursor: pointer;
   transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 
 .btnGhostDanger:hover:not(:disabled) {
-  color: color-mix(in srgb, var(--danger) 85%, #ffe6e6 15%);
-  background: color-mix(in srgb, var(--danger) 12%, rgba(0, 0, 0, 0.25));
-  border-color: color-mix(in srgb, var(--danger) 35%, var(--line));
+  color: color-mix(in srgb, var(--danger) 92%, #ffe6e6 8%);
+  background: color-mix(in srgb, var(--danger) 16%, rgba(0, 0, 0, 0.25));
+  border-color: color-mix(in srgb, var(--danger) 55%, var(--line));
 }
 
 .btnGhostDanger:disabled {
@@ -2777,13 +2856,17 @@
   font-variant-numeric: tabular-nums;
 }
 
-.tdActions {
+/* Override specificità: senza questo, `.dataTable thead th { text-align: left }`
+   vince su `.tdRight` per il header e disallinea le colonne numeriche. */
+.dataTable thead th.tdRight {
   text-align: right;
-  white-space: nowrap;
 }
 
-.tdActions > button + button {
-  margin-left: var(--space-2);
+.tdActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-3);
+  white-space: nowrap;
 }
 
 .rowArchived {
@@ -2839,6 +2922,11 @@
   margin: 0;
 }
 
+.emptyStateHint {
+  color: var(--subtle);
+  font-size: 12.5px;
+}
+
 /* --- Inline error per-row (es. errore restore con duplicato) --- */
 
 .inlineError {
@@ -2846,5 +2934,267 @@
   margin-left: var(--space-2);
   color: var(--danger);
   font-size: 12px;
+}
+
+/* --- Thumbnail prodotto in tabella catalogo --- */
+
+.thThumb,
+.tdThumb {
+  width: 48px;
+  padding-left: 14px;
+  padding-right: 6px;
+}
+
+.productThumb {
+  display: block;
+  width: 36px;
+  height: 36px;
+  border-radius: 6px;
+  object-fit: cover;
+  background: var(--bg-elev);
+  border: 1px solid var(--line);
+}
+
+.productThumbPlaceholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 6px;
+  background: var(--bg-elev);
+  border: 1px dashed var(--line);
+  color: var(--subtle);
+  font-size: 14px;
+}
+
+/* --- Celle a 2 righe (nome + descrizione) --- */
+
+.cellPrimary {
+  color: var(--text);
+}
+
+.cellSecondary {
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.3;
+  max-width: 360px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* --- Form modale: riga con 2 campi affiancati --- */
+
+.modalFieldRow {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-3);
+}
+
+/* --- Image uploader (form modale prodotto) --- */
+
+.imageUploader {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.imageUploaderPreview {
+  width: 120px;
+  height: 120px;
+  border-radius: var(--r-m, 10px);
+  border: 1px dashed var(--line);
+  background: var(--bg-elev);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.imageUploaderPreview img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.imageUploaderEmpty {
+  color: var(--subtle);
+  font-size: 12px;
+  text-align: center;
+  padding: 0 8px;
+}
+
+.imageUploaderActions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+/* L'<input type="file"> nativo è nascosto; click avviene tramite <label htmlFor>
+   stilata come btnSecondary. */
+.imageUploaderInput {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.formHint {
+  color: var(--subtle);
+  font-size: 11.5px;
+}
+
+/* --- Zone detail page (sub-step 3, 2026-05-17) --- */
+
+.zoneDetailHeader {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: var(--space-4);
+  margin-bottom: var(--space-4);
+  flex-wrap: wrap;
+}
+
+.backLink {
+  display: inline-block;
+  color: var(--muted);
+  font-size: 13px;
+  text-decoration: none;
+  margin-bottom: 4px;
+  transition: color 0.15s;
+}
+
+.backLink:hover {
+  color: var(--text);
+}
+
+.zoneDetailTitle {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.zoneDetailMeta {
+  margin-top: 6px;
+  display: flex;
+  gap: var(--space-2);
+}
+
+.cellLink {
+  color: var(--text);
+  text-decoration: none;
+  border-bottom: 1px dashed transparent;
+  transition: border-color 0.15s;
+}
+
+.cellLink:hover {
+  border-bottom-color: var(--muted);
+}
+
+.subtleNum {
+  color: var(--subtle);
+  font-variant-numeric: tabular-nums;
+}
+
+/* --- Stock loads: modale Nuovo carico con righe dinamiche (sub-step 4, 2026-05-17) --- */
+
+/* Modale più larga per ospitare le righe carico + sub-form prodotti nuovi. */
+.modalLg {
+  max-width: 720px;
+}
+
+.stockLinesSection {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--r-m);
+  background: color-mix(in srgb, var(--surface) 50%, transparent);
+}
+
+.stockLinesHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 4px;
+}
+
+.stockLineRow {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-bottom: var(--space-3);
+  border-bottom: 1px dashed color-mix(in srgb, var(--line) 60%, transparent);
+}
+
+.stockLineRow:last-of-type {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+
+.stockLineMain {
+  display: grid;
+  grid-template-columns: 1fr 120px 32px;
+  gap: 8px;
+  align-items: end;
+}
+
+.stockLineProduct,
+.stockLineQty {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.stockLineLabel {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.stockLineRemove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--muted);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.stockLineRemove:hover {
+  color: color-mix(in srgb, var(--danger) 85%, #ffe6e6 15%);
+  background: color-mix(in srgb, var(--danger) 12%, rgba(0, 0, 0, 0.25));
+  border-color: color-mix(in srgb, var(--danger) 35%, var(--line));
+}
+
+/* Sub-card per "Crea nuovo prodotto" dentro una riga del carico. */
+.stockNewProductCard {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--line));
+  border-radius: var(--r-m);
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
 }
 

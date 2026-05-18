@@ -228,6 +228,7 @@ export function SerataLiveMap({
             eventId={eventId}
             reservationId={orderComposerReservationId}
             serataIsOpen={serataIsOpen}
+            eventLocationId={eventLocationId}
           />
         ) : null}
         <section style={{ marginTop: "var(--space-8)" }} aria-labelledby="serata-piantina-heading">

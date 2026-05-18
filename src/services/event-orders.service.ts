@@ -1,9 +1,73 @@
+import { sqliteDb } from "@/db";
 import * as eventOrdersRepo from "@/repos/event-orders.repo";
+import * as eventOrderItemsRepo from "@/repos/event-order-items.repo";
 import * as eventsRepo from "@/repos/events.repo";
 import * as tableReservationsRepo from "@/repos/table-reservations.repo";
+import * as productsRepo from "@/repos/products.repo";
+import * as warehouseZonesRepo from "@/repos/warehouse-zones.repo";
 import type { EventOrderSourceUi } from "@/lib/orders/order-source";
 import { ORDER_REQUIRES_OPEN_SERATA_MESSAGE } from "@/lib/orders/order-draft-domain";
 import { LIVE_CONTEXT_CODES } from "@/lib/live-context-codes";
+
+// --- Error codes (Fase 1: editing righe BOZZA + scelta zona) ---
+
+export const EVENT_ORDER_ERROR_CODES = {
+  BAD_REQUEST: "BAD_REQUEST",
+  ORDER_NOT_FOUND: "ORDER_NOT_FOUND",
+  ORDER_NOT_BOZZA: "ORDER_NOT_BOZZA",
+  ORDER_NOT_IN_STATE: "ORDER_NOT_IN_STATE",
+  ITEM_NOT_FOUND: "ITEM_NOT_FOUND",
+  VERSION_CONFLICT: "VERSION_CONFLICT",
+  PRODUCT_NOT_FOUND: "PRODUCT_NOT_FOUND",
+  PRODUCT_ARCHIVED: "PRODUCT_ARCHIVED",
+  ZONE_NOT_FOUND: "ZONE_NOT_FOUND",
+  ZONE_DISABLED: "ZONE_DISABLED",
+  ZONE_TENANT_MISMATCH: "ZONE_TENANT_MISMATCH",
+  ZONE_NOT_SET: "ZONE_NOT_SET",
+  TENANT_MISMATCH: "TENANT_MISMATCH",
+  EMPTY_ORDER: "EMPTY_ORDER",
+  STOCK_INSUFFICIENT: "STOCK_INSUFFICIENT",
+  CANCEL_REASON_REQUIRED: "CANCEL_REASON_REQUIRED",
+  EVENT_NOT_OPEN: "EVENT_NOT_OPEN",
+} as const;
+
+export type EventOrderErrorCode =
+  (typeof EVENT_ORDER_ERROR_CODES)[keyof typeof EVENT_ORDER_ERROR_CODES];
+
+export function getHttpStatusForEventOrderErrorCode(code: EventOrderErrorCode): number {
+  switch (code) {
+    case EVENT_ORDER_ERROR_CODES.BAD_REQUEST:
+    case EVENT_ORDER_ERROR_CODES.EMPTY_ORDER:
+    case EVENT_ORDER_ERROR_CODES.ZONE_NOT_SET:
+    case EVENT_ORDER_ERROR_CODES.CANCEL_REASON_REQUIRED:
+      return 400;
+    case EVENT_ORDER_ERROR_CODES.ORDER_NOT_FOUND:
+    case EVENT_ORDER_ERROR_CODES.ITEM_NOT_FOUND:
+    case EVENT_ORDER_ERROR_CODES.PRODUCT_NOT_FOUND:
+    case EVENT_ORDER_ERROR_CODES.ZONE_NOT_FOUND:
+      return 404;
+    case EVENT_ORDER_ERROR_CODES.TENANT_MISMATCH:
+    case EVENT_ORDER_ERROR_CODES.ZONE_TENANT_MISMATCH:
+      return 403;
+    case EVENT_ORDER_ERROR_CODES.ORDER_NOT_BOZZA:
+    case EVENT_ORDER_ERROR_CODES.ORDER_NOT_IN_STATE:
+    case EVENT_ORDER_ERROR_CODES.PRODUCT_ARCHIVED:
+    case EVENT_ORDER_ERROR_CODES.ZONE_DISABLED:
+    case EVENT_ORDER_ERROR_CODES.VERSION_CONFLICT:
+    case EVENT_ORDER_ERROR_CODES.STOCK_INSUFFICIENT:
+    case EVENT_ORDER_ERROR_CODES.EVENT_NOT_OPEN:
+      return 409;
+    default:
+      return 500;
+  }
+}
+
+type ServiceFailure = {
+  ok: false;
+  code: EventOrderErrorCode;
+  message: string;
+  details?: unknown;
+};
 
 export async function createOrGetDraftOrder(input: {
   tenantId: string;
@@ -57,4 +121,786 @@ export async function createOrGetDraftOrder(input: {
 
 export async function listOrdersForEvent(tenantId: string, eventId: string) {
   return eventOrdersRepo.listByTenantAndEventId(tenantId, eventId);
+}
+
+/**
+ * Crea una nuova bozza ordine WALKIN (volatile, senza reservation). Niente
+ * idempotenza: ogni chiamata crea una nuova bozza. Pulizia delle bozze
+ * walk-in non inviate avviene a chiusura serata (decisione 2026-05-17).
+ *
+ * Pre: serata aperta. Niente check reservation (per definizione non c'è).
+ */
+export async function createWalkinDraftOrder(input: {
+  tenantId: string;
+  userId: string;
+  eventId: string;
+  sourceUi: EventOrderSourceUi;
+}): Promise<
+  | { ok: true; orderId: string }
+  | { ok: false; code: string; message: string }
+> {
+  const eventRow = await eventsRepo.getById(input.eventId);
+  if (!eventRow || eventRow.tenantId !== input.tenantId) {
+    return { ok: false, code: LIVE_CONTEXT_CODES.EVENT_NOT_FOUND, message: "Serata non trovata" };
+  }
+  if (eventRow.status !== "open") {
+    return {
+      ok: false,
+      code: LIVE_CONTEXT_CODES.EVENT_NOT_OPEN,
+      message: ORDER_REQUIRES_OPEN_SERATA_MESSAGE,
+    };
+  }
+
+  const id = crypto.randomUUID();
+  const now = new Date().toISOString();
+  await eventOrdersRepo.insertEventOrder({
+    id,
+    tenantId: input.tenantId,
+    eventId: input.eventId,
+    reservationId: null,
+    orderType: "WALKIN",
+    createdByUserId: input.userId,
+    sourceUi: input.sourceUi,
+    createdAt: now,
+    updatedAt: now,
+  });
+  return { ok: true, orderId: id };
+}
+
+// --- Fase 1: editing righe BOZZA + scelta zona ---
+
+/**
+ * Imposta o cambia la zona di magazzino da cui l'ordine eroga. Solo in BOZZA.
+ * Optimistic concurrency: client passa `expectedVersion`.
+ *
+ * Vincoli:
+ *   - ordine deve essere in BOZZA (post-INVIATO la zona è immutabile)
+ *   - zona deve appartenere al tenant
+ *   - zona deve avere `active_for_orders=1`
+ *   - zona NON deve essere il magazzino centrale (i camerieri non vendono dal centrale)
+ */
+export async function setOrderZone(input: {
+  tenantId: string;
+  orderId: string;
+  zoneId: string;
+  expectedVersion: number;
+}): Promise<{ ok: true; newVersion: number } | ServiceFailure> {
+  const order = await eventOrdersRepo.getById(input.orderId);
+  if (!order) {
+    return {
+      ok: false,
+      code: EVENT_ORDER_ERROR_CODES.ORDER_NOT_FOUND,
+      message: "Ordine non trovato",
+    };
+  }
+  if (order.tenantId !== input.tenantId) {
+    return {
+      ok: false,
+      code: EVENT_ORDER_ERROR_CODES.TENANT_MISMATCH,
+      message: "Ordine non appartiene a questo club",
+    };
+  }
+  if (order.status !== "BOZZA") {
+    return {
+      ok: false,
+      code: EVENT_ORDER_ERROR_CODES.ORDER_NOT_BOZZA,
+      message: "La zona può essere cambiata solo in stato BOZZA",
+    };
+  }
+
+  const zone = await warehouseZonesRepo.getByIdAndTenant(input.zoneId, input.tenantId);
+  if (!zone) {
+    return {
+      ok: false,
+      code: EVENT_ORDER_ERROR_CODES.ZONE_NOT_FOUND,
+      message: "Zona di magazzino non trovata",
+    };
+  }
+  if (zone.isMainWarehouse) {
+    return {
+      ok: false,
+      code: EVENT_ORDER_ERROR_CODES.ZONE_DISABLED,
+      message: "Non puoi vendere direttamente dal magazzino centrale",
+    };
+  }
+  if (!zone.activeForOrders) {
+    return {
+      ok: false,
+      code: EVENT_ORDER_ERROR_CODES.ZONE_DISABLED,
+      message: "Zona non abilitata alla vendita",
+    };
+  }
+
+  const now = new Date().toISOString();
+  const ok = eventOrdersRepo.updateZoneIdSync({
+    id: input.orderId,
+    zoneId: input.zoneId,
+    expectedVersion: input.expectedVersion,
+    updatedAt: now,
+  });
+  if (!ok) {
+    return {
+      ok: false,
+      code: EVENT_ORDER_ERROR_CODES.VERSION_CONFLICT,
+      message: "Versione obsoleta — ricarica la pagina",
+    };
+  }
+  return { ok: true, newVersion: input.expectedVersion + 1 };
+}
+
+/**
+ * Aggiunge una riga all'ordine BOZZA. Snapshot di name + unit_price_cents
+ * congelati ALL'AGGIUNTA (decisione 2026-05-17). Ricalcola total_cents e
+ * incrementa version in transazione atomica.
+ */
+export async function addOrderItem(input: {
+  tenantId: string;
+  orderId: string;
+  productId: string;
+  quantity: number;
+  notes: string | null;
+  expectedVersion: number;
+}): Promise<{ ok: true; itemId: string; newVersion: number; totalCents: number } | ServiceFailure> {
+  if (!Number.isInteger(input.quantity) || input.quantity < 1) {
+    return {
+      ok: false,
+      code: EVENT_ORDER_ERROR_CODES.BAD_REQUEST,
+      message: "Quantità deve essere intero ≥ 1",
+    };
+  }
+
+  const order = await eventOrdersRepo.getById(input.orderId);
+  if (!order) {
+    return { ok: false, code: EVENT_ORDER_ERROR_CODES.ORDER_NOT_FOUND, message: "Ordine non trovato" };
+  }
+  if (order.tenantId !== input.tenantId) {
+    return { ok: false, code: EVENT_ORDER_ERROR_CODES.TENANT_MISMATCH, message: "Ordine non appartiene a questo club" };
+  }
+  if (order.status !== "BOZZA") {
+    return {
+      ok: false,
+      code: EVENT_ORDER_ERROR_CODES.ORDER_NOT_BOZZA,
+      message: "Le righe possono essere aggiunte solo in stato BOZZA",
+    };
+  }
+
+  const product = await productsRepo.getByIdAndTenant(input.productId, input.tenantId);
+  if (!product) {
+    return {
+      ok: false,
+      code: EVENT_ORDER_ERROR_CODES.PRODUCT_NOT_FOUND,
+      message: "Prodotto non trovato",
+    };
+  }
+  if (!product.active) {
+    return {
+      ok: false,
+      code: EVENT_ORDER_ERROR_CODES.PRODUCT_ARCHIVED,
+      message: "Prodotto archiviato — non può essere aggiunto a nuovi ordini",
+    };
+  }
+
+  // Transazione SYNC: INSERT item + ricalcolo total + UPDATE order(version, total_cents).
+  // Pattern obbligato da better-sqlite3 (memoria: niente Drizzle async in transazione).
+  const itemId = crypto.randomUUID();
+  const now = new Date().toISOString();
+  let newTotalCents = 0;
+  let optimisticOk = false;
+
+  const runTx = sqliteDb.transaction(() => {
+    eventOrderItemsRepo.insertItemSync({
+      id: itemId,
+      orderId: input.orderId,
+      productId: input.productId,
+      nameSnapshot: product.name,
+      unitPriceCentsSnapshot: product.defaultPriceCents,
+      quantity: input.quantity,
+      notes: input.notes,
+      createdAt: now,
+    });
+
+    newTotalCents = eventOrderItemsRepo.computeTotalCentsByOrderIdSync(input.orderId);
+
+    optimisticOk = eventOrdersRepo.updateTotalAndBumpVersionSync({
+      id: input.orderId,
+      totalCents: newTotalCents,
+      expectedVersion: input.expectedVersion,
+      updatedAt: now,
+    });
+
+    if (!optimisticOk) {
+      // Forza rollback dell'INSERT item lanciando.
+      throw new VersionConflictError();
+    }
+  });
+
+  try {
+    runTx();
+  } catch (e) {
+    if (e instanceof VersionConflictError) {
+      return {
+        ok: false,
+        code: EVENT_ORDER_ERROR_CODES.VERSION_CONFLICT,
+        message: "Versione obsoleta — ricarica la pagina",
+      };
+    }
+    throw e;
+  }
+
+  return { ok: true, itemId, newVersion: input.expectedVersion + 1, totalCents: newTotalCents };
+}
+
+/**
+ * Modifica quantity/notes di una riga BOZZA. NON modifica name_snapshot né
+ * unit_price_cents_snapshot (sono congelati all'INSERT). Ricalcola total_cents
+ * e incrementa version in transazione.
+ */
+export async function updateOrderItem(input: {
+  tenantId: string;
+  itemId: string;
+  quantity?: number;
+  notes?: string | null;
+  expectedVersion: number;
+}): Promise<{ ok: true; newVersion: number; totalCents: number } | ServiceFailure> {
+  if (input.quantity !== undefined && (!Number.isInteger(input.quantity) || input.quantity < 1)) {
+    return {
+      ok: false,
+      code: EVENT_ORDER_ERROR_CODES.BAD_REQUEST,
+      message: "Quantità deve essere intero ≥ 1",
+    };
+  }
+
+  const item = await eventOrderItemsRepo.getById(input.itemId);
+  if (!item) {
+    return { ok: false, code: EVENT_ORDER_ERROR_CODES.ITEM_NOT_FOUND, message: "Riga non trovata" };
+  }
+
+  const order = await eventOrdersRepo.getById(item.orderId);
+  if (!order) {
+    return { ok: false, code: EVENT_ORDER_ERROR_CODES.ORDER_NOT_FOUND, message: "Ordine non trovato" };
+  }
+  if (order.tenantId !== input.tenantId) {
+    return { ok: false, code: EVENT_ORDER_ERROR_CODES.TENANT_MISMATCH, message: "Ordine non appartiene a questo club" };
+  }
+  if (order.status !== "BOZZA") {
+    return {
+      ok: false,
+      code: EVENT_ORDER_ERROR_CODES.ORDER_NOT_BOZZA,
+      message: "Le righe possono essere modificate solo in stato BOZZA",
+    };
+  }
+
+  const now = new Date().toISOString();
+  let newTotalCents = 0;
+  let optimisticOk = false;
+
+  const runTx = sqliteDb.transaction(() => {
+    eventOrderItemsRepo.updateItemSync(input.itemId, {
+      quantity: input.quantity,
+      notes: input.notes,
+    });
+    newTotalCents = eventOrderItemsRepo.computeTotalCentsByOrderIdSync(item.orderId);
+    optimisticOk = eventOrdersRepo.updateTotalAndBumpVersionSync({
+      id: item.orderId,
+      totalCents: newTotalCents,
+      expectedVersion: input.expectedVersion,
+      updatedAt: now,
+    });
+    if (!optimisticOk) throw new VersionConflictError();
+  });
+
+  try {
+    runTx();
+  } catch (e) {
+    if (e instanceof VersionConflictError) {
+      return {
+        ok: false,
+        code: EVENT_ORDER_ERROR_CODES.VERSION_CONFLICT,
+        message: "Versione obsoleta — ricarica la pagina",
+      };
+    }
+    throw e;
+  }
+
+  return { ok: true, newVersion: input.expectedVersion + 1, totalCents: newTotalCents };
+}
+
+/**
+ * Elimina una riga BOZZA. Ricalcola total_cents e incrementa version
+ * in transazione.
+ */
+export async function removeOrderItem(input: {
+  tenantId: string;
+  itemId: string;
+  expectedVersion: number;
+}): Promise<{ ok: true; newVersion: number; totalCents: number } | ServiceFailure> {
+  const item = await eventOrderItemsRepo.getById(input.itemId);
+  if (!item) {
+    return { ok: false, code: EVENT_ORDER_ERROR_CODES.ITEM_NOT_FOUND, message: "Riga non trovata" };
+  }
+
+  const order = await eventOrdersRepo.getById(item.orderId);
+  if (!order) {
+    return { ok: false, code: EVENT_ORDER_ERROR_CODES.ORDER_NOT_FOUND, message: "Ordine non trovato" };
+  }
+  if (order.tenantId !== input.tenantId) {
+    return { ok: false, code: EVENT_ORDER_ERROR_CODES.TENANT_MISMATCH, message: "Ordine non appartiene a questo club" };
+  }
+  if (order.status !== "BOZZA") {
+    return {
+      ok: false,
+      code: EVENT_ORDER_ERROR_CODES.ORDER_NOT_BOZZA,
+      message: "Le righe possono essere rimosse solo in stato BOZZA",
+    };
+  }
+
+  const now = new Date().toISOString();
+  let newTotalCents = 0;
+  let optimisticOk = false;
+
+  const runTx = sqliteDb.transaction(() => {
+    eventOrderItemsRepo.deleteItemSync(input.itemId);
+    newTotalCents = eventOrderItemsRepo.computeTotalCentsByOrderIdSync(item.orderId);
+    optimisticOk = eventOrdersRepo.updateTotalAndBumpVersionSync({
+      id: item.orderId,
+      totalCents: newTotalCents,
+      expectedVersion: input.expectedVersion,
+      updatedAt: now,
+    });
+    if (!optimisticOk) throw new VersionConflictError();
+  });
+
+  try {
+    runTx();
+  } catch (e) {
+    if (e instanceof VersionConflictError) {
+      return {
+        ok: false,
+        code: EVENT_ORDER_ERROR_CODES.VERSION_CONFLICT,
+        message: "Versione obsoleta — ricarica la pagina",
+      };
+    }
+    throw e;
+  }
+
+  return { ok: true, newVersion: input.expectedVersion + 1, totalCents: newTotalCents };
+}
+
+/**
+ * Dettaglio ordine + righe ordinate per createdAt. Read-only, usato dalla UI
+ * di dettaglio ordine in "Ordini serata".
+ */
+export async function getOrderWithItems(tenantId: string, orderId: string) {
+  const order = await eventOrdersRepo.getById(orderId);
+  if (!order || order.tenantId !== tenantId) {
+    return null;
+  }
+  const items = await eventOrderItemsRepo.listByOrderId(orderId);
+  return { order, items };
+}
+
+/** Sentinel error per forzare rollback transazione su version conflict. */
+class VersionConflictError extends Error {
+  constructor() {
+    super("Optimistic concurrency conflict");
+    this.name = "VersionConflictError";
+  }
+}
+
+/** Dettaglio per riga che ha causato STOCK_INSUFFICIENT. */
+export type StockInsufficientLine = {
+  productId: string;
+  productName: string;
+  requested: number;
+  available: number;
+};
+
+/** Sentinel error per stock insufficiente: include la riga colpevole per UI. */
+class StockInsufficientError extends Error {
+  constructor(public detail: StockInsufficientLine) {
+    super("Stock insufficiente");
+    this.name = "StockInsufficientError";
+  }
+}
+
+// --- Fase 2: transizioni stato con scalo stock atomico (decisione K, spec 2026-05-17) ---
+
+/**
+ * Check serata aperta. Mutazioni di stato richiedono `event.status === 'open'`.
+ * cancelOrder fa un check soft: vedi commenti dove chiamato.
+ */
+async function ensureEventIsOpen(
+  tenantId: string,
+  eventId: string
+): Promise<{ ok: true } | ServiceFailure> {
+  const eventRow = await eventsRepo.getById(eventId);
+  if (!eventRow || eventRow.tenantId !== tenantId) {
+    return {
+      ok: false,
+      code: EVENT_ORDER_ERROR_CODES.ORDER_NOT_FOUND,
+      message: "Serata non trovata",
+    };
+  }
+  if (eventRow.status !== "open") {
+    return {
+      ok: false,
+      code: EVENT_ORDER_ERROR_CODES.EVENT_NOT_OPEN,
+      message: "La serata non è aperta",
+    };
+  }
+  return { ok: true };
+}
+
+/**
+ * BOZZA → INVIATO. Scala stock atomicamente: per ogni riga
+ *   UPDATE warehouse_stock SET qty_reserved = qty_reserved + N
+ *   WHERE zone_id=? AND product_id=? AND (quantity - qty_reserved) >= N
+ * Se 0 righe matchano → STOCK_INSUFFICIENT con dettaglio prodotto + rollback completo
+ * (blocco hard: anche una sola riga insufficiente impedisce tutto l'invio).
+ *
+ * Precondizioni: ordine in BOZZA, zona impostata, almeno una riga, serata aperta.
+ */
+export async function sendOrder(input: {
+  tenantId: string;
+  orderId: string;
+  expectedVersion: number;
+  actorUserId: string;
+}): Promise<
+  | { ok: true; newVersion: number }
+  | (ServiceFailure & { stockDetail?: StockInsufficientLine })
+> {
+  const order = await eventOrdersRepo.getById(input.orderId);
+  if (!order) return { ok: false, code: EVENT_ORDER_ERROR_CODES.ORDER_NOT_FOUND, message: "Ordine non trovato" };
+  if (order.tenantId !== input.tenantId) return { ok: false, code: EVENT_ORDER_ERROR_CODES.TENANT_MISMATCH, message: "Ordine non appartiene a questo club" };
+  if (order.status !== "BOZZA") {
+    return {
+      ok: false,
+      code: EVENT_ORDER_ERROR_CODES.ORDER_NOT_BOZZA,
+      message: "Solo gli ordini in BOZZA possono essere inviati",
+    };
+  }
+  if (!order.zoneId) {
+    return {
+      ok: false,
+      code: EVENT_ORDER_ERROR_CODES.ZONE_NOT_SET,
+      message: "Seleziona una zona di magazzino prima di inviare",
+    };
+  }
+  const eventCheck = await ensureEventIsOpen(input.tenantId, order.eventId);
+  if (!eventCheck.ok) return eventCheck;
+
+  const items = await eventOrderItemsRepo.listByOrderId(input.orderId);
+  if (items.length === 0) {
+    return {
+      ok: false,
+      code: EVENT_ORDER_ERROR_CODES.EMPTY_ORDER,
+      message: "Aggiungi almeno una riga prima di inviare",
+    };
+  }
+
+  const now = new Date().toISOString();
+  const zoneId = order.zoneId;
+
+  const runTx = sqliteDb.transaction(() => {
+    for (const item of items) {
+      // UPDATE atomico con check stock nel WHERE clause: se (quantity - qty_reserved) < N → 0 changes → blocco.
+      const result = sqliteDb
+        .prepare(
+          `UPDATE warehouse_stock
+             SET qty_reserved = qty_reserved + ?, updated_at = ?
+           WHERE zone_id = ? AND product_id = ? AND (quantity - qty_reserved) >= ?`
+        )
+        .run(item.quantity, now, zoneId, item.productId, item.quantity);
+
+      if (result.changes === 0) {
+        // Distinguo "riga inesistente" da "stock insufficiente": leggo la riga.
+        const row = sqliteDb
+          .prepare(
+            `SELECT quantity, qty_reserved FROM warehouse_stock WHERE zone_id = ? AND product_id = ?`
+          )
+          .get(zoneId, item.productId) as
+          | { quantity: number; qty_reserved: number }
+          | undefined;
+        const available = row ? row.quantity - row.qty_reserved : 0;
+        throw new StockInsufficientError({
+          productId: item.productId,
+          productName: item.nameSnapshot,
+          requested: item.quantity,
+          available,
+        });
+      }
+    }
+
+    const ok = eventOrdersRepo.updateStatusSync({
+      id: input.orderId,
+      newStatus: "INVIATO",
+      expectedVersion: input.expectedVersion,
+      actorUserId: input.actorUserId,
+      updatedAt: now,
+    });
+    if (!ok) throw new VersionConflictError();
+  });
+
+  try {
+    runTx();
+  } catch (e) {
+    if (e instanceof StockInsufficientError) {
+      return {
+        ok: false,
+        code: EVENT_ORDER_ERROR_CODES.STOCK_INSUFFICIENT,
+        message: `Stock insufficiente per «${e.detail.productName}»: disponibili ${e.detail.available}, richiesti ${e.detail.requested}`,
+        stockDetail: e.detail,
+      };
+    }
+    if (e instanceof VersionConflictError) {
+      return {
+        ok: false,
+        code: EVENT_ORDER_ERROR_CODES.VERSION_CONFLICT,
+        message: "Versione obsoleta — ricarica la pagina",
+      };
+    }
+    throw e;
+  }
+
+  return { ok: true, newVersion: input.expectedVersion + 1 };
+}
+
+/**
+ * INVIATO → LETTO. Solo cambio stato, nessun effetto stock (lo stock era già
+ * impegnato in sendOrder via qty_reserved increment).
+ */
+export async function markOrderRead(input: {
+  tenantId: string;
+  orderId: string;
+  expectedVersion: number;
+  actorUserId: string;
+}): Promise<{ ok: true; newVersion: number } | ServiceFailure> {
+  const order = await eventOrdersRepo.getById(input.orderId);
+  if (!order) return { ok: false, code: EVENT_ORDER_ERROR_CODES.ORDER_NOT_FOUND, message: "Ordine non trovato" };
+  if (order.tenantId !== input.tenantId) return { ok: false, code: EVENT_ORDER_ERROR_CODES.TENANT_MISMATCH, message: "Ordine non appartiene a questo club" };
+  if (order.status !== "INVIATO") {
+    return {
+      ok: false,
+      code: EVENT_ORDER_ERROR_CODES.ORDER_NOT_IN_STATE,
+      message: "Solo gli ordini INVIATI possono passare a LETTO",
+    };
+  }
+  const eventCheck = await ensureEventIsOpen(input.tenantId, order.eventId);
+  if (!eventCheck.ok) return eventCheck;
+
+  const now = new Date().toISOString();
+  const ok = eventOrdersRepo.updateStatusSync({
+    id: input.orderId,
+    newStatus: "LETTO",
+    expectedVersion: input.expectedVersion,
+    actorUserId: input.actorUserId,
+    updatedAt: now,
+  });
+  if (!ok) {
+    return {
+      ok: false,
+      code: EVENT_ORDER_ERROR_CODES.VERSION_CONFLICT,
+      message: "Versione obsoleta — ricarica la pagina",
+    };
+  }
+  return { ok: true, newVersion: input.expectedVersion + 1 };
+}
+
+/**
+ * INVIATO|LETTO → TERMINATO. Consumo fisico stock: per ogni riga
+ *   UPDATE warehouse_stock
+ *     SET quantity = quantity - N, qty_reserved = qty_reserved - N
+ * Il qty_reserved era stato incrementato da sendOrder; sottraendolo qui torna
+ * al netto, e quantity diminuisce di N (consumo reale). CHECK constraint DB su
+ * quantity >= 0 e qty_reserved >= 0 garantiscono coerenza (impossibile andare
+ * negativi se sendOrder è andato a buon fine).
+ */
+export async function markOrderDone(input: {
+  tenantId: string;
+  orderId: string;
+  expectedVersion: number;
+  actorUserId: string;
+}): Promise<{ ok: true; newVersion: number } | ServiceFailure> {
+  const order = await eventOrdersRepo.getById(input.orderId);
+  if (!order) return { ok: false, code: EVENT_ORDER_ERROR_CODES.ORDER_NOT_FOUND, message: "Ordine non trovato" };
+  if (order.tenantId !== input.tenantId) return { ok: false, code: EVENT_ORDER_ERROR_CODES.TENANT_MISMATCH, message: "Ordine non appartiene a questo club" };
+  if (order.status !== "INVIATO" && order.status !== "LETTO") {
+    return {
+      ok: false,
+      code: EVENT_ORDER_ERROR_CODES.ORDER_NOT_IN_STATE,
+      message: "Solo gli ordini INVIATI o LETTI possono essere terminati",
+    };
+  }
+  if (!order.zoneId) {
+    return {
+      ok: false,
+      code: EVENT_ORDER_ERROR_CODES.ZONE_NOT_SET,
+      message: "Zona ordine non impostata (anomalia, contattare supporto)",
+    };
+  }
+  const eventCheck = await ensureEventIsOpen(input.tenantId, order.eventId);
+  if (!eventCheck.ok) return eventCheck;
+
+  const items = await eventOrderItemsRepo.listByOrderId(input.orderId);
+  const now = new Date().toISOString();
+  const zoneId = order.zoneId;
+
+  const runTx = sqliteDb.transaction(() => {
+    for (const item of items) {
+      sqliteDb
+        .prepare(
+          `UPDATE warehouse_stock
+             SET quantity = quantity - ?,
+                 qty_reserved = qty_reserved - ?,
+                 updated_at = ?
+           WHERE zone_id = ? AND product_id = ?`
+        )
+        .run(item.quantity, item.quantity, now, zoneId, item.productId);
+      // Nessun check sul changes: in INVIATO|LETTO la riga DEVE esistere
+      // (sendOrder l'aveva matchata). Se per qualche anomalia di dati non c'è,
+      // CHECK constraint sull'UPDATE garantirà comunque non-negatività.
+    }
+    const ok = eventOrdersRepo.updateStatusSync({
+      id: input.orderId,
+      newStatus: "TERMINATO",
+      expectedVersion: input.expectedVersion,
+      actorUserId: input.actorUserId,
+      updatedAt: now,
+    });
+    if (!ok) throw new VersionConflictError();
+  });
+
+  try {
+    runTx();
+  } catch (e) {
+    if (e instanceof VersionConflictError) {
+      return {
+        ok: false,
+        code: EVENT_ORDER_ERROR_CODES.VERSION_CONFLICT,
+        message: "Versione obsoleta — ricarica la pagina",
+      };
+    }
+    throw e;
+  }
+  return { ok: true, newVersion: input.expectedVersion + 1 };
+}
+
+/**
+ * → ANNULLATO. Comportamento dipende dallo stato sorgente:
+ *   BOZZA → solo cambio stato (lo stock non era impegnato).
+ *   INVIATO|LETTO → ripristino reserved: qty_reserved -= N per ogni riga.
+ *   TERMINATO → vietato (decisione spec: ANNULLATO ammesso solo PRE-TERMINATO).
+ *   ANNULLATO → idempotenza vietata (errore esplicito).
+ *
+ * `reason` testuale obbligatorio (decisione 2026-05-17, audit).
+ *
+ * Nota: cancel valido anche se la serata è già chiusa? Per ora richiediamo
+ * serata APERTA per coerenza con le altre transizioni; cleanup post-chiusura
+ * va gestito dal flusso di chiusura serata, non da cancelOrder ad-hoc.
+ */
+export async function cancelOrder(input: {
+  tenantId: string;
+  orderId: string;
+  expectedVersion: number;
+  actorUserId: string;
+  reason: string;
+}): Promise<
+  | { ok: true; newVersion: number; deleted: boolean }
+  | ServiceFailure
+> {
+  const trimmedReason = input.reason?.trim() ?? "";
+
+  const order = await eventOrdersRepo.getById(input.orderId);
+  if (!order) return { ok: false, code: EVENT_ORDER_ERROR_CODES.ORDER_NOT_FOUND, message: "Ordine non trovato" };
+  if (order.tenantId !== input.tenantId) return { ok: false, code: EVENT_ORDER_ERROR_CODES.TENANT_MISMATCH, message: "Ordine non appartiene a questo club" };
+
+  if (order.status === "TERMINATO" || order.status === "ANNULLATO") {
+    return {
+      ok: false,
+      code: EVENT_ORDER_ERROR_CODES.ORDER_NOT_IN_STATE,
+      message: `Un ordine in stato ${order.status} non può essere annullato`,
+    };
+  }
+
+  const eventCheck = await ensureEventIsOpen(input.tenantId, order.eventId);
+  if (!eventCheck.ok) return eventCheck;
+
+  // Pre-leggo le righe per due motivi:
+  //   1. decidere se è una BOZZA vuota (status='BOZZA' && 0 righe) → DELETE definitivo
+  //      invece di UPDATE a ANNULLATO. Una bozza senza alcuna riga non ha audit trail
+  //      utile, sporcherebbe solo lo storico. (Decisione 2026-05-18)
+  //   2. ripristinare reserved se stato era INVIATO|LETTO.
+  const allItems = await eventOrderItemsRepo.listByOrderId(input.orderId);
+  const isEmptyDraft = order.status === "BOZZA" && allItems.length === 0;
+  const needsStockRestore = order.status === "INVIATO" || order.status === "LETTO";
+
+  // Motivo obbligatorio SOLO se l'ordine non è una bozza vuota (vuota=cancellazione
+  // immediata, nessuna traccia, nessun motivo da registrare).
+  if (!isEmptyDraft) {
+    if (trimmedReason.length === 0) {
+      return {
+        ok: false,
+        code: EVENT_ORDER_ERROR_CODES.CANCEL_REASON_REQUIRED,
+        message: "Motivo annullamento obbligatorio",
+      };
+    }
+    if (trimmedReason.length > 500) {
+      return {
+        ok: false,
+        code: EVENT_ORDER_ERROR_CODES.BAD_REQUEST,
+        message: "Motivo annullamento troppo lungo (max 500 caratteri)",
+      };
+    }
+  }
+
+  const now = new Date().toISOString();
+  const zoneId = order.zoneId;
+
+  const runTx = sqliteDb.transaction(() => {
+    if (needsStockRestore && zoneId) {
+      for (const item of allItems) {
+        sqliteDb
+          .prepare(
+            `UPDATE warehouse_stock
+               SET qty_reserved = qty_reserved - ?, updated_at = ?
+             WHERE zone_id = ? AND product_id = ?`
+          )
+          .run(item.quantity, now, zoneId, item.productId);
+      }
+    }
+
+    if (isEmptyDraft) {
+      // DELETE definitivo. Optimistic concurrency via WHERE version=?.
+      // event_order_items.order_id ha ON DELETE CASCADE (ma per definizione qui = 0 righe).
+      const result = sqliteDb
+        .prepare(`DELETE FROM event_orders WHERE id = ? AND version = ?`)
+        .run(input.orderId, input.expectedVersion);
+      if (result.changes === 0) throw new VersionConflictError();
+    } else {
+      const ok = eventOrdersRepo.updateStatusSync({
+        id: input.orderId,
+        newStatus: "ANNULLATO",
+        expectedVersion: input.expectedVersion,
+        actorUserId: input.actorUserId,
+        updatedAt: now,
+        cancelledReason: trimmedReason,
+      });
+      if (!ok) throw new VersionConflictError();
+    }
+  });
+
+  try {
+    runTx();
+  } catch (e) {
+    if (e instanceof VersionConflictError) {
+      return {
+        ok: false,
+        code: EVENT_ORDER_ERROR_CODES.VERSION_CONFLICT,
+        message: "Versione obsoleta — ricarica la pagina",
+      };
+    }
+    throw e;
+  }
+
+  return { ok: true, newVersion: input.expectedVersion + 1, deleted: isEmptyDraft };
 }

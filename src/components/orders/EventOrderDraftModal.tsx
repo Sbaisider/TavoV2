@@ -16,6 +16,11 @@ export type EventOrderDraftModalProps = {
   onClose: () => void;
   /** Dopo bozza creata/riusata: es. `router.refresh()` in Cambusa. */
   onSuccess?: () => void;
+  /**
+   * Dopo bozza creata o riusata: ricevi l'orderId della BOZZA pronta all'editing.
+   * Usato per aprire l'OrderComposerModal direttamente sull'ordine appena creato.
+   */
+  onCreated?: (orderId: string) => void;
   clubSlug: string;
   eventId: string;
   reservationId: string;
@@ -35,6 +40,7 @@ export function EventOrderDraftModal({
   open,
   onClose,
   onSuccess,
+  onCreated,
   clubSlug,
   eventId,
   reservationId,
@@ -49,8 +55,10 @@ export function EventOrderDraftModal({
   const closedSerataGuardRef = useRef(false);
   const onCloseRef = useRef(onClose);
   const onSuccessRef = useRef(onSuccess);
+  const onCreatedRef = useRef(onCreated);
   onCloseRef.current = onClose;
   onSuccessRef.current = onSuccess;
+  onCreatedRef.current = onCreated;
 
   useEffect(() => setMounted(true), []);
   useBodyScrollLock(open && serataIsOpen);
@@ -94,6 +102,7 @@ export function EventOrderDraftModal({
     try {
       const r = await postEventOrderDraft(clubSlug, sourceUi, { eventId, reservationId });
       if (r.ok) {
+        onCreatedRef.current?.(r.orderId);
         onSuccessRef.current?.();
         onCloseRef.current();
         return;
@@ -167,12 +176,12 @@ export function EventOrderDraftModal({
           </h2>
           <button
             type="button"
-            className={`btn small ${serateDash.actNeutral}`}
+            className={clubStyles.modalClose}
             aria-label="Chiudi"
             disabled={phase === "submitting"}
             onClick={onClose}
           >
-            ✕
+            ×
           </button>
         </div>
 
@@ -180,33 +189,41 @@ export function EventOrderDraftModal({
           <p className={clubStyles.pageDesc}>Creazione bozza ordine in corso…</p>
         ) : (
           <>
-            <p className={clubStyles.pageDesc}>
-              Verrà creata una bozza ordine collegata a questa prenotazione (stesso flusso usato da Cambusa). Conferma per
-              procedere.
-            </p>
             {phase === "error" && errorMessage ? (
               <p className={clubStyles.pageDesc} role="alert" style={{ color: "var(--error, #f87171)" }}>
                 {errorMessage}
               </p>
             ) : null}
-            <div style={{ marginTop: "var(--space-5)", display: "flex", gap: "var(--space-3)", flexWrap: "wrap" }}>
+            {/* Footer azioni: pattern coerente con gli altri modali del club
+                (Annulla = btnSecondary outline neutro, Conferma = btnPrimary outline soft amber). */}
+            <div
+              style={{
+                marginTop: "var(--space-5)",
+                display: "flex",
+                gap: "var(--space-3)",
+                flexWrap: "wrap",
+                justifyContent: "flex-end",
+              }}
+            >
+              {/* Dentro il ramo `phase !== "submitting"`, TS narrows phase a "idle"|"error":
+                  niente disable necessario (Annulla è sempre attivo qui). */}
+              <button type="button" className={clubStyles.btnSecondary} onClick={onClose}>
+                Annulla
+              </button>
               {phase === "error" ? (
-                <button type="button" className={`btn small ${serateDash.actPrimary}`} onClick={() => void runSubmit()}>
+                <button type="button" className={clubStyles.btnPrimary} onClick={() => void runSubmit()}>
                   Riprova
                 </button>
               ) : (
                 <button
                   type="button"
-                  className={`btn small ${serateDash.actPrimary}`}
+                  className={clubStyles.btnPrimary}
                   disabled={!reservationId.trim()}
                   onClick={() => void runSubmit()}
                 >
                   Crea bozza ordine
                 </button>
               )}
-              <button type="button" className={`btn small ${serateDash.actNeutral}`} onClick={onClose}>
-                Annulla
-              </button>
             </div>
           </>
         )}

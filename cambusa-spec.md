@@ -12,6 +12,73 @@ Questo documento descrive il comportamento atteso del sistema in modo **completo
 
 ---
 
+## Amendment 2026-05-18 — Walk-in (ordini volatili) + bozza vuota = DELETE
+
+**Decisioni operative aggiunte il 2026-05-18, con precedenza** sull'Amendment 2026-05-17 dove in conflitto.
+
+### W1. Ordini volatili (WALKIN) — tipologia distinta da TABLE
+
+Esiste una **seconda tipologia di ordine**, oltre a quello collegato a prenotazione di tavolo: l'ordine **WALKIN** (volatile). Use case: cliente al bancone senza tavolo, cocktail offerto dalla casa, staff drink, consumo a margine. L'ordine è comunque tracciato per audit e scala stock correttamente, ma NON è collegato a una `tableReservation`.
+
+**Schema (migration `0047_event_orders_walkin_support.sql`):**
+- `event_orders.reservation_id` da NOT NULL → **nullable**.
+- Nuova colonna `event_orders.order_type` text NOT NULL DEFAULT 'TABLE', enum `'TABLE' | 'WALKIN'`.
+- CHECK constraint invariante: `(order_type='TABLE' AND reservation_id IS NOT NULL) OR (order_type='WALKIN' AND reservation_id IS NULL)`. Impossibile inserire stato inconsistente anche via SQL diretto.
+- Index `event_orders_order_type_idx(event_id, order_type)`.
+- Backfill automatico: tutti gli ordini esistenti pre-0047 → `order_type='TABLE'`.
+
+**Creazione bozza:**
+- TABLE → endpoint preesistente `POST /api/club/[slug]/event-orders/from-{cambusa,serata}` con `reservationId` obbligatorio. **Idempotente per reservation** (se esiste già una BOZZA per quella prenotazione, riusa la stessa).
+- WALKIN → nuovo endpoint `POST /api/club/[slug]/event-orders/walkin` con solo `eventId`. **Non idempotente**: ogni chiamata crea una nuova bozza. La pulizia delle bozze walk-in non inviate avviene a chiusura serata (vedi punto C dell'Amendment 2026-05-17, esteso anche al walkin).
+
+**UI:** click "+ Nuovo ordine" in Ordini Serata apre un picker con due scelte: Walk-in (card grande amber con omino che cammina) e elenco prenotazioni operative della serata (filtrate ACTIVE).
+
+**Listing:** `event_orders.listByTenantAndEventId` switched from INNER JOIN → LEFT JOIN su `table_reservations` e `venue_tables` (i walk-in non hanno join target). Type `EventOrderListRow.venueTableCode` ora `string | null`. UI lista mostra "Walk-in" come tableCode per `order_type='WALKIN'`.
+
+### W2. Bozza vuota = DELETE definitivo (non ANNULLATO)
+
+Quando un utente annulla una bozza che **non ha alcuna riga** (`status='BOZZA' && items.length === 0`), l'ordine viene **eliminato definitivamente dal DB** invece di essere segnato come `ANNULLATO`.
+
+**Motivazione:** una bozza senza nemmeno una riga non ha audit trail utile né rilevanza storica. Lasciarla come `ANNULLATO` sporcerebbe solo lo storico (es. l'utente apre per errore "+ Nuovo ordine" e chiude subito).
+
+**Implementazione service-side (`cancelOrder`):**
+- Pre-fetch items: se `status='BOZZA' && items.length === 0` → `isEmptyDraft = true`.
+- Reason obbligatoria **solo se NON isEmptyDraft** (per bozze vuote la reason è inutile, viene scartata).
+- In transazione SYNC: se `isEmptyDraft` → `DELETE FROM event_orders WHERE id=? AND version=?` (optimistic concurrency); altrimenti UPDATE status='ANNULLATO' come prima.
+- Response: `{ ok: true, newVersion, deleted: boolean }`.
+
+**UI composer:** click "Annulla bozza" su bozza vuota → cancel diretto, niente submodale motivo, modale chiude. Click su bozza con righe → submodale motivo come prima.
+
+**FK CASCADE garantito:** `event_order_items.order_id` ha `ON DELETE CASCADE`. Per definizione `isEmptyDraft` ha 0 righe, ma la cascade copre eventuali edge case.
+
+### W3. Composer modale unico — flow da Serate e da Ordini convergono
+
+L'editor operativo dell'ordine (selezione zona, picker prodotti con stock real-time, righe ordine con +/−, totale, transizioni stato) è **`OrderComposerModal`**, accessibile sia da:
+- **Ordini Serata** → "+ Nuovo ordine" (picker Walk-in/Prenotazione) o click su una riga della lista ordini esistenti.
+- **Serate** → "Crea ordine" su una prenotazione (dalla sezione Tavoli o dalla piantina live).
+
+Da Serate, l'apertura è **diretta senza step di conferma**: `SerataOrderComposerModal` fa POST bozza al mount via `useEffect`, niente modale intermedio "Crea bozza ordine". L'utente clicca "Crea ordine" e vede direttamente il composer.
+
+Differenza tracciata: `event_orders.source_ui` enum `'CAMBUSA_ORDINI_SERATA' | 'SERATA_PRENOTAZIONE'` impostato dal server in base al path API (`/from-cambusa` vs `/from-serata` vs `/walkin`). Usato solo per analytics e audit, NON per logica operativa.
+
+### W4. Click stesso prodotto = somma quantità sulla riga esistente
+
+Nel picker prodotti del composer, se l'utente clicca lo stesso prodotto due volte, NON viene creata una seconda riga. La riga esistente con quel `product_id` viene incrementata di +1 in quantity. Niente duplicati sotto.
+
+Server-side: la logica `handleAddItem` lato client cerca riga esistente via `productId` e, se trovata, chiama `updateOrderItem` con `quantity + 1` invece di `addOrderItem`. Lo snapshot prezzo originario resta congelato (decisione spec 2026-05-17 — il prezzo NON si ricalcola al "+1").
+
+### W5. Optimistic UI + coda FIFO per serializzare mutazioni server
+
+**Optimistic locale:** ogni mutazione del composer (add/update/remove riga, set zona, 4 transizioni stato, cancel) applica lo stato locale al frame successivo. La POST/PATCH/DELETE parte in background. Su errore: rollback completo + toast/messaggio. UX: 0ms percepiti.
+
+**Race condition mitigata:** click rapidi consecutivi (es. 5 prodotti diversi in 200ms) facevano partire POST in parallelo che il network/server poteva servire fuori ordine → `VERSION_CONFLICT` su quelle ricevute dopo (`UPDATE … WHERE id=? AND version=?` con expectedVersion non più valida sul server) → toast "Versione obsoleta — ricarica la pagina" anche se l'utente non aveva fatto niente di sbagliato.
+
+**Fix:** coda **FIFO `enqueueMutation(fn)`** con `pendingChainRef = useRef<Promise<unknown>>(Promise.resolve())`. Le 9 mutazioni server-side del composer ora passano per la stessa coda. L'optimistic UI resta non-bloccante (l'utente vede tutto subito); le POST si serializzano dietro le scene. `next.catch(() => {})` sulla reference garantisce che un errore non blocchi le successive.
+
+**409 residuo:** atteso solo per drift multi-client (altro utente che modifica lo stesso ordine in parallelo). Caso raro e gestito con refetch trasparente.
+
+---
+
 ## Amendment 2026-05-17 — Decisioni operative vincolanti
 
 **Le decisioni di questa sezione hanno precedenza** sui blocchi precedenti della spec datati 1.0. Quando entra in conflitto con un capitolo successivo (in particolare *Lock prenotazione*, *Gestione BOZZA (scadenza, lock, cleanup)*, *Versioning / concorrenza reale*), prevale questa sezione. Le sezioni superate vanno considerate **storiche**; saranno riscritte al prossimo batch documentale.

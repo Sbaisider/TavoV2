@@ -1,8 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import styles from "../../../club.module.css";
 import type { ProductCategoryRow } from "@/db/schema";
+import { showClubToast } from "@/lib/club-toast";
 
 type Props = {
   clubSlug: string;
@@ -34,17 +35,6 @@ export function CategorieListClient({ clubSlug, canEdit, initialCategories }: Pr
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [formModal, deleteTarget]);
-
-  const refetch = useCallback(async () => {
-    const res = await fetch(`/api/club/${clubSlug}/product-categories`, {
-      credentials: "include",
-      cache: "no-store",
-    });
-    const json = await res.json().catch(() => null);
-    if (res.ok && json?.ok && Array.isArray(json.data)) {
-      setCategories(json.data as ProductCategoryRow[]);
-    }
-  }, [clubSlug]);
 
   function openCreate() {
     setForm({ name: "" });
@@ -95,7 +85,16 @@ export function CategorieListClient({ clubSlug, canEdit, initialCategories }: Pr
         setFormError(msg);
         return;
       }
-      await refetch();
+      // La response ritorna la categoria creata/aggiornata: applico locale senza refetch.
+      const saved = json.data as ProductCategoryRow;
+      setCategories((prev) => {
+        if (isCreate) {
+          return [...prev, saved].sort((a, b) => a.name.localeCompare(b.name));
+        }
+        return prev
+          .map((c) => (c.id === saved.id ? saved : c))
+          .sort((a, b) => a.name.localeCompare(b.name));
+      });
       setFormModal(null);
     } finally {
       setSubmitting(false);
@@ -104,23 +103,27 @@ export function CategorieListClient({ clubSlug, canEdit, initialCategories }: Pr
 
   async function handleDeleteConfirm() {
     if (!deleteTarget) return;
+    const target = deleteTarget;
+    // Optimistic: chiudo subito il modale e rimuovo la categoria dalla lista.
     setDeleteError(null);
-    setSubmitting(true);
-    try {
-      const res = await fetch(`/api/club/${clubSlug}/product-categories/${deleteTarget.id}`, {
-        method: "DELETE",
-        credentials: "include",
+    setDeleteTarget(null);
+    setCategories((prev) => prev.filter((c) => c.id !== target.id));
+
+    const res = await fetch(`/api/club/${clubSlug}/product-categories/${target.id}`, {
+      method: "DELETE",
+      credentials: "include",
+    });
+    const json = await res.json().catch(() => null);
+    if (!res.ok || !json?.ok) {
+      // Rollback: ri-inserisco la categoria. Riapro il modale con l'errore (es. "in uso").
+      setCategories((prev) => {
+        if (prev.some((c) => c.id === target.id)) return prev;
+        return [...prev, target].sort((a, b) => a.name.localeCompare(b.name));
       });
-      const json = await res.json().catch(() => null);
-      if (!res.ok || !json?.ok) {
-        const msg = (typeof json?.error?.message === "string" ? json.error.message : null) ?? "Errore";
-        setDeleteError(msg);
-        return;
-      }
-      await refetch();
-      setDeleteTarget(null);
-    } finally {
-      setSubmitting(false);
+      const msg = (typeof json?.error?.message === "string" ? json.error.message : null) ?? "Errore";
+      setDeleteTarget(target);
+      setDeleteError(msg);
+      showClubToast(msg, { variant: "warning" });
     }
   }
 

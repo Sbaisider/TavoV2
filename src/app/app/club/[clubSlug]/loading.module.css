@@ -1,0 +1,99 @@
+/* Skeleton loading per le pagine del club.
+   Pattern shimmer leggero, palette warm-dark coerente col design system v2. */
+
+.skel {
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--surface) 80%, transparent) 0%,
+    color-mix(in srgb, var(--surface-2) 90%, transparent) 50%,
+    color-mix(in srgb, var(--surface) 80%, transparent) 100%
+  );
+  background-size: 200% 100%;
+  border: 1px solid color-mix(in srgb, var(--line) 60%, transparent);
+  border-radius: 6px;
+  animation: skelShimmer 1.4s linear infinite;
+}
+
+@keyframes skelShimmer {
+  0%   { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+/* Titolo pagina */
+.skelTitle {
+  display: block;
+  width: 180px;
+  height: 28px;
+  margin-bottom: var(--space-4);
+}
+
+/* Tab nav */
+.tabsRow {
+  display: flex;
+  gap: var(--space-2);
+  margin-bottom: var(--space-5);
+  border-bottom: 1px solid var(--line);
+  padding-bottom: var(--space-3);
+}
+.skelTab {
+  display: inline-block;
+  width: 90px;
+  height: 22px;
+}
+
+/* Toolbar */
+.toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
+}
+.skelInput {
+  display: inline-block;
+  flex: 1;
+  max-width: 320px;
+  height: 36px;
+  border-radius: 8px;
+}
+.skelBtn {
+  display: inline-block;
+  width: 140px;
+  height: 36px;
+  border-radius: 8px;
+}
+
+/* Tabella */
+.tableWrap {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+}
+.skelTableHead {
+  height: 38px;
+  border-radius: 0;
+  border-left: none;
+  border-right: none;
+  border-top: none;
+}
+.skelTableRow {
+  height: 44px;
+  border-radius: 0;
+  border-left: none;
+  border-right: none;
+  border-top: none;
+  /* Opacity decrescente per dare profondità */
+}
+.skelTableRow:nth-child(2) { opacity: 0.95; }
+.skelTableRow:nth-child(3) { opacity: 0.85; }
+.skelTableRow:nth-child(4) { opacity: 0.75; }
+.skelTableRow:nth-child(5) { opacity: 0.65; }
+.skelTableRow:nth-child(6) { opacity: 0.55; }
+.skelTableRow:nth-child(7) { opacity: 0.45; }
+
+@media (prefers-reduced-motion: reduce) {
+  .skel { animation: none; }
+}

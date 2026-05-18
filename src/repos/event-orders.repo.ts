@@ -1,24 +1,32 @@
-import { db } from "@/db";
+import { db, sqliteDb } from "@/db";
 import { eventOrders, tableReservations, users, venueTables } from "@/db/schema";
 import { and, desc, eq } from "drizzle-orm";
 import type { EventOrder } from "@/db/schema";
 
+/**
+ * Riga ordine + join opzionali. `reservationGuestName` e `venueTableCode` sono
+ * null per i walk-in (orderType='WALKIN', reservationId=null) — la UI mostra
+ * un placeholder tipo "Walk-in" / "—" per quei casi.
+ */
 export type EventOrderListRow = EventOrder & {
   creatorDisplayName: string;
   reservationGuestName: string | null;
-  venueTableCode: string;
+  venueTableCode: string | null;
 };
 
 export async function listByTenantAndEventId(
   tenantId: string,
   eventId: string
 ): Promise<EventOrderListRow[]> {
+  // LEFT JOIN su tableReservations + venueTables: i walk-in non hanno reservation,
+  // quindi i campi guestName/venueTableCode arrivano come NULL.
   const rows = await db
     .select({
       id: eventOrders.id,
       tenantId: eventOrders.tenantId,
       eventId: eventOrders.eventId,
       reservationId: eventOrders.reservationId,
+      orderType: eventOrders.orderType,
       createdByUserId: eventOrders.createdByUserId,
       sourceUi: eventOrders.sourceUi,
       status: eventOrders.status,
@@ -36,8 +44,8 @@ export async function listByTenantAndEventId(
     })
     .from(eventOrders)
     .innerJoin(users, eq(eventOrders.createdByUserId, users.id))
-    .innerJoin(tableReservations, eq(eventOrders.reservationId, tableReservations.id))
-    .innerJoin(venueTables, eq(tableReservations.venueTableId, venueTables.id))
+    .leftJoin(tableReservations, eq(eventOrders.reservationId, tableReservations.id))
+    .leftJoin(venueTables, eq(tableReservations.venueTableId, venueTables.id))
     .where(and(eq(eventOrders.tenantId, tenantId), eq(eventOrders.eventId, eventId)))
     .orderBy(desc(eventOrders.createdAt));
 
@@ -57,7 +65,10 @@ export async function insertEventOrder(row: {
   id: string;
   tenantId: string;
   eventId: string;
-  reservationId: string;
+  /** null per walk-in (orderType='WALKIN'). Il CHECK constraint DB enforce l'invariante. */
+  reservationId: string | null;
+  /** Default 'TABLE' per back-compat con i chiamanti esistenti. */
+  orderType?: "TABLE" | "WALKIN";
   createdByUserId: string;
   sourceUi: EventOrder["sourceUi"];
   createdAt: string;
@@ -68,10 +79,102 @@ export async function insertEventOrder(row: {
     tenantId: row.tenantId,
     eventId: row.eventId,
     reservationId: row.reservationId,
+    orderType: row.orderType ?? "TABLE",
     createdByUserId: row.createdByUserId,
     sourceUi: row.sourceUi,
     status: "BOZZA",
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   });
+}
+
+// --- READ ---
+
+export async function getById(id: string): Promise<EventOrder | null> {
+  const row = await db.query.eventOrders.findFirst({
+    where: eq(eventOrders.id, id),
+  });
+  return row ?? null;
+}
+
+// --- WRITE sync (raw SQL, optimistic concurrency) ---
+// Tutte le mutazioni client-side passano per qui dentro `sqliteDb.transaction(() => {...})`
+// del service. Le UPDATE controllano `WHERE id=? AND version=?` per garantire
+// optimistic concurrency. Ritornano `boolean` per indicare se la riga ha
+// matchato (false → 409 Conflict lato service).
+
+/**
+ * UPDATE optimistic della zona dell'ordine (solo in BOZZA).
+ * Incrementa version e aggiorna updated_at.
+ */
+export function updateZoneIdSync(args: {
+  id: string;
+  zoneId: string;
+  expectedVersion: number;
+  updatedAt: string;
+}): boolean {
+  const result = sqliteDb
+    .prepare(
+      `UPDATE event_orders
+         SET zone_id = ?, version = version + 1, updated_at = ?
+       WHERE id = ? AND version = ?`
+    )
+    .run(args.zoneId, args.updatedAt, args.id, args.expectedVersion);
+  return result.changes > 0;
+}
+
+/**
+ * Aggiorna total_cents e incrementa version (chiamato dentro la transazione
+ * dopo INSERT/UPDATE/DELETE su event_order_items). Optimistic concurrency.
+ */
+export function updateTotalAndBumpVersionSync(args: {
+  id: string;
+  totalCents: number;
+  expectedVersion: number;
+  updatedAt: string;
+}): boolean {
+  const result = sqliteDb
+    .prepare(
+      `UPDATE event_orders
+         SET total_cents = ?, version = version + 1, updated_at = ?
+       WHERE id = ? AND version = ?`
+    )
+    .run(args.totalCents, args.updatedAt, args.id, args.expectedVersion);
+  return result.changes > 0;
+}
+
+/**
+ * Transizione di stato con audit. Optimistic concurrency.
+ * `cancelledReason` viene scritto solo se newStatus === 'ANNULLATO'.
+ */
+export function updateStatusSync(args: {
+  id: string;
+  newStatus: EventOrder["status"];
+  expectedVersion: number;
+  actorUserId: string;
+  updatedAt: string;
+  cancelledReason?: string | null;
+}): boolean {
+  const isCancel = args.newStatus === "ANNULLATO";
+  const result = sqliteDb
+    .prepare(
+      `UPDATE event_orders
+         SET status = ?,
+             status_changed_at = ?,
+             status_changed_by_user_id = ?,
+             cancelled_reason = ?,
+             version = version + 1,
+             updated_at = ?
+       WHERE id = ? AND version = ?`
+    )
+    .run(
+      args.newStatus,
+      args.updatedAt,
+      args.actorUserId,
+      isCancel ? args.cancelledReason ?? null : null,
+      args.updatedAt,
+      args.id,
+      args.expectedVersion
+    );
+  return result.changes > 0;
 }

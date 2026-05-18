@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
+import { useCallback, useRef } from "react";
 import styles from "../../club.module.css";
 
 type Props = { clubSlug: string };
@@ -23,6 +24,17 @@ const TABS: Array<{ id: TabId; label: string; segment: string }> = [
  */
 export function MagazzinoTabsNav({ clubSlug }: Props) {
   const pathname = usePathname();
+  const router = useRouter();
+  const prefetchedRef = useRef<Set<string>>(new Set());
+  const prefetchOnHover = useCallback(
+    (href: string) => () => {
+      if (prefetchedRef.current.has(href)) return;
+      prefetchedRef.current.add(href);
+      router.prefetch(href);
+    },
+    [router]
+  );
+
   return (
     <nav className={styles.clubTabs} aria-label="Sezioni Magazzino">
       {TABS.map((t) => {
@@ -34,6 +46,8 @@ export function MagazzinoTabsNav({ clubSlug }: Props) {
             href={href}
             className={`${styles.clubTab} ${active ? styles.clubTabActive : ""}`}
             aria-current={active ? "page" : undefined}
+            onMouseEnter={prefetchOnHover(href)}
+            onFocus={prefetchOnHover(href)}
           >
             {t.label}
           </Link>

@@ -263,6 +263,40 @@ export function SerataReservationModalPaymentAside({
           </button>
         </div>
       </div>
+      {/* Toggle bulk "Tutti pagati": click → setta paxPaid=[true]*paxNumForForm; ri-click → tutti false.
+          Evita di dover flaggare ogni pax singolarmente quando l'intero tavolo paga in blocco. */}
+      <div
+        style={{
+          display: "flex",
+          flexWrap: "wrap",
+          alignItems: "center",
+          gap: "var(--space-2)",
+          marginBottom: "var(--space-2)",
+        }}
+      >
+        <span style={{ fontSize: 12, color: "var(--muted)", fontWeight: 600 }}>Pagamento:</span>
+        <div style={{ display: "flex", gap: 6, minWidth: 0, flex: "1 1 200px", maxWidth: 280 }}>
+          {(() => {
+            const allPaid =
+              paxNumForForm > 0 &&
+              paxPaid.slice(0, paxNumForForm).every(Boolean) &&
+              paxPaid.length >= paxNumForForm;
+            return (
+              <button
+                type="button"
+                aria-pressed={allPaid}
+                style={paxPayToggleStyle("carta", allPaid)}
+                onClick={() =>
+                  setPaxPaid(() => Array.from({ length: paxNumForForm }, () => !allPaid))
+                }
+                disabled={submitting || paxNumForForm <= 0}
+              >
+                {allPaid ? "✓ Tutti pagati" : "Marca tutti come pagati"}
+              </button>
+            );
+          })()}
+        </div>
+      </div>
       <div
         style={{
           display: "flex",
@@ -615,6 +649,39 @@ export function SerataReservationFormBody({
             >
               💳 Carta
             </button>
+          </div>
+        </div>
+        {/* Toggle bulk "Tutti pagati": stesso pattern del modale aside (vedi sopra in questo file). */}
+        <div
+          style={{
+            display: "flex",
+            flexWrap: "wrap",
+            alignItems: "center",
+            gap: "var(--space-2)",
+            marginBottom: "var(--space-2)",
+          }}
+        >
+          <span style={{ fontSize: 12, color: "var(--muted)", fontWeight: 600 }}>Pagamento:</span>
+          <div style={{ display: "flex", gap: 6, minWidth: 0, flex: "1 1 200px", maxWidth: 280 }}>
+            {(() => {
+              const allPaid =
+                paxNumForForm > 0 &&
+                paxPaid.slice(0, paxNumForForm).every(Boolean) &&
+                paxPaid.length >= paxNumForForm;
+              return (
+                <button
+                  type="button"
+                  aria-pressed={allPaid}
+                  style={paxPayToggleStyle("carta", allPaid)}
+                  onClick={() =>
+                    setPaxPaid(() => Array.from({ length: paxNumForForm }, () => !allPaid))
+                  }
+                  disabled={submitting || paxNumForForm <= 0}
+                >
+                  {allPaid ? "✓ Tutti pagati" : "Marca tutti come pagati"}
+                </button>
+              );
+            })()}
           </div>
         </div>
         <div

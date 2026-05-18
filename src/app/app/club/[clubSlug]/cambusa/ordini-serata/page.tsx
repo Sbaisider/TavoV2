@@ -83,12 +83,11 @@ export default async function CambusaOrdiniSerataPage({ params }: Props) {
       ? formatEventOrderUiOriginForDisplay(o.sourceUi)
       : o.sourceUi,
     creatorDisplayName: o.creatorDisplayName.trim() || "—",
-    tableCode: o.venueTableCode,
+    // Walk-in (orderType='WALKIN'): niente reservation → niente tavolo. La UI mostra "Walk-in".
+    tableCode: o.orderType === "WALKIN" ? "Walk-in" : (o.venueTableCode ?? "—"),
     guestLabel: o.reservationGuestName,
     createdAt: o.createdAt,
   }));
-
-  const eventLabel = openEvent.name?.trim() || openEvent.id;
 
   return (
     <main className={styles.main}>
@@ -98,7 +97,7 @@ export default async function CambusaOrdiniSerataPage({ params }: Props) {
         <OrdiniSerataReservations
           clubSlug={clubSlug}
           eventId={openEvent.id}
-          eventLabel={eventLabel}
+          eventLocationId={openEvent.locationId}
           orders={orders}
           reservations={reservations}
           serataIsOpen

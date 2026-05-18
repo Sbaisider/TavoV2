@@ -3,15 +3,33 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import styles from "../../../club.module.css";
 import type { Product } from "@/db/schema";
+import { showClubToast } from "@/lib/club-toast";
 
 type CategoryLite = { id: string; name: string };
 type VolumeLite = { id: string; label: string };
+type ZoneQuantity = {
+  zoneId: string;
+  zoneName: string;
+  isMainWarehouse: boolean;
+  quantity: number;
+};
+
+type ZoneLite = { zoneId: string; zoneName: string; isMainWarehouse: boolean };
 
 type Props = {
   clubSlug: string;
   canEdit: boolean;
   initialProducts: Product[];
   totalsByProduct: Record<string, number>;
+  /**
+   * Breakdown delle quantità per (prodotto → zone). Magazzino centrale per primo,
+   * poi le altre zone. Contiene solo le zone in cui il prodotto ha una riga stock;
+   * le zone "mai toccate" dal prodotto vengono mostrate a 0 nel modale Info
+   * usando `allZones` come riferimento completo.
+   */
+  zonesByProduct: Record<string, ZoneQuantity[]>;
+  /** Lista completa delle zone del tenant (centrale + fisiche), ordinata centrale-prima. */
+  allZones: ZoneLite[];
   categories: CategoryLite[];
   volumes: VolumeLite[];
 };
@@ -42,11 +60,18 @@ export function CatalogoProdottiClient({
   canEdit,
   initialProducts,
   totalsByProduct,
+  zonesByProduct,
+  allZones,
   categories,
   volumes,
 }: Props) {
   const [products, setProducts] = useState<Product[]>(initialProducts);
   const [totals, setTotals] = useState<Record<string, number>>(totalsByProduct);
+  // Breakdown per zona: snapshot iniziale; come per `totals` non si aggiorna live
+  // (cambia solo con carichi/smistamenti — visibile dopo reload pagina).
+  const [zones] = useState<Record<string, ZoneQuantity[]>>(zonesByProduct);
+  // Target del modale "Info quantità per zona".
+  const [infoTarget, setInfoTarget] = useState<Product | null>(null);
   const [showArchived, setShowArchived] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [categoryFilter, setCategoryFilter] = useState<string>("");
@@ -77,23 +102,24 @@ export function CatalogoProdottiClient({
 
   // ESC chiude qualunque modale
   useEffect(() => {
-    if (!formModal && !archiveTarget && !deleteTarget) return;
+    if (!formModal && !archiveTarget && !deleteTarget && !infoTarget) return;
     function onKey(e: KeyboardEvent) {
       if (e.key === "Escape") {
         if (formModal) closeFormModal();
         setArchiveTarget(null);
         setDeleteTarget(null);
+        setInfoTarget(null);
       }
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [formModal, archiveTarget, deleteTarget]);
+  }, [formModal, archiveTarget, deleteTarget, infoTarget]);
 
   const visibleProducts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return products.filter((p) => {
-      if (!showArchived && !p.active) return false;
+      // Toggle "Mostra archiviati": ON = SOLO archiviati, OFF = SOLO attivi.
+      if (showArchived ? p.active : !p.active) return false;
       if (categoryFilter && p.category !== categoryFilter) return false;
       if (volumeFilter && p.volumeLabel !== volumeFilter) return false;
       if (q) {
@@ -223,9 +249,11 @@ export function CatalogoProdottiClient({
         setFormError(msg);
         return;
       }
-      const savedProduct = json.data as Product;
+      let savedProduct = json.data as Product;
 
-      // Gestione immagine: priorità nuovo file > rimozione esplicita > nessuna azione
+      // Gestione immagine: priorità nuovo file > rimozione esplicita > nessuna azione.
+      // La response del POST/DELETE image ritorna il prodotto aggiornato con imageUrl
+      // → la usiamo per aggiornare lo state locale senza refetch.
       if (imageFile) {
         const fd = new FormData();
         fd.append("file", imageFile);
@@ -239,17 +267,24 @@ export function CatalogoProdottiClient({
             (typeof upJson?.error?.message === "string" ? upJson.error.message : null) ??
             "Prodotto salvato, ma upload immagine fallito";
           setFormError(msg);
-          await refetch();
+          // Sincronizzo comunque i text fields (savedProduct dal PATCH), senza imageUrl.
+          setProducts((prev) => prev.map((p) => (p.id === savedProduct.id ? savedProduct : p)));
           return;
         }
+        savedProduct = upJson.data as Product;
       } else if (removeExistingImage) {
-        await fetch(
+        const delRes = await fetch(
           `/api/club/${clubSlug}/products/${savedProduct.id}/image`,
           { method: "DELETE", credentials: "include" }
         );
+        const delJson = await delRes.json().catch(() => null);
+        if (delRes.ok && delJson?.ok) {
+          savedProduct = delJson.data as Product;
+        }
       }
 
-      await refetch();
+      // Optimistic update: rimpiazzo SOLO il prodotto modificato nello state, niente refetch.
+      setProducts((prev) => prev.map((p) => (p.id === savedProduct.id ? savedProduct : p)));
       closeFormModal();
     } finally {
       setSubmitting(false);
@@ -258,67 +293,71 @@ export function CatalogoProdottiClient({
 
   async function handleArchiveConfirm() {
     if (!archiveTarget) return;
+    const target = archiveTarget;
+    // Optimistic: chiudo subito il modale e applico active=false localmente.
     setArchiveError(null);
-    setSubmitting(true);
-    try {
-      const res = await fetch(
-        `/api/club/${clubSlug}/products/${archiveTarget.id}/archive`,
-        { method: "POST", credentials: "include" }
-      );
-      const json = await res.json().catch(() => null);
-      if (!res.ok || !json?.ok) {
-        const msg =
-          (typeof json?.error?.message === "string" ? json.error.message : null) ??
-          "Errore durante l'archiviazione";
-        setArchiveError(msg);
-        return;
-      }
-      await refetch();
-      setArchiveTarget(null);
-    } finally {
-      setSubmitting(false);
+    setArchiveTarget(null);
+    setProducts((prev) => prev.map((p) => (p.id === target.id ? { ...p, active: false } : p)));
+
+    const res = await fetch(
+      `/api/club/${clubSlug}/products/${target.id}/archive`,
+      { method: "POST", credentials: "include" }
+    );
+    const json = await res.json().catch(() => null);
+    if (!res.ok || !json?.ok) {
+      // Rollback + toast errore
+      setProducts((prev) => prev.map((p) => (p.id === target.id ? { ...p, active: true } : p)));
+      const msg =
+        (typeof json?.error?.message === "string" ? json.error.message : null) ??
+        "Errore durante l'archiviazione";
+      showClubToast(msg, { variant: "warning" });
     }
   }
 
   async function handleDeleteConfirm() {
     if (!deleteTarget) return;
+    const target = deleteTarget;
+    // Optimistic: chiudo subito il modale e rimuovo il prodotto dallo state.
     setDeleteError(null);
-    setSubmitting(true);
-    try {
-      const res = await fetch(`/api/club/${clubSlug}/products/${deleteTarget.id}`, {
-        method: "DELETE",
-        credentials: "include",
+    setDeleteTarget(null);
+    setProducts((prev) => prev.filter((p) => p.id !== target.id));
+
+    const res = await fetch(`/api/club/${clubSlug}/products/${target.id}`, {
+      method: "DELETE",
+      credentials: "include",
+    });
+    const json = await res.json().catch(() => null);
+    if (!res.ok || !json?.ok) {
+      // Rollback: ri-inserisco il prodotto nello state + toast errore.
+      setProducts((prev) => {
+        if (prev.some((p) => p.id === target.id)) return prev;
+        return [...prev, target].sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name));
       });
-      const json = await res.json().catch(() => null);
-      if (!res.ok || !json?.ok) {
-        const msg =
-          (typeof json?.error?.message === "string" ? json.error.message : null) ??
-          "Errore durante l'eliminazione";
-        setDeleteError(msg);
-        return;
-      }
-      await refetch();
-      setDeleteTarget(null);
-    } finally {
-      setSubmitting(false);
+      const msg =
+        (typeof json?.error?.message === "string" ? json.error.message : null) ??
+        "Errore durante l'eliminazione";
+      showClubToast(msg, { variant: "warning" });
     }
   }
 
   async function handleRestore(p: Product) {
+    // Optimistic: imposto subito active=true.
     setRestoreError(null);
+    setProducts((prev) => prev.map((x) => (x.id === p.id ? { ...x, active: true } : x)));
+
     const res = await fetch(
       `/api/club/${clubSlug}/products/${p.id}/restore`,
       { method: "POST", credentials: "include" }
     );
     const json = await res.json().catch(() => null);
     if (!res.ok || !json?.ok) {
+      // Rollback + errore inline (rimane il pattern attuale per il ripristino).
+      setProducts((prev) => prev.map((x) => (x.id === p.id ? { ...x, active: false } : x)));
       const msg =
         (typeof json?.error?.message === "string" ? json.error.message : null) ??
         "Errore durante il ripristino";
       setRestoreError({ id: p.id, message: msg });
-      return;
     }
-    await refetch();
   }
 
   // URL da mostrare nel preview img: file nuovo > esistente (se non rimosso) > null
@@ -392,7 +431,8 @@ export function CatalogoProdottiClient({
                 <th>Nome</th>
                 <th>Litraggio</th>
                 <th>Categoria</th>
-                <th className={styles.tdRight}>Quantità</th>
+                <th className={styles.tdRight}>Totale</th>
+                <th className={styles.tdRight}>Magazzino Centrale</th>
                 <th>Stato</th>
                 {canEdit ? <th aria-label="Azioni" /> : null}
               </tr>
@@ -416,6 +456,9 @@ export function CatalogoProdottiClient({
                   <td>{p.volumeLabel ?? "—"}</td>
                   <td>{p.category}</td>
                   <td className={styles.tdRight}>{totals[p.id] ?? 0}</td>
+                  <td className={styles.tdRight}>
+                    {(zones[p.id] ?? []).find((z) => z.isMainWarehouse)?.quantity ?? 0}
+                  </td>
                   <td>
                     {p.active ? (
                       <span className={styles.badgeActive}>Attivo</span>
@@ -425,6 +468,13 @@ export function CatalogoProdottiClient({
                   </td>
                   {canEdit ? (
                     <td className={styles.tdActions}>
+                      <button
+                        type="button"
+                        className={styles.btnSecondary}
+                        onClick={() => setInfoTarget(p)}
+                      >
+                        Info
+                      </button>
                       <button type="button" className={styles.btnSecondary} onClick={() => openEdit(p)}>
                         Modifica
                       </button>
@@ -672,6 +722,72 @@ export function CatalogoProdottiClient({
           </div>
         </div>
       ) : null}
+
+      {/* Modale Info quantità: totale + Magazzino centrale + tutte le altre zone (0 se mai toccate) */}
+      {infoTarget ? (() => {
+        const productZones = zones[infoTarget.id] ?? [];
+        const qtyByZoneId = new Map<string, number>();
+        for (const z of productZones) qtyByZoneId.set(z.zoneId, z.quantity);
+        // Per ogni zona del tenant: se il prodotto ha una riga stock prendo la quantità,
+        // altrimenti 0 (zona "mai toccata" da questo prodotto).
+        const breakdown = allZones.map((z) => ({
+          zoneId: z.zoneId,
+          zoneName: z.isMainWarehouse ? "Magazzino centrale" : z.zoneName,
+          isMainWarehouse: z.isMainWarehouse,
+          quantity: qtyByZoneId.get(z.zoneId) ?? 0,
+        }));
+        const total = totals[infoTarget.id] ?? 0;
+        return (
+          <div
+            className={styles.modalBackdrop}
+            onClick={() => setInfoTarget(null)}
+            role="presentation"
+          >
+            <div
+              className={styles.modal}
+              role="dialog"
+              aria-modal="true"
+              aria-label="Info quantità prodotto"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className={styles.modalHead}>
+                <h2>{infoTarget.name}</h2>
+                <button
+                  type="button"
+                  className={styles.modalClose}
+                  onClick={() => setInfoTarget(null)}
+                  aria-label="Chiudi"
+                >
+                  ×
+                </button>
+              </div>
+              <div className={styles.modalBody}>
+                <div className={styles.infoTotalRow}>
+                  <span className={styles.infoTotalLabel}>Quantità totale</span>
+                  <span className={styles.infoTotalValue}>{total}</span>
+                </div>
+                <ul className={styles.infoBreakdownList}>
+                  {breakdown.map((z) => (
+                    <li key={z.zoneId} className={styles.infoBreakdownItem}>
+                      <span className={styles.infoBreakdownZone}>{z.zoneName}</span>
+                      <span className={styles.infoBreakdownValue}>{z.quantity}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+              <div className={styles.modalFoot}>
+                <button
+                  type="button"
+                  className={styles.btnSecondary}
+                  onClick={() => setInfoTarget(null)}
+                >
+                  Chiudi
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })() : null}
 
       {/* Modale conferma archive */}
       {archiveTarget ? (

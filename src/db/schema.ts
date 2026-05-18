@@ -566,7 +566,21 @@ export const eventOrders = sqliteTable(
     id: text("id").primaryKey(),
     tenantId: text("tenant_id").notNull().references(() => tenants.id),
     eventId: text("event_id").notNull().references(() => events.id),
-    reservationId: text("reservation_id").notNull().references(() => tableReservations.id),
+    /**
+     * Prenotazione di riferimento. NULLABLE da migration 0047: gli ordini "WALKIN"
+     * (volatili, senza tavolo) non hanno una reservation. Il CHECK constraint DB
+     * garantisce l'invariante: TABLE↔reservation_id NOT NULL, WALKIN↔reservation_id NULL.
+     */
+    reservationId: text("reservation_id").references(() => tableReservations.id),
+    /**
+     * Tipo ordine (introdotto migration 0047):
+     *   - "TABLE": ordine collegato a una prenotazione (cliente al tavolo);
+     *   - "WALKIN": ordine volatile senza tavolo (bancone, offerto dalla casa, staff).
+     * Vincolo CHECK invariante con reservationId — vedi commento sopra.
+     */
+    orderType: text("order_type", { enum: ["TABLE", "WALKIN"] })
+      .notNull()
+      .default("TABLE"),
     /** Utente autenticato che ha creato l’ordine (attore creatore). Indipendente da `source_ui`. */
     createdByUserId: text("created_by_user_id").notNull().references(() => users.id),
     /** Contesto applicativo da cui è nato l’ordine (origine UI). Non sostituisce `created_by_user_id`. */
@@ -596,6 +610,8 @@ export const eventOrders = sqliteTable(
   (table) => ({
     eventIdIdx: index("event_orders_event_id_idx").on(table.eventId),
     reservationIdIdx: index("event_orders_reservation_id_idx").on(table.reservationId),
+    /** Index su (eventId, orderType) per query "tutti i walk-in di questa serata". */
+    orderTypeIdx: index("event_orders_order_type_idx").on(table.eventId, table.orderType),
   })
 );
 

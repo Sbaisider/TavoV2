@@ -1579,6 +1579,39 @@
 }
 .clubTabContent {
   margin-top: var(--space-2);
+  /* Forziamo la chain di scroll: il page <main> è flex column, .clubTabContent
+     prende lo spazio rimanente sotto h1+tabs e gestisce LUI lo scroll verticale.
+     Senza questo, una tabella che si allunga (es. Magazzino con molti carichi)
+     non si poteva scrollare perché il flex chain non aveva un container con
+     overflow:auto e min-height:0 al livello giusto.
+     NB: niente `scrollbar-gutter: stable` — su Windows riserva sempre ~15px a
+     destra, creando una strip vuota visibile a destra del wrap quando la
+     scrollbar non c'è. Accettiamo il piccolo shift di 15px quando la scrollbar
+     appare/scompare (poco percepibile su contenuto statico). */
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  /* Scrollbar custom dark: la scrollbar di sistema su Windows ha un colore che
+     stacca male dal background dell'app e crea l'effetto "linee disallineate"
+     a destra della tabella (i border delle righe si fermano al bordo del
+     tableWrap, mentre la strip della scrollbar resta a destra con un altro
+     tono). Custom thin + colori del design system → si confonde col background. */
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+}
+.clubTabContent::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+.clubTabContent::-webkit-scrollbar-track {
+  background: transparent;
+}
+.clubTabContent::-webkit-scrollbar-thumb {
+  background: var(--line);
+  border-radius: 4px;
+}
+.clubTabContent::-webkit-scrollbar-thumb:hover {
+  background: var(--muted);
 }
 
 .cardGrid {
@@ -2814,7 +2847,12 @@
 .tableWrap {
   border: 1px solid var(--line);
   border-radius: 12px;
-  overflow: hidden;
+  /* overflow-x: auto consente lo scroll orizzontale quando la tabella è più larga
+     del container (es. Catalogo con molte action buttons + breakdown per zona).
+     overflow-y: hidden evita scrollbar verticale interno: lo scroll Y è gestito
+     dal parent .clubTabContent. */
+  overflow-x: auto;
+  overflow-y: hidden;
   background: var(--surface);
 }
 
@@ -2856,17 +2894,78 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Modale "Info quantità" del Catalogo prodotti: totale in evidenza in alto,
+   poi lista Magazzino centrale + ogni zona del tenant (0 se mai toccata). */
+.infoTotalRow {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
+  margin-bottom: var(--space-4);
+}
+.infoTotalLabel {
+  color: var(--muted);
+  font-size: 12.5px;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+.infoTotalValue {
+  color: var(--text);
+  font-weight: 600;
+  font-size: 22px;
+  font-variant-numeric: tabular-nums;
+}
+.infoBreakdownList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+.infoBreakdownItem {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: 10px 4px;
+  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+}
+.infoBreakdownItem:last-child {
+  border-bottom: none;
+}
+.infoBreakdownZone {
+  color: var(--text);
+}
+.infoBreakdownValue {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+}
+
 /* Override specificità: senza questo, `.dataTable thead th { text-align: left }`
    vince su `.tdRight` per il header e disallinea le colonne numeriche. */
 .dataTable thead th.tdRight {
   text-align: right;
 }
 
+/* Niente `display: flex` direttamente sul <td>: rompe il box model table-cell
+   e fa "spezzare" il border-bottom della riga sulla colonna azioni. Usiamo
+   text-align: right + inline-block sui figli per allineare i bottoni a destra
+   senza alterare la natura table-cell del <td>. */
 .tdActions {
-  display: flex;
-  justify-content: flex-end;
-  gap: var(--space-3);
+  text-align: right;
   white-space: nowrap;
+}
+.tdActions > * {
+  vertical-align: middle;
+}
+.tdActions > * + * {
+  margin-left: var(--space-3);
 }
 
 .rowArchived {
@@ -3196,5 +3295,148 @@
   border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--line));
   border-radius: var(--r-m);
   background: color-mix(in srgb, var(--accent) 6%, transparent);
+}
+
+/* Step "choose" del modale "Nuovo carico": grid 2 colonne con due card grandi
+   (Carica tramite OCR / Carica manualmente). Pattern Linear/Vercel: card grande,
+   hover tint amber, click → enter step "form". Le card sono <button> per
+   accessibilità tastiera + outline focus. */
+.loadChoiceGrid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-4);
+  margin: var(--space-2) 0;
+}
+@media (max-width: 600px) {
+  .loadChoiceGrid {
+    grid-template-columns: 1fr;
+  }
+}
+.loadChoiceCard {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  min-height: 160px;
+  padding: var(--space-5);
+  text-align: left;
+  font-family: inherit;
+  color: var(--text);
+  background: color-mix(in srgb, var(--surface) 60%, transparent);
+  border: 1px solid var(--line);
+  border-radius: var(--r-m);
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s, transform 0.05s;
+}
+.loadChoiceCard:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 8%, var(--surface));
+  border-color: color-mix(in srgb, var(--accent) 35%, var(--line));
+}
+.loadChoiceCard:active:not(:disabled) {
+  transform: translateY(1px);
+}
+.loadChoiceCard:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 60%, transparent);
+  outline-offset: 2px;
+}
+.loadChoiceCard:disabled {
+  cursor: progress;
+  opacity: 0.75;
+}
+.loadChoiceIcon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  margin-bottom: var(--space-2);
+  border-radius: var(--r-s);
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 25%, var(--line));
+}
+.loadChoiceTitle {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text);
+}
+.loadChoiceDesc {
+  font-size: 13px;
+  color: var(--muted);
+  line-height: 1.45;
+}
+
+/* Freccia "indietro" nel modal head quando siamo allo step "form" e l'utente
+   vuole tornare alla scelta. Inline al titolo, niente icona aggressiva. */
+.modalBackBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  margin-right: var(--space-2);
+  padding: 0;
+  font-family: inherit;
+  font-size: 16px;
+  line-height: 1;
+  color: var(--muted);
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  cursor: pointer;
+  transition: color 0.15s, border-color 0.15s, background 0.15s;
+  vertical-align: middle;
+}
+.modalBackBtn:hover {
+  color: var(--text);
+  border-color: color-mix(in srgb, var(--accent) 35%, var(--line));
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
+}
+
+/* Bottone "Carica tramite OCR" full-width nel modale "Nuovo carico".
+   Pattern outline soft amber coerente col design system (no gradient pieni,
+   no glow — vedi feedback_buttons_style). Disabled durante OCR in corso. */
+.btnOcr {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 42px;
+  padding: 0 var(--space-4);
+  margin-bottom: var(--space-4);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: color-mix(in srgb, var(--accent) 92%, var(--text));
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--line));
+  border-radius: var(--r-m);
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s, transform 0.05s;
+}
+.btnOcr:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 50%, var(--line));
+}
+.btnOcr:active:not(:disabled) {
+  transform: translateY(1px);
+}
+.btnOcr:disabled {
+  cursor: progress;
+  opacity: 0.75;
+}
+.btnOcrSpinner {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px solid color-mix(in srgb, var(--accent) 30%, transparent);
+  border-top-color: var(--accent);
+  animation: btnOcrSpin 0.7s linear infinite;
+}
+@keyframes btnOcrSpin {
+  to { transform: rotate(360deg); }
 }
 

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useParams, useRouter } from "next/navigation";
-import { useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import styles from "./club.module.css";
 import {
   IconDashboard,
@@ -32,6 +32,20 @@ export function ClubNav() {
   const router = useRouter();
   const clubSlug = params?.clubSlug as string | undefined;
   const [loggingOut, setLoggingOut] = useState(false);
+
+  // Prefetch su hover: appena il mouse passa sopra una voce, Next.js scarica
+  // la route in background (RSC + assets). Quando arriva il click, è già cached.
+  // Deduplico (Set) per evitare prefetch multipli sulla stessa href durante il
+  // mouseEnter su sub-elementi della Link area.
+  const prefetchedRef = useRef<Set<string>>(new Set());
+  const prefetchOnHover = useCallback(
+    (href: string) => () => {
+      if (prefetchedRef.current.has(href)) return;
+      prefetchedRef.current.add(href);
+      router.prefetch(href);
+    },
+    [router]
+  );
 
   async function handleLogout() {
     if (loggingOut) return;
@@ -91,6 +105,8 @@ export function ClubNav() {
               href={href}
               className={`${styles.navLink} ${isActive(href) ? styles.navLinkActive : ""}`}
               aria-current={isActive(href) ? "page" : undefined}
+              onMouseEnter={prefetchOnHover(href)}
+              onFocus={prefetchOnHover(href)}
             >
               <span className={styles.navIcon}>{icon}</span>
               <span>{label}</span>
@@ -104,6 +120,8 @@ export function ClubNav() {
               href={cambusaOrdiniHref}
               className={`${styles.navLink} ${cambusaActive ? styles.navLinkActive : ""}`}
               aria-current={cambusaActive ? "page" : undefined}
+              onMouseEnter={prefetchOnHover(cambusaOrdiniHref)}
+              onFocus={prefetchOnHover(cambusaOrdiniHref)}
             >
               <span className={styles.navIcon}>
                 <IconCambusa />
@@ -119,6 +137,8 @@ export function ClubNav() {
               href={magazzinoHref}
               className={`${styles.navLink} ${magazzinoActive ? styles.navLinkActive : ""}`}
               aria-current={magazzinoActive ? "page" : undefined}
+              onMouseEnter={prefetchOnHover(magazzinoHref)}
+              onFocus={prefetchOnHover(magazzinoHref)}
             >
               <span className={styles.navIcon}>
                 <IconWarehouse />
@@ -146,6 +166,8 @@ export function ClubNav() {
                 href={href}
                 className={`${styles.navLink} ${isActive(href) ? styles.navLinkActive : ""}`}
                 aria-current={isActive(href) ? "page" : undefined}
+                onMouseEnter={prefetchOnHover(href)}
+                onFocus={prefetchOnHover(href)}
               >
                 <span className={styles.navIcon}>{icon}</span>
                 <span>{label}</span>

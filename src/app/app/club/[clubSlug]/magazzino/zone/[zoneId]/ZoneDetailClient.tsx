@@ -103,32 +103,77 @@ export function ZoneDetailClient({
       return;
     }
 
-    setSubmitting(true);
-    try {
-      const res = await fetch(
-        `/api/club/${clubSlug}/warehouse-zones/${zone.id}/transfer`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          credentials: "include",
-          body: JSON.stringify({ productId: transferForm.productId, quantity: qty }),
-        }
-      );
-      const json = await res.json().catch(() => null);
-      if (!res.ok || !json?.ok) {
-        const baseMsg = typeof json?.error?.message === "string" ? json.error.message : null;
-        const avail = json?.error?.details?.available;
-        const msg = avail !== undefined
-          ? `${baseMsg ?? "Stock insufficiente"} (disponibili in magazzino centrale: ${avail})`
-          : baseMsg ?? "Errore durante lo smistamento";
-        setError(msg);
-        return;
-      }
-      await refetchZone();
-      setTransferModal(false);
-    } finally {
-      setSubmitting(false);
+    const productId = transferForm.productId;
+    const mainRow = mainStock.find((s) => s.productId === productId);
+    if (!mainRow) {
+      setError("Prodotto non disponibile nel magazzino centrale");
+      return;
     }
+    // Snapshot pre-mutazione per rollback
+    const prevMainStock = mainStock;
+    const prevStock = stock;
+    // Optimistic: decremento mainStock; incremento (o creo) la riga nella zona.
+    // mainRow ha tutti i campi prodotto necessari per costruire una nuova riga zona.
+    const now = new Date().toISOString();
+    setMainStock((prev) =>
+      prev.map((s) =>
+        s.productId === productId ? { ...s, quantity: s.quantity - qty, updatedAt: now } : s
+      )
+    );
+    setStock((prev) => {
+      const existing = prev.find((s) => s.productId === productId);
+      if (existing) {
+        return prev.map((s) =>
+          s.productId === productId ? { ...s, quantity: s.quantity + qty, updatedAt: now } : s
+        );
+      }
+      // Nuova riga: copio i campi prodotto da mainRow, zona = quella corrente.
+      const newRow: StockWithProduct = {
+        id: `tmp-${Math.random().toString(36).slice(2)}`,
+        tenantId: mainRow.tenantId,
+        zoneId: zone.id,
+        productId: mainRow.productId,
+        quantity: qty,
+        qtyReserved: 0,
+        defaultQuantity: null,
+        updatedAt: now,
+        productName: mainRow.productName,
+        productCategory: mainRow.productCategory,
+        productImageUrl: mainRow.productImageUrl,
+        productVolumeLabel: mainRow.productVolumeLabel,
+        productActive: mainRow.productActive,
+        productDefaultPriceCents: mainRow.productDefaultPriceCents,
+      };
+      return [...prev, newRow];
+    });
+    setTransferModal(false);
+
+    const res = await fetch(
+      `/api/club/${clubSlug}/warehouse-zones/${zone.id}/transfer`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ productId, quantity: qty }),
+      }
+    );
+    const json = await res.json().catch(() => null);
+    if (!res.ok || !json?.ok) {
+      // Rollback completo + riapro modale con errore.
+      setMainStock(prevMainStock);
+      setStock(prevStock);
+      const baseMsg = typeof json?.error?.message === "string" ? json.error.message : null;
+      const avail = json?.error?.details?.available;
+      const msg = avail !== undefined
+        ? `${baseMsg ?? "Stock insufficiente"} (disponibili in magazzino centrale: ${avail})`
+        : baseMsg ?? "Errore durante lo smistamento";
+      setError(msg);
+      setTransferModal(true);
+      return;
+    }
+    // Allineo allo stato server (per sincronizzare id reale della nuova riga e
+    // qualunque drift, es. se altre transazioni stanno avvenendo in parallelo).
+    await refetchZone();
   }
 
   async function handleDefaultSubmit(e: React.FormEvent) {
@@ -149,27 +194,32 @@ export function ZoneDetailClient({
       payloadValue = n;
     }
 
-    setSubmitting(true);
-    try {
-      const res = await fetch(
-        `/api/club/${clubSlug}/warehouse-zones/${zone.id}/stock/${defaultModal.productId}`,
-        {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          credentials: "include",
-          body: JSON.stringify({ defaultQuantity: payloadValue }),
-        }
-      );
-      const json = await res.json().catch(() => null);
-      if (!res.ok || !json?.ok) {
-        const msg = typeof json?.error?.message === "string" ? json.error.message : "Errore";
-        setError(msg);
-        return;
+    const target = defaultModal;
+    const prevDefault = target.defaultQuantity;
+    // Optimistic: aggiorno la sola riga + chiudo modale.
+    setStock((prev) =>
+      prev.map((s) => (s.productId === target.productId ? { ...s, defaultQuantity: payloadValue } : s))
+    );
+    setDefaultModal(null);
+
+    const res = await fetch(
+      `/api/club/${clubSlug}/warehouse-zones/${zone.id}/stock/${target.productId}`,
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ defaultQuantity: payloadValue }),
       }
-      await refetchZone();
-      setDefaultModal(null);
-    } finally {
-      setSubmitting(false);
+    );
+    const json = await res.json().catch(() => null);
+    if (!res.ok || !json?.ok) {
+      // Rollback + riapro modale
+      setStock((prev) =>
+        prev.map((s) => (s.productId === target.productId ? { ...s, defaultQuantity: prevDefault } : s))
+      );
+      const msg = typeof json?.error?.message === "string" ? json.error.message : "Errore";
+      setError(msg);
+      setDefaultModal(target);
     }
   }
 
@@ -306,9 +356,6 @@ export function ZoneDetailClient({
             </div>
             <form onSubmit={handleTransferSubmit}>
               <div className={styles.modalBody}>
-                <p className={styles.formHint}>
-                  Trasferisce unità dal <strong>magazzino centrale</strong> a questa zona.
-                </p>
                 <label className={styles.modalField}>
                   <span className={styles.modalFieldLabel}>Prodotto</span>
                   <select
@@ -395,10 +442,6 @@ export function ZoneDetailClient({
             </div>
             <form onSubmit={handleDefaultSubmit}>
               <div className={styles.modalBody}>
-                <p className={styles.formHint}>
-                  Quantità "target" da tenere in zona <strong>{zone.name}</strong> per{" "}
-                  <strong>{defaultModal.productName}</strong>. Lascia vuoto per rimuoverla.
-                </p>
                 <label className={styles.modalField}>
                   <span className={styles.modalFieldLabel}>Default</span>
                   <input

@@ -118,12 +118,15 @@ export async function ensureMainWarehouse(
 /** Lista zone fisiche del tenant (esclude il magazzino centrale). */
 export async function listZones(
   tenantId: string,
-  opts: { locationId?: string } = {}
+  opts: { locationId?: string; activeForOrdersOnly?: boolean } = {}
 ): Promise<WarehouseZone[]> {
-  return warehouseZonesRepo.listByTenantId(tenantId, {
+  const all = await warehouseZonesRepo.listByTenantId(tenantId, {
     includeMainWarehouse: false,
     locationId: opts.locationId,
   });
+  // Filtro service-side (no nuova query): usato dal composer ordini per il dropdown
+  // "Zona di erogazione" che NON deve mostrare zone temporaneamente disabilitate.
+  return opts.activeForOrdersOnly ? all.filter((z) => z.activeForOrders) : all;
 }
 
 /** Detail di una zona + suo stock. Funziona anche per il magazzino centrale. */

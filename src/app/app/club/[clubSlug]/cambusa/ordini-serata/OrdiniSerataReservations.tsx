@@ -1,11 +1,13 @@
 "use client";
 
-import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import styles from "../../../club.module.css";
-import { EventOrderDraftModal } from "@/components/orders/EventOrderDraftModal";
-import { EVENT_ORDER_SOURCE_UI } from "@/lib/orders/order-source";
+import { OrderComposerModal } from "@/components/orders/OrderComposerModal";
+import { OrderTypePickerModal, type PickerReservation } from "@/components/orders/OrderTypePickerModal";
+import {
+  formatEventOrderUiOriginForDisplay,
+  isEventOrderSourceUi,
+} from "@/lib/orders/order-source";
 
 export type OrdiniSerataReservationRow = {
   id: string;
@@ -33,45 +35,113 @@ export type OrdiniSerataOrderRow = {
 type Props = {
   clubSlug: string;
   eventId: string;
-  eventLabel: string;
+  /** Location della serata: usata dal composer per filtrare le zone disponibili. */
+  eventLocationId?: string | null;
   orders: OrdiniSerataOrderRow[];
   reservations: OrdiniSerataReservationRow[];
   /** Allineato allo stato `open` della serata lavorata in questa pagina. */
   serataIsOpen?: boolean;
 };
 
-function statusLabel(status: string): string {
-  if (status === "RESERVED") return "Prenotato";
-  if (status === "SEATED") return "Arrivato";
-  if (status === "FREE") return "Libero";
-  return status;
-}
-
 export function OrdiniSerataReservations({
   clubSlug,
   eventId,
-  eventLabel,
-  orders,
+  eventLocationId,
+  orders: initialOrders,
   reservations,
   serataIsOpen = true,
 }: Props) {
-  const router = useRouter();
-  const [draftReservationId, setDraftReservationId] = useState<string | null>(null);
-  const operativi = reservations.filter((r) => r.operationalMatter === "ACTIVE");
+  // Lista ordini in state locale: aggiornata via fetch client dopo creazione bozza
+  // (picker onCreated) o cambio status (composer onChange). Niente più router.refresh()
+  // server-side che ricaricava l'intera pagina.
+  const [orders, setOrders] = useState<OrdiniSerataOrderRow[]>(initialOrders);
+  // Picker "Nuovo ordine": offre scelta Walk-in vs Prenotazione.
+  const [pickerOpen, setPickerOpen] = useState(false);
+  // Composer ordine: orderId aperto nel modale OrderComposer (qualunque sia il tipo TABLE/WALKIN).
+  const [composerOrderId, setComposerOrderId] = useState<string | null>(null);
+
+  // Prenotazioni operative passate al picker (solo quelle ACTIVE).
+  const pickerReservations: PickerReservation[] = reservations
+    .filter((r) => r.operationalMatter === "ACTIVE")
+    .map((r) => ({
+      id: r.id,
+      tableCode: r.tableCode,
+      guestName: r.guestName,
+      pax: r.pax,
+    }));
+
+  /**
+   * Refresh lista ordini via fetch client-side. Usato dopo:
+   *   - Picker onCreated (nuova bozza appena creata) → la riga compare SUBITO senza F5.
+   *   - Composer onChange (status cambiato: send/markRead/markDone/cancel).
+   *   - Composer chiuso dopo creazione fresca (anche se l'utente non ha fatto altro).
+   * Mantiene la mappatura page.tsx (tableCode walkin → "Walk-in", uiOriginLabel formattato).
+   */
+  const refreshOrders = useCallback(async () => {
+    const res = await fetch(
+      `/api/club/${clubSlug}/event-orders?eventId=${encodeURIComponent(eventId)}`,
+      { credentials: "include", cache: "no-store" }
+    );
+    const json = await res.json().catch(() => null);
+    if (!res.ok || !json?.ok || !Array.isArray(json.data?.orders)) return;
+    type RawOrderRow = {
+      id: string;
+      status: string;
+      orderType?: "TABLE" | "WALKIN";
+      sourceUi: string;
+      creatorDisplayName: string;
+      venueTableCode: string | null;
+      reservationGuestName: string | null;
+      createdAt: string;
+    };
+    const raw = json.data.orders as RawOrderRow[];
+    const mapped: OrdiniSerataOrderRow[] = raw.map((o) => ({
+      id: o.id,
+      status: o.status,
+      uiOriginLabel: isEventOrderSourceUi(o.sourceUi)
+        ? formatEventOrderUiOriginForDisplay(o.sourceUi)
+        : o.sourceUi,
+      creatorDisplayName: o.creatorDisplayName.trim() || "—",
+      tableCode: o.orderType === "WALKIN" ? "Walk-in" : (o.venueTableCode ?? "—"),
+      guestLabel: o.reservationGuestName,
+      createdAt: o.createdAt,
+    }));
+    setOrders(mapped);
+  }, [clubSlug, eventId]);
+
+  function closeComposer() {
+    setComposerOrderId(null);
+  }
 
   return (
     <div style={{ marginTop: "var(--space-6)" }}>
-      <h2 className={styles.cardTitle} style={{ fontSize: "1.05rem", marginBottom: "var(--space-3)" }}>
-        Ordini della serata
-      </h2>
-      <p className={styles.pageDesc} style={{ marginBottom: "var(--space-4)" }}>
-        Elenco unico di tutti gli ordini della serata aperta. <strong>Origine UI</strong> indica il contesto (Ordini
-        o Serate); <strong>Creato da</strong> è l&apos;utente autenticato che ha creato la bozza. Valori imposti dal
-        sistema, non dall&apos;operatore.
-      </p>
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: "var(--space-3)",
+          marginBottom: "var(--space-3)",
+          flexWrap: "wrap",
+        }}
+      >
+        <h2 className={styles.cardTitle} style={{ fontSize: "1.05rem", margin: 0 }}>
+          Ordini della serata
+        </h2>
+        {/* Bottone generale "+ Nuovo ordine": apre il picker (Walk-in / Prenotazione). */}
+        {serataIsOpen ? (
+          <button
+            type="button"
+            className={`${styles.btnPrimary} ${styles.btnLg}`}
+            onClick={() => setPickerOpen(true)}
+          >
+            + Nuovo ordine
+          </button>
+        ) : null}
+      </div>
       {orders.length === 0 ? (
         <p className={styles.pageDesc} style={{ marginBottom: "var(--space-6)" }}>
-          Nessun ordine ancora per questa serata. Usa «Crea ordine» su una prenotazione qui sotto o da Serate.
+          Nessun ordine ancora per questa serata. Usa «+ Nuovo ordine» qui sopra per crearne uno.
         </p>
       ) : (
         <div
@@ -93,7 +163,7 @@ export function OrdiniSerataReservations({
               <tr style={{ background: "var(--bg-elev)", textAlign: "left" }}>
                 <th style={{ padding: "var(--space-3) var(--space-4)", fontWeight: 600 }}>Stato</th>
                 <th style={{ padding: "var(--space-3) var(--space-4)", fontWeight: 600 }}>Tavolo</th>
-                <th style={{ padding: "var(--space-3) var(--space-4)", fontWeight: 600 }}>Ospite</th>
+                <th style={{ padding: "var(--space-3) var(--space-4)", fontWeight: 600 }}>Nome</th>
                 <th style={{ padding: "var(--space-3) var(--space-4)", fontWeight: 600 }}>Origine UI</th>
                 <th style={{ padding: "var(--space-3) var(--space-4)", fontWeight: 600 }}>Creato da</th>
                 <th style={{ padding: "var(--space-3) var(--space-4)", fontWeight: 600 }}>Creato</th>
@@ -101,7 +171,23 @@ export function OrdiniSerataReservations({
             </thead>
             <tbody>
               {orders.map((o) => (
-                <tr key={o.id} style={{ borderTop: "1px solid var(--line)" }}>
+                <tr
+                  key={o.id}
+                  style={{
+                    borderTop: "1px solid var(--line)",
+                    cursor: "pointer",
+                  }}
+                  onClick={() => setComposerOrderId(o.id)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      setComposerOrderId(o.id);
+                    }
+                  }}
+                  tabIndex={0}
+                  role="button"
+                  aria-label={`Apri ordine ${o.tableCode}`}
+                >
                   <td style={{ padding: "var(--space-3) var(--space-4)" }}>{o.status}</td>
                   <td style={{ padding: "var(--space-3) var(--space-4)" }}>{o.tableCode}</td>
                   <td style={{ padding: "var(--space-3) var(--space-4)" }}>{o.guestLabel ?? "—"}</td>
@@ -117,105 +203,28 @@ export function OrdiniSerataReservations({
         </div>
       )}
 
-      <h2 className={styles.cardTitle} style={{ fontSize: "1.05rem", marginBottom: "var(--space-3)" }}>
-        Prenotazioni — {eventLabel}
-      </h2>
-      {reservations.length === 0 ? (
-        <p className={styles.pageDesc}>
-          Nessuna prenotazione per questa serata. Gli ordini si creano solo su prenotazioni esistenti: crea prima una
-          prenotazione da <Link href={`/app/club/${encodeURIComponent(clubSlug)}/serate`}>Serate</Link>.
-        </p>
-      ) : (
-        <>
-          <p className={styles.pageDesc} style={{ marginBottom: "var(--space-4)" }}>
-            Per creare un ordine scegli la prenotazione: tavolo e cliente sono quelli della prenotazione (nessun ordine
-            su tavolo “generico”).
-          </p>
-          <ul
-            style={{
-              listStyle: "none",
-              margin: 0,
-              padding: 0,
-              display: "flex",
-              flexDirection: "column",
-              gap: "var(--space-3)",
-            }}
-          >
-            {reservations.map((r) => {
-              // «Crea ordine» visibile SOLO a serata aperta. A serata chiusa
-              // il bottone scompare del tutto, non resta in stato disabled.
-              const canOrder = r.operationalMatter === "ACTIVE" && serataIsOpen;
-              return (
-                <li
-                  key={r.id}
-                  style={{
-                    display: "flex",
-                    flexWrap: "wrap",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    gap: "var(--space-3)",
-                    padding: "var(--space-4)",
-                    border: "1px solid var(--line)",
-                    borderRadius: "var(--r-m)",
-                    background: "var(--bg-elev)",
-                  }}
-                >
-                  <div>
-                    <div style={{ fontWeight: 600 }}>
-                      Tavolo {r.tableCode}
-                      {r.guestName ? (
-                        <>
-                          {" "}
-                          · <span style={{ fontWeight: 500 }}>{r.guestName}</span>
-                        </>
-                      ) : null}
-                      {r.pax > 0 ? (
-                        <>
-                          {" "}
-                          · {r.pax} pax
-                        </>
-                      ) : null}
-                    </div>
-                    <div className={styles.pageDesc} style={{ fontSize: "13px", marginTop: "var(--space-1)" }}>
-                      Stato: {statusLabel(r.status)}
-                      {!canOrder && r.operationalMatter ? ` · ${r.operationalMatter}` : null}
-                    </div>
-                  </div>
-                  {canOrder ? (
-                    <button
-                      type="button"
-                      className={styles.orderCtaButton}
-                      onClick={() => setDraftReservationId(r.id)}
-                    >
-                      Crea ordine
-                    </button>
-                  ) : (
-                    <span className={styles.pageDesc} style={{ fontSize: "13px" }}>
-                      Ordine non disponibile su questa prenotazione
-                    </span>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-          {operativi.length === 0 && reservations.length > 0 ? (
-            <p className={styles.pageDesc} style={{ marginTop: "var(--space-4)", color: "var(--muted)" }}>
-              Nessuna prenotazione operativa attiva: non è possibile creare ordini finché non ci sono prenotazioni valide
-              per la serata.
-            </p>
-          ) : null}
-        </>
-      )}
-
-      <EventOrderDraftModal
-        open={draftReservationId !== null}
-        onClose={() => setDraftReservationId(null)}
-        onSuccess={() => router.refresh()}
+      <OrderTypePickerModal
+        open={pickerOpen}
+        onClose={() => setPickerOpen(false)}
+        onCreated={(orderId) => {
+          setComposerOrderId(orderId);
+          // La bozza è appena stata creata server-side: refresh lista così la riga
+          // compare immediatamente in tabella anche se l'utente chiude il composer
+          // senza inviare/modificare nulla.
+          void refreshOrders();
+        }}
         clubSlug={clubSlug}
         eventId={eventId}
-        reservationId={draftReservationId ?? ""}
-        serataIsOpen={serataIsOpen}
-        sourceUi={EVENT_ORDER_SOURCE_UI.CAMBUSA_ORDINI_SERATA}
+        reservations={pickerReservations}
+      />
+
+      <OrderComposerModal
+        open={composerOrderId !== null}
+        onClose={closeComposer}
+        onChange={() => void refreshOrders()}
+        clubSlug={clubSlug}
+        orderId={composerOrderId ?? ""}
+        eventLocationId={eventLocationId}
       />
     </div>
   );

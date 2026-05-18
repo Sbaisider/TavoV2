@@ -74,7 +74,6 @@ export function FloorplanRequestsListClient() {
       window.removeEventListener("keydown", onKey);
       document.body.style.overflow = prev;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reviewingId]);
 
   function openReview(id: string) {

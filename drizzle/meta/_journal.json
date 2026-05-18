@@ -288,6 +288,13 @@
       "when": 1772072400000,
       "tag": "0046_product_categories_and_volumes",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1772072500000,
+      "tag": "0047_event_orders_walkin_support",
+      "breakpoints": true
     }
   ]
 }

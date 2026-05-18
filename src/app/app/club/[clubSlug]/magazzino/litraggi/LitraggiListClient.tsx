@@ -1,8 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import styles from "../../../club.module.css";
 import type { ProductVolume } from "@/db/schema";
+import { showClubToast } from "@/lib/club-toast";
 
 type Props = {
   clubSlug: string;
@@ -34,17 +35,6 @@ export function LitraggiListClient({ clubSlug, canEdit, initialVolumes }: Props)
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [formModal, deleteTarget]);
-
-  const refetch = useCallback(async () => {
-    const res = await fetch(`/api/club/${clubSlug}/product-volumes`, {
-      credentials: "include",
-      cache: "no-store",
-    });
-    const json = await res.json().catch(() => null);
-    if (res.ok && json?.ok && Array.isArray(json.data)) {
-      setVolumes(json.data as ProductVolume[]);
-    }
-  }, [clubSlug]);
 
   function openCreate() {
     setForm({ label: "" });
@@ -95,7 +85,16 @@ export function LitraggiListClient({ clubSlug, canEdit, initialVolumes }: Props)
         setFormError(msg);
         return;
       }
-      await refetch();
+      // Aggiorno lo state locale dalla response (saved) senza refetch.
+      const saved = json.data as ProductVolume;
+      setVolumes((prev) => {
+        if (isCreate) {
+          return [...prev, saved].sort((a, b) => a.label.localeCompare(b.label));
+        }
+        return prev
+          .map((v) => (v.id === saved.id ? saved : v))
+          .sort((a, b) => a.label.localeCompare(b.label));
+      });
       setFormModal(null);
     } finally {
       setSubmitting(false);
@@ -104,23 +103,27 @@ export function LitraggiListClient({ clubSlug, canEdit, initialVolumes }: Props)
 
   async function handleDeleteConfirm() {
     if (!deleteTarget) return;
+    const target = deleteTarget;
+    // Optimistic: chiudo subito il modale e rimuovo dalla lista.
     setDeleteError(null);
-    setSubmitting(true);
-    try {
-      const res = await fetch(`/api/club/${clubSlug}/product-volumes/${deleteTarget.id}`, {
-        method: "DELETE",
-        credentials: "include",
+    setDeleteTarget(null);
+    setVolumes((prev) => prev.filter((v) => v.id !== target.id));
+
+    const res = await fetch(`/api/club/${clubSlug}/product-volumes/${target.id}`, {
+      method: "DELETE",
+      credentials: "include",
+    });
+    const json = await res.json().catch(() => null);
+    if (!res.ok || !json?.ok) {
+      // Rollback: re-inserisco + riapro modale con errore (es. "in uso").
+      setVolumes((prev) => {
+        if (prev.some((v) => v.id === target.id)) return prev;
+        return [...prev, target].sort((a, b) => a.label.localeCompare(b.label));
       });
-      const json = await res.json().catch(() => null);
-      if (!res.ok || !json?.ok) {
-        const msg = (typeof json?.error?.message === "string" ? json.error.message : null) ?? "Errore";
-        setDeleteError(msg);
-        return;
-      }
-      await refetch();
-      setDeleteTarget(null);
-    } finally {
-      setSubmitting(false);
+      const msg = (typeof json?.error?.message === "string" ? json.error.message : null) ?? "Errore";
+      setDeleteTarget(target);
+      setDeleteError(msg);
+      showClubToast(msg, { variant: "warning" });
     }
   }
 

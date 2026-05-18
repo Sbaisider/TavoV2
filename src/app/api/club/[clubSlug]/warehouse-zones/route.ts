@@ -36,6 +36,8 @@ export async function GET(
   }
 
   const locationId = request.nextUrl.searchParams.get("locationId") ?? undefined;
+  // ?forOrders=1 → filtra solo zone con activeForOrders=1 (usato dal composer ordini).
+  const forOrders = request.nextUrl.searchParams.get("forOrders") === "1";
 
   // Idempotente: garantisce esistenza del magazzino centrale prima di qualunque uso del modulo
   const ensureRes = await warehouseService.ensureMainWarehouse(tenant.id);
@@ -44,7 +46,10 @@ export async function GET(
     return NextResponse.json(jsonErrorStructured(ensureRes.code, ensureRes.message, requestId), { status });
   }
 
-  const zones = await warehouseService.listZones(tenant.id, { locationId });
+  const zones = await warehouseService.listZones(tenant.id, {
+    locationId,
+    activeForOrdersOnly: forOrders,
+  });
   return NextResponse.json(jsonSuccess(zones, requestId));
 }
 

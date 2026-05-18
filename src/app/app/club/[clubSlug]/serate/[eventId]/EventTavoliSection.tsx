@@ -1092,6 +1092,7 @@ export function EventTavoliSection({
           eventId={eventId}
           reservationId={orderComposer.reservationId}
           serataIsOpen={serataIsOpen}
+          eventLocationId={reservationsIntegritySummary?.eventLocationId ?? null}
         />
       ) : null}
     </>

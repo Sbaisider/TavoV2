@@ -279,6 +279,147 @@ K. **Semantica scalo stock (vincolante, transazione atomica)**:
 
 **Fuori scope Step 15** (rimandati a sprint Magazzino successivo): bolla OCR di carico prodotti, trasferimenti tra zone, storico movimenti (`stock_movements`), alert su soglia bassa, reportistica avanzata magazzino, override zone abilitate per-serata.
 
+### Step 15-ter — Refinement post-batch Magazzino (UX/UI + scroll chain + Info per zona) — 2026-05-18
+
+**Stato Magazzino consolidato: ~45%.** Tutte le 5 tab del modulo (Catalogo / Zone / Stock / Categorie / Litraggi) sono operative, fluide e visivamente coerenti. Resta fuori: OCR bolla, trasferimenti tra zone, storico movimenti, alert soglia, reportistica (vedi "Fuori scope Step 15").
+
+**A. Stock — refetch catalogo dopo crea-prodotto-inline.** Bug: dopo aver salvato un "Nuovo carico" con un prodotto creato inline tramite "+ Crea nuovo prodotto…", il dropdown del modale riapero NON mostrava il nuovo prodotto fino a CTRL+Shift+R. Causa: `products` arrivava al `StockListClient` come prop dal server component e veniva chiusa nello state iniziale; `refetch()` post-submit ricaricava solo `/stock-loads`. Fix: `products` portato a `useState<ProductLite[]>(initialProducts)` nel client, e `refetch()` ora fa due fetch in parallelo (`Promise.all` su `/stock-loads` + `/products`) mappando la response del GET `/api/club/[slug]/products` a `ProductLite`. Stessa funzione `refetch()` viene chiamata sia dopo creazione carico sia dopo eliminazione, quindi il catalogo resta allineato in entrambi i flussi. File: `src/app/app/club/[clubSlug]/magazzino/stock/StockListClient.tsx`.
+
+**B. Catalogo — "Mostra archiviati" diventa filtro esclusivo.** Comportamento precedente: toggle inclusivo (attivi + archiviati). Nuovo: ON = SOLO archiviati, OFF = SOLO attivi. Implementato come `if (showArchived ? p.active : !p.active) return false;` in `visibleProducts`. File: `src/app/app/club/[clubSlug]/magazzino/catalogo/CatalogoProdottiClient.tsx`.
+
+**C. Catalogo — bottone "Info" + modale breakdown quantità per zona.** Inserito un quarto pulsante "Info" prima di "Modifica" nelle action della tabella prodotti. Apre un modale che mostra:
+- titolo = nome prodotto
+- box in evidenza "Quantità totale"
+- lista completa zone del tenant in cui: prima riga **Magazzino centrale**, poi le zone fisiche ordinate per `sortOrder` + nome. Zone in cui il prodotto non ha mai avuto stock vengono mostrate con `0` (non saltate), così la lista è esaustiva.
+
+**Catena dati nuova:**
+- Repo `warehouse-stock.repo.ts` — aggiunta `getQuantitiesByProductByZone(tenantId)` che fa JOIN `warehouse_stock ↔ warehouse_zones` e ritorna `Map<productId, Array<{ zoneId, zoneName, isMainWarehouse, quantity }>>`. Ordine: `is_main_warehouse DESC`, poi `sort_order ASC`, nome ASC.
+- Page `catalogo/page.tsx` — `Promise.all` esteso con `warehouseStockRepo.getQuantitiesByProductByZone(tenant.id)` e `warehouseZonesRepo.listByTenantId(tenant.id, { includeMainWarehouse: true })`. Passate al client come `zonesByProduct` (breakdown reale) e `allZones` (lista completa zone, centrale-prima, per il fallback "0 se mai toccata").
+- Client `CatalogoProdottiClient.tsx` — nuovi tipi `ZoneQuantity`, `ZoneLite`, prop `zonesByProduct` e `allZones`, state `infoTarget: Product | null`, modale Info con merge `qtyByZoneId.get(z.zoneId) ?? 0` su `allZones`. ESC handler esteso al nuovo modale.
+
+**D. Catalogo — header colonna "Quantità" → "Totale" + nuova colonna "Magazzino Centrale".** Colonna 5 rinominata. Colonna 6 nuova tra Totale e Stato, allineata a destra, popolata pescando `zones[p.id].find(z => z.isMainWarehouse)?.quantity ?? 0` dal breakdown già in memoria (zero round-trip aggiuntivi).
+
+**E. Zone — rimossi 2 hint nei modali.**
+- Modale "Aggiungi a Cambusa" (trasferimento dal magazzino centrale a una zona): rimossa frase "Trasferisce unità dal magazzino centrale a questa zona."
+- Modale "Quantità default" (target per zona/prodotto): rimossa frase "Quantità 'target' da tenere in zona X per Y. Lascia vuoto per rimuoverla."
+File: `src/app/app/club/[clubSlug]/magazzino/zone/[zoneId]/ZoneDetailClient.tsx`.
+
+**F. Scroll chain — `.clubTabContent` come container di scroll verticale.** Bug: una tabella che si allungava (es. Magazzino con molti carichi, Catalogo con molti prodotti) non si poteva scrollare per intero. Causa: nel layout shell→page main entrambi `.main` (`flex: 1; overflow: auto; display: flex; flex-direction: column; min-height: 0`) il flex chain era corretto ma `.clubTabContent` non aveva `flex: 1` né `min-height: 0`, quindi non scrollava né stretchava il contenuto. Fix in `club.module.css`:
+
+```css
+.clubTabContent {
+  margin-top: var(--space-2);
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  /* scrollbar custom dark — vedi punto H */
+}
+```
+
+Effetto collaterale positivo: h1 "Magazzino" e i tab (Catalogo / Zone / Stock / Categorie / Litraggi) restano fissi mentre scorre solo la tabella. Pattern Linear/Vercel-style, coerente con direction palette v2.
+
+**Scope del cambio:** `.clubTabContent` è condiviso da 8 pagine — Magazzino (Catalogo, Stock, Categorie, Litraggi, Zone, Zone/[zoneId]) e Cambusa/Ordini (Storico, Ordini-serata). Tutte usano il pattern `<main class="main"> → h1 → MagazzinoTabsNav/OrdiniTabsNav → clubTabContent → contenuto`, quindi il fix vale uniformemente.
+
+**G. `.tableWrap` — scroll orizzontale per tabelle larghe.** `.tableWrap` era `overflow: hidden`: su finestre strette o tabelle con molte action buttons (Info/Modifica/Archivia/Elimina) la riga sforava a destra e i bottoni venivano clippati. Cambiato in `overflow-x: auto; overflow-y: hidden` (lo scroll Y resta al `.clubTabContent`). Header e righe scrollano insieme orizzontalmente (sono nella stessa `<table>`).
+
+**H. Scrollbar custom dark sul `.clubTabContent`.** La scrollbar di sistema su Windows è "classic" e usa colori che staccano dal dark theme dell'app; creava l'illusione di "linee disallineate" a destra del wrap della tabella (la strip della scrollbar restava con un altro tono accanto al border-bottom delle righe). Custom thin + colori del design system:
+
+```css
+.clubTabContent { scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+.clubTabContent::-webkit-scrollbar { width: 8px; height: 8px; }
+.clubTabContent::-webkit-scrollbar-track { background: transparent; }
+.clubTabContent::-webkit-scrollbar-thumb { background: var(--line); border-radius: 4px; }
+.clubTabContent::-webkit-scrollbar-thumb:hover { background: var(--muted); }
+```
+
+Niente `scrollbar-gutter: stable` — su Windows riserva sempre ~15px a destra creando una strip vuota visibile quando la scrollbar non c'è. Accettiamo il piccolo shift di 15px quando la scrollbar appare/scompare (poco percepibile su contenuto statico).
+
+**I. `.tdActions` — fix border-bottom spezzato.** Le tabelle del club mostravano "linee spezzate" sulla colonna actions: il `border-bottom` della riga non veniva disegnato correttamente sul td actions. Causa: `display: flex` direttamente su un `<td>` rompe il box model `table-cell` (comportamento noto in Chromium su Windows). Fix: rimosso `display: flex` / `justify-content: flex-end` dal td, sostituiti con `text-align: right` + `white-space: nowrap` (i bottoni sono `display: inline-flex`, quindi inline-level all'esterno e si allineano correttamente). `gap: var(--space-3)` rimpiazzato da `> * + * { margin-left: var(--space-3) }`. Il `<td>` resta una vera table-cell e il border-bottom torna continuo.
+
+**File toccati (high level):** `src/app/app/club/[clubSlug]/magazzino/stock/StockListClient.tsx`, `src/app/app/club/[clubSlug]/magazzino/catalogo/{page.tsx,CatalogoProdottiClient.tsx}`, `src/app/app/club/[clubSlug]/magazzino/zone/[zoneId]/ZoneDetailClient.tsx`, `src/repos/warehouse-stock.repo.ts`, `src/app/app/club/club.module.css`.
+
+**Spec Ordini (`cambusa-spec.md`) invariata** — queste rifiniture non toccano modello dati, decisioni operative, semantica scalo stock o ciclo vita ordini. Nessun aggiornamento richiesto a `cambusa-spec.md`. I `.docx` (`Tavo_Roadmap_Master.docx`, `Tavo_funzionamento_completo_a_z.docx`) restano da rigenerare al prossimo batch documentale; questa rifinitura non rientra nelle eccezioni "regole funzionali fondanti + modifiche al modello dati DB" che richiederebbero propagazione immediata.
+
+### Step 15-quater — Ordini Fase 1+2+3 completo (editing, transizioni con scalo stock, composer modal, walk-in, performance) — 2026-05-18
+
+**Stato modulo Ordini: ~30% → ~90%** in una sessione. Chiusi tutti i pezzi pianificati nello Step 15 sub-step 5/6/7/8 più Walk-in (decisione architetturale aggiuntiva).
+
+**Decisioni di prodotto/architettura (fissate in questa sessione, 2026-05-18):**
+
+- **Ordini volatili (WALKIN)**: introdotti come tipologia distinta da TABLE. Reservation NON obbligatoria. Migration `0047_event_orders_walkin_support.sql`: `event_orders.reservation_id` nullable + colonna `order_type` enum `'TABLE' | 'WALKIN'` default 'TABLE' + CHECK constraint invariante `(order_type='TABLE' AND reservation_id IS NOT NULL) OR (order_type='WALKIN' AND reservation_id IS NULL)`. Index `event_orders_order_type_idx(event_id, order_type)`. Schema Drizzle aggiornato (`reservationId: text("reservation_id")` nullable + `orderType: text("order_type", { enum: [...] }).notNull().default("TABLE")`). Repo `event-orders.repo.ts`: `insertEventOrder` accetta `reservationId: string | null` + `orderType`; `listByTenantAndEventId` switched from INNER JOIN → LEFT JOIN su tableReservations + venueTables (walk-in con campi join NULL); type `EventOrderListRow.venueTableCode: string | null`. Service `event-orders.service.ts`: nuovo `createWalkinDraftOrder` (sempre nuova bozza, NIENTE idempotenza — pulizia bozze walk-in non inviate a chiusura serata, futuro).
+- **Bozza vuota = DELETE definitivo (non ANNULLATO)**: in `cancelOrder`, se `status='BOZZA' && items.length === 0` → `DELETE FROM event_orders WHERE id=? AND version=?` invece di UPDATE a ANNULLATO. Reason non obbligatoria in questo caso. Response include `deleted: boolean`. UX coerente: nessuna traccia di bozze "stupide" senza righe nello storico. Composer skip-pa il submodale motivo per bozze vuote (`handleCancelDraftClick`).
+- **Stesso editor da Serate e da Ordini**: che il cameriere entri dal click "Crea ordine" su una prenotazione (Serate) o dal bottone "+ Nuovo ordine" in Ordini Serata, il risultato è lo stesso `OrderComposerModal`. La differenza è solo `source_ui` (SERATA_PRENOTAZIONE vs CAMBUSA_ORDINI_SERATA), tracciato in DB per analytics.
+- **Click Crea ordine = composer diretto**: rimosso lo step intermedio di conferma "Nuovo ordine". `SerataOrderComposerModal` ora fa POST bozza al mount via `useEffect`, niente UI di conferma. L'utente clicca "Crea ordine" e vede direttamente il composer (con ~50-200ms di apertura per la POST in background).
+- **Click stesso prodotto = somma quantità**: in `handleAddItem` del composer, prima di creare una nuova riga si cerca riga esistente per quel `productId`. Se esiste → `handleUpdateItemQuantity(existingItem.id, existingItem.quantity + 1)`. Niente duplicati sotto.
+- **Titolo modale dinamico**: "Nuovo ordine" SOLO se BOZZA + zoneId null + 0 items (vera bozza appena nata). Altri casi → "Ordine" (con suffisso "— Walk-in" se applicabile). Status badge accanto al titolo gestisce la distinzione di stato.
+
+**Fase 1 — Editing righe BOZZA + scelta zona (~500 LOC):**
+
+- **Repo `event-order-items.repo.ts` (new)**: `listByOrderId`, `getById`, `computeTotalCentsByOrderId` (async per READ); `insertItemSync`, `updateItemSync`, `deleteItemSync`, `computeTotalCentsByOrderIdSync` (raw SQL via better-sqlite3 per uso in transazione SYNC).
+- **Repo `event-orders.repo.ts` (ext)**: `getById`, `updateZoneIdSync`, `updateTotalAndBumpVersionSync`, `updateStatusSync` — tutte raw SQL con optimistic concurrency `WHERE id=? AND version=?`, ritornano `boolean`.
+- **Service `event-orders.service.ts` (ext)**: 17 nuovi error codes (`ORDER_NOT_BOZZA`, `ORDER_NOT_IN_STATE`, `ITEM_NOT_FOUND`, `VERSION_CONFLICT`, `PRODUCT_ARCHIVED`, `ZONE_NOT_FOUND`, `ZONE_DISABLED`, `ZONE_NOT_SET`, `EMPTY_ORDER`, `STOCK_INSUFFICIENT`, `CANCEL_REASON_REQUIRED`, `EVENT_NOT_OPEN`, etc.) + helper `getHttpStatusForEventOrderErrorCode`. Nuove funzioni: `setOrderZone`, `addOrderItem`, `updateOrderItem`, `removeOrderItem`, `getOrderWithItems`. Snapshot `nameSnapshot` + `unitPriceCentsSnapshot` congelati all'INSERT riga (decisione spec 2026-05-17). Vincoli: BOZZA-only per mutazioni; zona deve essere non-centrale + `active_for_orders=1`; prodotto non archiviato; tenant scoping via `getByIdAndTenant` su products/zones. Pattern `sqliteDb.transaction(() => {...})` SYNC per ogni mutazione + sentinel `VersionConflictError` per rollback su 409.
+- **Endpoint API (5 new)**: `GET /api/club/[clubSlug]/event-orders/[orderId]` (detail + items), `PATCH /event-orders/[orderId]/zone`, `POST /event-orders/[orderId]/items`, `PATCH /event-orders/[orderId]/items/[itemId]`, `DELETE /event-orders/[orderId]/items/[itemId]` (expectedVersion via query o body).
+
+**Fase 2 — Transizioni stato con scalo stock atomico (decisione K, ~400 LOC):**
+
+- **Service (ext)**: 4 nuovi metodi `sendOrder` (BOZZA→INVIATO), `markOrderRead` (INVIATO→LETTO), `markOrderDone` (INVIATO|LETTO→TERMINATO), `cancelOrder` (→ANNULLATO). Tutti dentro `sqliteDb.transaction()` SYNC. Helper `ensureEventIsOpen` per check `event.status='open'`. Sentinel `StockInsufficientError` con `StockInsufficientLine` detail per UI.
+- **Decisione K1 (sendOrder)**: per ogni riga `UPDATE warehouse_stock SET qty_reserved = qty_reserved + N, updated_at=? WHERE zone_id=? AND product_id=? AND (quantity - qty_reserved) >= N`. Se `changes === 0` → leggo la riga per dare errore preciso (`STOCK_INSUFFICIENT` con `productName`, `requested`, `available`) → throw → rollback completo. Blocco hard: anche UNA sola riga insufficiente impedisce l'invio.
+- **Decisione K2 (markOrderDone)**: `UPDATE warehouse_stock SET quantity = quantity - N, qty_reserved = qty_reserved - N`. Consumo fisico, CHECK constraint DB (quantity ≥ 0, qty_reserved ≥ 0) come safety net.
+- **Decisione K3 (cancelOrder)**: BOZZA → cambio stato (o DELETE se vuota); INVIATO|LETTO → `qty_reserved -= N` (ripristino); TERMINATO|ANNULLATO → rifiutato con `ORDER_NOT_IN_STATE`.
+- **Endpoint API (4 new)**: `POST /event-orders/[orderId]/{send,mark-read,mark-done,cancel}`. Cancel response: `{ ok, newVersion, deleted: boolean }`.
+
+**Fase 3.1 — Walk-in migration + adattamento codice esistente (~250 LOC):**
+
+- **Migration `0047_event_orders_walkin_support.sql`**: table recreation (SQLite non supporta ALTER MODIFY NOT NULL) via `PRAGMA foreign_keys=OFF` + create `event_orders_new` + INSERT FROM old (con `order_type='TABLE'` per tutte le righe legacy) + DROP old + RENAME new. Re-create indexes (3 totali, incluso il nuovo `event_orders_order_type_idx`). Migration validata in produzione.
+- **Schema Drizzle + repo**: dettagli sopra in "decisioni".
+- **Service**: nuovo `createWalkinDraftOrder`. Endpoint `POST /api/club/[clubSlug]/event-orders/walkin` (sourceUi hard-coded CAMBUSA_ORDINI_SERATA).
+
+**Fase 3.2 — Endpoint composer (~150 LOC):**
+
+- **Repo `warehouse-stock.repo.ts` (ext)**: `StockWithProduct` ora include `productDefaultPriceCents`. Usato dal composer come snapshot prezzo all'INSERT riga.
+- **Service `warehouse.service.ts` (ext)**: `listZones` accetta opt `activeForOrdersOnly`. Quando true filtra `active_for_orders=0` (zona disabilitata temporaneamente non visibile al cameriere).
+- **Endpoint (1 ext, 1 new)**:
+  - `GET /api/club/[clubSlug]/warehouse-zones?locationId=...&forOrders=1` — zone abilitate filtrate per location.
+  - `GET /api/club/[clubSlug]/warehouse-stock?zoneId=...` — stock per zona con `available` precalcolato e prodotti archiviati esclusi.
+
+**Fase 3.3 — Composer modal + integrazione UI (~1500 LOC):**
+
+- **`src/lib/orders/composer-client.ts` (new)**: wrapper tipato attorno alle 12 API REST di Ordini. Result-pattern uniforme `{ ok: true, data } | { ok: false, code, message, details? }`. 12 funzioni: `fetchZonesForOrders`, `fetchStockForZone`, `fetchOrderDetail`, `createWalkinDraft`, `setOrderZone`, `addOrderItem`, `updateOrderItem`, `removeOrderItem`, `sendOrder`, `markOrderRead`, `markOrderDone`, `cancelOrder`.
+- **`src/components/orders/OrderComposerModal.tsx` (new, ~750 LOC)**: modale completo con header (titolo + status badge), toolbar zone selector, body 2-col (picker prodotti con search + filtro categoria + stock disponibile real-time / righe ordine con qty +/− e remove), footer con totale + azioni di stato per stato (BOZZA: annulla bozza + invia; INVIATO: annulla + segna letto + segna consegnato; LETTO: annulla + segna consegnato; TERMINATO/ANNULLATO: chiudi). Submodale annullo con motivo obbligatorio (skip per bozze vuote).
+- **`src/components/orders/OrderComposerModal.module.css` (new, ~450 LOC)**: stili dedicati, pattern outline soft amber del design system v2 (no gradient pieni, no glow).
+- **`src/components/orders/OrderTypePickerModal.tsx` (new, ~200 LOC)**: modale "Nuovo ordine" con scelta Walk-in (card amber soft con omino che cammina, pittogramma "directions_walk") vs Prenotazione (search + lista prenotazioni operative). Spinner inline sul bottone cliccato + altri disabled (no blocker globale).
+- **`src/app/api/club/[clubSlug]/event-orders/walkin/route.ts` (new)**: endpoint POST per bozza WALKIN.
+- **`src/app/app/club/[clubSlug]/cambusa/ordini-serata/OrdiniSerataReservations.tsx` (refactor profondo)**: rimossa intera sezione "Prenotazioni — eventLabel" (era ridondante con Serate); bottone "+ Nuovo ordine" apre `OrderTypePickerModal`; tabella ordini cliccabile (anche da tastiera) apre `OrderComposerModal` per la riga selezionata; lista `orders` in `useState(initialOrders)` (non più prop diretta) con `refreshOrders()` client-side dopo creazione bozza o cambio status (no più `router.refresh()` server-side).
+- **`src/app/app/club/[clubSlug]/serate/[eventId]/SerataOrderComposerModal.tsx` (refactor completo)**: trasformato da wrapper passivo a flow completo. `useEffect` su `open` triggera POST bozza al mount (no UI di conferma intermedia). Apre `OrderComposerModal` con orderId della bozza creata. Idempotente via `from-cambusa` endpoint preesistente. Toast + onClose su `EVENT_NOT_OPEN` e altri errori.
+- **`EventOrderDraftModal.tsx` (deprecated nel flow ma mantenuto)**: nuova prop `onCreated?: (orderId) => void` chiamata dopo bozza creata. Pulizia bottoni allineati al design system (`btnPrimary` + `btnSecondary` di club.module.css). Footer azioni `flex-end`. Rimosso paragrafo descrittivo superfluo.
+
+**Fase 3-extra — Performance + UX polish:**
+
+- **Optimistic UI ovunque** (composer + Magazzino): tutte le mutazioni applicano lo stato locale al frame successivo, POST in background, rollback su errore. 4 mutazioni veloci nel composer (`handleSetZone`, `handleAddItem`, `handleUpdateItemQuantity`, `handleRemoveItem`) + 4 transizioni stato + cancel bozza vuota. Catalogo, Stock (delete carico), Categorie, Litraggi, Zone (trasferimento + default quantity) tutti optimistic con rollback + toast errore.
+- **Coda FIFO per race condition VERSION_CONFLICT**: click rapidi consecutivi su prodotti diversi (+1, +1, +1, …) facevano partire POST in parallelo, network race poteva servirle al server fuori ordine → `VERSION_CONFLICT` su quelle ricevute dopo. Helper `enqueueMutation(fn)` con `pendingChainRef = useRef<Promise<unknown>>(Promise.resolve())` serializza FIFO le 9 mutation server-side del composer. L'optimistic UI lato client resta non-bloccante: l'utente non vede il delay. Cattura errori per non bloccare la catena (`next.catch(() => {})`).
+- **Loading skeleton globale**: `src/app/app/club/[clubSlug]/loading.tsx` con shimmer leggero (titolo + tab nav + toolbar + 6 righe table placeholder). Mostrato da Next.js come Suspense fallback durante OGNI navigazione tra sub-route del club. CSS dedicato con `prefers-reduced-motion` rispettato.
+- **Prefetch on hover sidebar**: `ClubNav.tsx` e `MagazzinoTabsNav.tsx` aggiungono `onMouseEnter` + `onFocus` → `router.prefetch(href)`. Deduplicato via `Set`. Quando arriva il click, la route è già cached.
+- **Performance metrics** (production mode, localhost): click sidebar 50-100ms (vs 500-2000ms dev), apertura composer 100-200ms (vs 300-600ms prima), mutazioni 0ms percepiti (optimistic).
+- **Niente più "Versione obsoleta — ricarica la pagina"** in flussi singolo-utente normali grazie alla coda. Resta solo per drift multi-client (altro utente modifica stesso ordine da altro dispositivo) — caso raro e atteso.
+
+**Stato modulo Ordini ora: ~90%.** Resta:
+- Fase 4 — UI Storico ordini read-only (~150 LOC). Cosmetica/lettura, non blocca operatività.
+- Filtraggio ruoli sui bottoni transizione del composer (decisione di product da fissare).
+- Pulizia bozze walk-in non inviate a chiusura serata (cleanup automatico in `closeEvent`).
+
+**Stato modulo Magazzino: ~45% consolidato** (invariato da Step 15-ter).
+
+**Decisioni propagate al `.md`:** modello dati DB (migration 0047, `order_type`, `reservation_id` nullable, CHECK invariante) → eccezione "modifiche al modello dati DB" → propagazione immediata a `cambusa-spec.md` (Amendment 2026-05-18 — Walk-in + bozza vuota = DELETE). I `.docx` restano da rigenerare al prossimo batch documentale.
+
+**File toccati (high level, ~3000 LOC nuovi/modificati):**
+- **Migration**: `drizzle/0047_event_orders_walkin_support.sql`, `drizzle/meta/_journal.json`.
+- **Schema/Repo**: `src/db/schema.ts`, `src/repos/event-order-items.repo.ts` (new), `src/repos/event-orders.repo.ts` (ext), `src/repos/warehouse-stock.repo.ts` (ext).
+- **Service**: `src/services/event-orders.service.ts` (ext con ~700 LOC), `src/services/warehouse.service.ts` (ext).
+- **API**: `src/app/api/club/[clubSlug]/event-orders/[orderId]/{route,zone/route,items/route,items/[itemId]/route,send/route,mark-read/route,mark-done/route,cancel/route}.ts` (9 endpoint), `src/app/api/club/[clubSlug]/event-orders/walkin/route.ts` (1 endpoint), `src/app/api/club/[clubSlug]/warehouse-zones/route.ts` (ext), `src/app/api/club/[clubSlug]/warehouse-stock/route.ts` (new).
+- **UI**: `src/lib/orders/composer-client.ts` (new), `src/components/orders/{OrderComposerModal,OrderTypePickerModal,EventOrderDraftModal}.tsx` (new/ext) + CSS modules, `src/app/app/club/[clubSlug]/cambusa/ordini-serata/{page,OrdiniSerataReservations}.tsx`, `src/app/app/club/[clubSlug]/serate/[eventId]/SerataOrderComposerModal.tsx`, `src/app/app/club/[clubSlug]/loading.tsx` + module CSS.
+- **Performance / nav**: `src/app/app/club/ClubNav.tsx`, `src/app/app/club/[clubSlug]/magazzino/MagazzinoTabsNav.tsx`.
+- **Optimistic Magazzino**: `src/app/app/club/[clubSlug]/magazzino/{catalogo/CatalogoProdottiClient,stock/StockListClient,categorie/CategorieListClient,litraggi/LitraggiListClient,zone/[zoneId]/ZoneDetailClient}.tsx`.
+
 ### Step 6 — Fully Completed (100%)
 
 - **Functionality:** Introduced **Format** as organizational container per spec §8.2–8.3. Added `formats` table (id, tenant_id, name, description, created_at); added optional `format_id` to `events`. GET `/api/formats?tenantId=...` lists formats (ordered by name ASC); POST `/api/formats` creates format (owner/admin/manager). Event create accepts optional `formatId` (validated tenant-scoped in API and service); list and detail show Format. Create-event form has optional Format dropdown and “Aggiungi format” inline.

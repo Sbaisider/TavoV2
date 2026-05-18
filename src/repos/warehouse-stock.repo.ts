@@ -1,5 +1,5 @@
 import { db, sqliteDb } from "@/db";
-import { warehouseStock, products } from "@/db/schema";
+import { warehouseStock, warehouseZones, products } from "@/db/schema";
 import { eq, and, asc, sql } from "drizzle-orm";
 import type { WarehouseStock, Product } from "@/db/schema";
 
@@ -10,6 +10,8 @@ export type StockWithProduct = WarehouseStock & {
   productImageUrl: string | null;
   productVolumeLabel: string | null;
   productActive: boolean;
+  /** Snapshot prezzo unitario in centesimi: usato dal composer ordini per congelare unit_price_cents_snapshot all'INSERT riga. */
+  productDefaultPriceCents: number;
 };
 
 /**
@@ -32,6 +34,7 @@ export async function listByZoneId(zoneId: string): Promise<StockWithProduct[]> 
       productImageUrl: products.imageUrl,
       productVolumeLabel: products.volumeLabel,
       productActive: products.active,
+      productDefaultPriceCents: products.defaultPriceCents,
     })
     .from(warehouseStock)
     .innerJoin(products, eq(warehouseStock.productId, products.id))
@@ -191,6 +194,57 @@ export async function getTotalQuantitiesByTenant(tenantId: string): Promise<Map<
   const map = new Map<string, number>();
   for (const r of rows) {
     map.set(r.productId, Number(r.total) || 0);
+  }
+  return map;
+}
+
+/**
+ * Aggrega le quantità per (prodotto, zona) per tutto il tenant. Ritorna una Map
+ * da productId → array di righe { zoneId, zoneName, isMainWarehouse, quantity }.
+ *
+ * Usato dalla pagina Catalogo per mostrare il breakdown per zona nella colonna
+ * "Quantità" (Magazzino centrale + altre zone).
+ *
+ * Ordine all'interno di ogni array: magazzino centrale per primo, poi le altre
+ * zone ordinate per sortOrder e nome.
+ */
+export async function getQuantitiesByProductByZone(
+  tenantId: string
+): Promise<
+  Map<string, Array<{ zoneId: string; zoneName: string; isMainWarehouse: boolean; quantity: number }>>
+> {
+  const rows = await db
+    .select({
+      productId: warehouseStock.productId,
+      zoneId: warehouseStock.zoneId,
+      zoneName: warehouseZones.name,
+      isMainWarehouse: warehouseZones.isMainWarehouse,
+      quantity: warehouseStock.quantity,
+      sortOrder: warehouseZones.sortOrder,
+    })
+    .from(warehouseStock)
+    .innerJoin(warehouseZones, eq(warehouseStock.zoneId, warehouseZones.id))
+    .where(eq(warehouseStock.tenantId, tenantId))
+    .orderBy(
+      // Magazzino centrale primo (is_main_warehouse desc), poi sortOrder, poi nome
+      sql`${warehouseZones.isMainWarehouse} DESC`,
+      asc(warehouseZones.sortOrder),
+      asc(warehouseZones.name)
+    );
+
+  const map = new Map<
+    string,
+    Array<{ zoneId: string; zoneName: string; isMainWarehouse: boolean; quantity: number }>
+  >();
+  for (const r of rows) {
+    const list = map.get(r.productId) ?? [];
+    list.push({
+      zoneId: r.zoneId,
+      zoneName: r.zoneName,
+      isMainWarehouse: Boolean(r.isMainWarehouse),
+      quantity: Number(r.quantity) || 0,
+    });
+    map.set(r.productId, list);
   }
   return map;
 }

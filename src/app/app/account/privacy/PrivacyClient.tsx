@@ -118,7 +118,7 @@ export default function PrivacyClient({ isOauthOnly }: { isOauthOnly: boolean })
         <h1 className={styles.contentTitle}>Privacy e gestione dei tuoi dati</h1>
         <p className={styles.contentLead}>
           Esporta i tuoi dati in formato JSON o elimina l&apos;account in modo definitivo.
-          L&apos;eliminazione disabilita il tuo accesso e nasconde i dati personali; per richieste GDPR scrivi a hello@tavo.app.
+          L&apos;eliminazione disabilita il tuo accesso e nasconde i dati personali; per richieste GDPR scrivi a info@tavoclub.it.
         </p>
       </header>
 

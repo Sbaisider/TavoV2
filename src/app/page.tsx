@@ -3,9 +3,11 @@ import { Logo } from "@/ui/brand/Logo";
 import { HomeDashboardDemo } from "@/app/components/HomeDashboardDemo";
 import { ModulesPlayground } from "@/app/components/ModulesPlayground";
 import { AmbientBackground } from "@/app/components/AmbientBackground";
+import { isPrivilegedViewer } from "@/lib/preview";
 import styles from "./home.module.css";
 
-export default function HomePage() {
+export default async function HomePage() {
+  const isPriv = await isPrivilegedViewer();
   return (
     <div className={styles.shell}>
       <AmbientBackground />
@@ -28,13 +30,9 @@ export default function HomePage() {
           </Link>
           <div className="nav-center">
             <Link href="/servizi" className="nav-link">Servizi</Link>
-            <Link href="/discoteche" className="nav-link">Discoteche</Link>
-            <Link href="/prezzi" className="nav-link">Prezzi</Link>
+            <Link href="/contatti" className="nav-link">Contatti</Link>
           </div>
-          <div className="nav-right" style={{ display: "inline-flex", alignItems: "center", gap: "var(--space-3)" }}>
-            <Link href="/registrati" className="nav-link">Registrati</Link>
-            <Link href="/accedi" className="nav-btn">Accedi</Link>
-          </div>
+          <div className="nav-right" aria-hidden />
         </nav>
       </header>
 
@@ -55,16 +53,16 @@ export default function HomePage() {
 
               <p className={styles.heroLead}>
                 Niente fogli Excel passati su WhatsApp, niente &laquo;te lo confermo dopo&raquo;,
-                niente tavoli prenotati due volte. Tavò unisce eventi, liste PR, tavoli e
-                cambusa in un&apos;unica console multi-tenant.
+                niente tavoli prenotati due volte. Tavò unisce eventi, liste PR, tavoli, ordini
+                e magazzino in un&apos;unica console multi-tenant.
               </p>
 
               <div className={styles.heroCtas}>
-                <Link href="/registrati" className="btn-cta btn-cta-primary">
-                  Affilia il tuo locale →
+                <Link href="/contatti" className="btn-cta btn-cta-primary">
+                  Parla con noi →
                 </Link>
-                <Link href="/discoteche" className="btn-cta">
-                  Esplora le discoteche
+                <Link href="/servizi" className="btn-cta">
+                  Scopri i servizi
                 </Link>
               </div>
             </div>
@@ -134,37 +132,39 @@ export default function HomePage() {
           </div>
         </section>
 
-        <section className="section-sm">
-          <div className="container">
-            <div className={styles.sectionHead}>
-              <span className={styles.sectionHeadEyebrow}>Dove gira</span>
-              <h2 className={styles.sectionHeadTitle}>Web oggi. Tutto il resto in arrivo.</h2>
-            </div>
+        {isPriv ? (
+          <section className="section-sm">
+            <div className="container">
+              <div className={styles.sectionHead}>
+                <span className={styles.sectionHeadEyebrow}>Dove gira</span>
+                <h2 className={styles.sectionHeadTitle}>Web oggi. Tutto il resto in arrivo.</h2>
+              </div>
 
-            <div className={styles.platformRow}>
-              <div className={`${styles.platformChip} ${styles.platformChipActive}`}>
-                <span className={styles.platformDot} aria-hidden />
-                Web
-                <span className={styles.platformStatus}>Disponibile</span>
-              </div>
-              <div className={styles.platformChip}>
-                <span className={styles.platformDotIdle} aria-hidden />
-                Desktop
-                <span className={styles.platformStatusIdle}>In arrivo</span>
-              </div>
-              <div className={styles.platformChip}>
-                <span className={styles.platformDotIdle} aria-hidden />
-                iOS
-                <span className={styles.platformStatusIdle}>In arrivo</span>
-              </div>
-              <div className={styles.platformChip}>
-                <span className={styles.platformDotIdle} aria-hidden />
-                Android
-                <span className={styles.platformStatusIdle}>In arrivo</span>
+              <div className={styles.platformRow}>
+                <div className={`${styles.platformChip} ${styles.platformChipActive}`}>
+                  <span className={styles.platformDot} aria-hidden />
+                  Web
+                  <span className={styles.platformStatus}>Disponibile</span>
+                </div>
+                <div className={styles.platformChip}>
+                  <span className={styles.platformDotIdle} aria-hidden />
+                  Desktop
+                  <span className={styles.platformStatusIdle}>In arrivo</span>
+                </div>
+                <div className={styles.platformChip}>
+                  <span className={styles.platformDotIdle} aria-hidden />
+                  iOS
+                  <span className={styles.platformStatusIdle}>In arrivo</span>
+                </div>
+                <div className={styles.platformChip}>
+                  <span className={styles.platformDotIdle} aria-hidden />
+                  Android
+                  <span className={styles.platformStatusIdle}>In arrivo</span>
+                </div>
               </div>
             </div>
-          </div>
-        </section>
+          </section>
+        ) : null}
 
         <section className="section-sm">
           <div className="container">
@@ -176,18 +176,19 @@ export default function HomePage() {
                 Smetti di rincorrere la serata. Inizia a gestirla.
               </h2>
               <p className={styles.ctaLead}>
-                Affilia il tuo locale o esplora chi è già su Tavò. La registrazione
-                è gratuita; la richiesta passa dal team prima di approvarla.
+                Stiamo selezionando i primi club partner. Scrivici per capire come
+                funziona, valutare l&apos;affiliazione o entrare in lista d&apos;attesa.
               </p>
               <div className={styles.heroCtas} style={{ marginTop: "var(--space-6)" }}>
-                <Link href="/registrati" className="btn-cta btn-cta-primary">
-                  Affilia il tuo locale →
+                <Link href="/contatti" className="btn-cta btn-cta-primary">
+                  Parla con noi →
                 </Link>
               </div>
             </div>
           </div>
         </section>
 
+        {isPriv ? (
         <footer className={styles.footer}>
           <div className="container">
             <div className={styles.footerGrid}>
@@ -214,21 +215,18 @@ export default function HomePage() {
               <div className={styles.footerCol}>
                 <h4 className={styles.footerColTitle}>Prodotto</h4>
                 <Link href="/servizi" className={styles.footerLink}>Servizi</Link>
-                <Link href="/prezzi" className={styles.footerLink}>Prezzi</Link>
-                <Link href="/discoteche" className={styles.footerLink}>Discoteche</Link>
-                <Link href="/registrati" className={styles.footerLink}>Affilia il tuo locale</Link>
+                <Link href="/contatti" className={styles.footerLink}>Contatti</Link>
               </div>
 
               <div className={styles.footerCol}>
-                <h4 className={styles.footerColTitle}>Account</h4>
-                <Link href="/accedi" className={styles.footerLink}>Accedi</Link>
-                <Link href="/registrati" className={styles.footerLink}>Registrati</Link>
-                <Link href="/impostazioni/aspetto" className={styles.footerLink}>Impostazioni</Link>
+                <h4 className={styles.footerColTitle}>Legale</h4>
+                <Link href="/privacy" className={styles.footerLink}>Privacy</Link>
+                <Link href="/termini" className={styles.footerLink}>Termini</Link>
               </div>
 
               <div className={styles.footerCol}>
                 <h4 className={styles.footerColTitle}>Contatti</h4>
-                <a href="mailto:hello@tavo.app" className={styles.footerLink}>hello@tavo.app</a>
+                <a href="mailto:info@tavoclub.it" className={styles.footerLink}>info@tavoclub.it</a>
                 <span className={styles.footerLinkMuted}>Roma, Italia</span>
                 <span className={styles.footerLinkMuted}>P.IVA · in registrazione</span>
               </div>
@@ -240,6 +238,7 @@ export default function HomePage() {
             </div>
           </div>
         </footer>
+        ) : null}
       </main>
     </div>
   );

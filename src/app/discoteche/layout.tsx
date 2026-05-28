@@ -70,7 +70,7 @@ export default function DiscotecheLayout({ children }: { children: React.ReactNo
               </div>
               <div className={home.footerCol}>
                 <h4 className={home.footerColTitle}>Contatti</h4>
-                <a href="mailto:hello@tavo.app" className={home.footerLink}>hello@tavo.app</a>
+                <a href="mailto:info@tavoclub.it" className={home.footerLink}>info@tavoclub.it</a>
                 <span className={home.footerLinkMuted}>Roma, Italia</span>
               </div>
             </div>

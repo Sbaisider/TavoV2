@@ -86,6 +86,12 @@ export async function POST(
     description: typeof rec.description === "string" ? rec.description : null,
     volumeLabel: typeof rec.volumeLabel === "string" ? rec.volumeLabel : null,
     notes: typeof rec.notes === "string" ? rec.notes : null,
+    packSize:
+      typeof rec.packSize === "number"
+        ? rec.packSize
+        : rec.packSize === null
+        ? null
+        : undefined,
   });
 
   if (!result.ok) {

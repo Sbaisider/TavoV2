@@ -38,6 +38,8 @@ type FormState = {
   name: string;
   category: string;
   volumeLabel: string;
+  /** Stringa (per via dell'input HTML); vuota = null = prodotto singolo. */
+  packSize: string;
   description: string;
   notes: string;
 };
@@ -48,6 +50,7 @@ const EMPTY_FORM: FormState = {
   name: "",
   category: "",
   volumeLabel: "",
+  packSize: "",
   description: "",
   notes: "",
 };
@@ -165,6 +168,7 @@ export function CatalogoProdottiClient({
       name: p.name,
       category: p.category,
       volumeLabel: p.volumeLabel ?? "",
+      packSize: p.packSize != null ? String(p.packSize) : "",
       description: p.description ?? "",
       notes: p.notes ?? "",
     });
@@ -222,11 +226,24 @@ export function CatalogoProdottiClient({
       setFormError("Il nome non può superare 120 caratteri");
       return;
     }
+    // packSize: stringa vuota → null (prodotto singolo). Numero positivo → int. Altro → errore inline.
+    let packSizeValue: number | null = null;
+    const packTrim = form.packSize.trim();
+    if (packTrim.length > 0) {
+      const n = Number(packTrim);
+      if (!Number.isInteger(n) || n < 1 || n > 10_000) {
+        setFormError("Pezzi per cassa: inserisci un numero intero tra 1 e 10000 (oppure lascia vuoto)");
+        return;
+      }
+      packSizeValue = n;
+    }
+
     const payload = {
       name: trimmedName,
       category: form.category,
       description: form.description.trim() || null,
       volumeLabel: form.volumeLabel.trim() || null,
+      packSize: packSizeValue,
       notes: form.notes.trim() || null,
     };
 
@@ -631,6 +648,25 @@ export function CatalogoProdottiClient({
                   </label>
                 </div>
 
+                <label className={styles.modalField}>
+                  <span className={styles.modalFieldLabel}>Pezzi per cassa (opz.)</span>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    pattern="[0-9]*"
+                    className={styles.modalFieldInput}
+                    placeholder="Es. 24 per Red Bull in cassa"
+                    value={form.packSize}
+                    onChange={(e) =>
+                      setForm((f) => ({ ...f, packSize: e.target.value.replace(/[^\d]/g, "") }))
+                    }
+                    maxLength={5}
+                  />
+                  <span className={styles.modalFieldHint}>
+                    Lascia vuoto se il prodotto è venduto singolarmente. Quando una bolla arriva
+                    in CT (cassa), il magazzino calcolerà quantità × pezzi per cassa.
+                  </span>
+                </label>
 
                 <label className={styles.modalField}>
                   <span className={styles.modalFieldLabel}>Descrizione (visibile al cliente)</span>

@@ -65,6 +65,14 @@ export async function PATCH(
   if (rec.notes !== undefined) {
     patch.notes = typeof rec.notes === "string" ? rec.notes : null;
   }
+  if (rec.packSize !== undefined) {
+    patch.packSize =
+      typeof rec.packSize === "number"
+        ? rec.packSize
+        : rec.packSize === null
+        ? null
+        : NaN; // farà fallire la validazione service-side con messaggio chiaro
+  }
 
   const result = await productsService.updateProduct(tenant.id, productId, patch);
   if (!result.ok) {

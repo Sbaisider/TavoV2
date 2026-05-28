@@ -32,7 +32,7 @@ export default function TerminiPage() {
           locali, eventi, tavoli e liste PR.
         </p>
         <p className={styles.legalUpdated}>
-          <strong>Ultimo aggiornamento:</strong> 8 maggio 2026 · <strong>In vigore dal:</strong> giorno della pubblicazione su tavo.app
+          <strong>Ultimo aggiornamento:</strong> 8 maggio 2026 · <strong>In vigore dal:</strong> giorno della pubblicazione su tavoclub.it
         </p>
       </header>
 
@@ -64,7 +64,7 @@ export default function TerminiPage() {
           Tavò è una piattaforma SaaS che fornisce strumenti operativi per la gestione di discoteche e
           locali notturni: anagrafica del locale, sedi e piantine, eventi, prenotazioni tavoli, liste PR,
           ordini di sala, magazzino e analitiche. Tavò è erogato tramite il sito{" "}
-          <a href="https://tavo.app" target="_blank" rel="noopener noreferrer">tavo.app</a> e relative
+          <a href="https://tavoclub.it" target="_blank" rel="noopener noreferrer">tavoclub.it</a> e relative
           applicazioni mobile e desktop.
         </p>
         <p className={styles.legalP}>
@@ -254,7 +254,7 @@ export default function TerminiPage() {
         </h2>
         <p className={styles.legalP}>
           Per domande sui Termini scrivi a{" "}
-          <a href="mailto:hello@tavo.app">hello@tavo.app</a>.
+          <a href="mailto:info@tavoclub.it">info@tavoclub.it</a>.
         </p>
       </section>
 

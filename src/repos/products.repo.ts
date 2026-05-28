@@ -11,10 +11,11 @@ export type InsertProduct = Pick<
   volumeLabel?: string | null;
   notes?: string | null;
   imageUrl?: string | null;
+  packSize?: number | null;
 };
 
 export type ProductPatch = Partial<
-  Pick<Product, "name" | "category" | "defaultPriceCents" | "sortOrder" | "description" | "volumeLabel" | "notes" | "imageUrl">
+  Pick<Product, "name" | "category" | "defaultPriceCents" | "sortOrder" | "description" | "volumeLabel" | "notes" | "imageUrl" | "packSize">
 >;
 
 /** List prodotti del tenant. Ordinati per sortOrder ASC, poi name ASC. */
@@ -69,6 +70,7 @@ export async function insertProduct(data: InsertProduct & { active?: boolean }):
     defaultPriceCents: data.defaultPriceCents,
     description: data.description ?? null,
     volumeLabel: data.volumeLabel ?? null,
+    packSize: data.packSize ?? null,
     notes: data.notes ?? null,
     imageUrl: data.imageUrl ?? null,
     active: data.active ?? true,
@@ -91,6 +93,7 @@ export async function updateProduct(
   if (patch.sortOrder !== undefined) set.sortOrder = patch.sortOrder;
   if (patch.description !== undefined) set.description = patch.description;
   if (patch.volumeLabel !== undefined) set.volumeLabel = patch.volumeLabel;
+  if (patch.packSize !== undefined) set.packSize = patch.packSize;
   if (patch.notes !== undefined) set.notes = patch.notes;
   if (patch.imageUrl !== undefined) set.imageUrl = patch.imageUrl;
   await db

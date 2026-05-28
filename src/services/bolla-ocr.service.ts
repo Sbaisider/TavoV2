@@ -62,6 +62,13 @@ const BollaLineSchema = z.object({
     .nullable()
     .optional()
     .default(null),
+  /**
+   * Pezzi per cassa/cartone se la riga lo specifica esplicitamente (es. "X 24",
+   * "DA 6", "x12"). Null se la riga non lo dice. Usato dal client per calcolare
+   * il totale pezzi quando il prodotto in catalogo non ha già un packSize di
+   * default. Esempio: "RED BULL CL.25 X 24 LAT" qty=10 unit=CT packSize=24 → 240.
+   */
+  packSize: z.number().int().positive().max(10000).nullable().optional().default(null),
   notes: z.string().trim().max(300).nullable().optional().default(null),
 });
 
@@ -96,6 +103,7 @@ Ricevi un'immagine di una bolla e devi restituire SOLO un JSON valido (niente te
       "rawName": "<descrizione esatta del prodotto come scritta sulla bolla>",
       "quantity": <numero unità: intero o decimale, mai stringa>,
       "unit": "<BT|CT|KG|L|PZ|CONF|SC oppure null se non chiaramente indicato>",
+      "packSize": <intero positivo se la descrizione esplicita pezzi/cassa, altrimenti null>,
       "notes": "<eventuale lotto/scadenza/note dalla riga o null>"
     }
   ],
@@ -106,6 +114,17 @@ Regole importanti:
 - "rawName" deve essere il testo della DESCRIZIONE COSÌ COM'È sulla bolla, senza riformattazioni, senza tradurre, senza espandere abbreviazioni (es. "GREYGOOSE VODKA 70CL" resta "GREYGOOSE VODKA 70CL").
 - "quantity" è la quantità nell'unità indicata sulla bolla. Se la riga dice "2 casse da 6 bottiglie", metti quantity=2 e unit="CT" (NON moltiplicare). Se non è chiaro, prendi il numero della colonna principale "Q.tà" / "Quantità" / "PZ" / "QT".
 - Le unità riconosciute: BT (bottiglie), CT (cassa/cartone), KG (peso), L (litri), PZ (pezzi singoli), CONF (confezione), SC (scatola). Se l'unità sulla bolla è diversa o assente, metti null.
+- "packSize" è il numero di pezzi/lattine/bottiglie SOLO se la descrizione del prodotto lo specifica esplicitamente con uno dei pattern:
+    "X 24" / "X24" / "x 24" / "x24"        → packSize=24
+    "DA 6" / "DA6" / "da 12"               → packSize=6, 12
+    "PER 12" / "CONF. 6" / "CT 24"         → packSize=12, 6, 24
+  Esempi:
+    "RED BULL CL.25 X 24 LAT"   → quantity=10, unit="CT", packSize=24
+    "BIRRA 33CL DA 6 BT"        → quantity=5,  unit="CT", packSize=6
+    "VODKA GREY GOOSE CL.70"    → quantity=6,  unit="BT", packSize=null  (singolo, no moltiplicatore)
+    "ERISTOFF LT.1"             → quantity=30, unit="BT", packSize=null
+  Se la riga NON contiene un moltiplicatore esplicito, packSize=null (verrà gestito dal catalogo o dall'utente).
+  NON inventare il packSize: meglio null che un numero sbagliato.
 - IGNORA: totali, subtotali, sconti, IVA, condizioni di pagamento, dati anagrafici del cliente, indirizzi, contatti, firme, scadenze fattura, dati trasporto/vettore.
 - ESTRAI: solo le righe della tabella prodotti.
 - Se l'immagine non è una bolla DDT o è completamente illeggibile, ritorna lines: [] con confidence: "low" e gli altri campi null.

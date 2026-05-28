@@ -11,6 +11,8 @@ type ProductLite = {
   category: string;
   volumeLabel: string | null;
   defaultPriceCents: number;
+  /** Pezzi per cassa/cartone se impostato (migration 0048). null = singolo. */
+  packSize: number | null;
 };
 
 type CategoryLite = { id: string; name: string };
@@ -38,7 +40,26 @@ type LineForm = {
   /** id del prodotto scelto quando kind="existing". Sentinel "__NEW__" mai persistito. */
   productId: string;
   newProduct: NewProductSubForm;
+  /**
+   * Quantità inserita dall'utente in unità di carico (es. "10" CT). Stringa per
+   * via dell'input HTML. Sempre intero ≥ 1 al submit.
+   */
   quantity: string;
+  /**
+   * Pezzi per cassa/cartone applicato a questa riga. Stringa (per input HTML),
+   * vuota = × 1 (singolo). Quando l'OCR estrae packSize dalla rawName oppure il
+   * prodotto in catalogo ha packSize impostato, lo pre-popoliamo qui.
+   * Il totale pezzi in magazzino = quantity × (packSize || 1).
+   */
+  packSize: string;
+  /**
+   * Score 0-100 del fuzzy match OCR quando la riga è stata pre-popolata da una
+   * bolla con un match probabile ma SOTTO la soglia di auto-select (80). Usato
+   * per mostrare il badge "Match probabile · X%" accanto al dropdown e
+   * suggerire all'utente di verificare. null = nessun match (riga manuale o
+   * match certo ≥ 80). Azzerato appena l'utente cambia selezione (conferma).
+   */
+  matchScore?: number | null;
 };
 
 type LoadForm = {
@@ -59,6 +80,7 @@ function newLine(initial?: Partial<LineForm>): LineForm {
     productId: initial?.productId ?? "",
     newProduct: initial?.newProduct ?? emptyNewProduct(),
     quantity: initial?.quantity ?? "1",
+    packSize: initial?.packSize ?? "",
   };
 }
 
@@ -208,6 +230,8 @@ export function StockListClient({
               : null,
           defaultPriceCents:
             typeof p.defaultPriceCents === "number" ? p.defaultPriceCents : 0,
+          packSize:
+            typeof p.packSize === "number" && p.packSize > 0 ? p.packSize : null,
         })
       );
       setProducts(mapped);
@@ -304,20 +328,38 @@ export function StockListClient({
   }
 
   function handleProductSelect(uid: string, value: string) {
+    // Qualsiasi cambio manuale azzera matchScore: l'utente ha visto/confermato il
+    // dropdown, il badge "Match probabile" non serve più (anche se sceglie lo stesso
+    // suggested già pre-selezionato — silenziarlo è il comportamento atteso).
     if (value === NEW_PRODUCT_SENTINEL) {
-      updateLine(uid, { kind: "new", productId: "" });
+      // "+ Crea nuovo prodotto": svuoto packSize (sarà definito sul prodotto in
+      // creazione, non sulla riga del carico).
+      updateLine(uid, { kind: "new", productId: "", matchScore: null, packSize: "" });
     } else {
-      updateLine(uid, { kind: "existing", productId: value });
+      // Cambio a un prodotto esistente: precompilo packSize dal catalogo se il
+      // prodotto ce l'ha. L'utente può comunque sovrascriverlo per questa bolla.
+      const catalogPack = products.find((p) => p.id === value)?.packSize ?? null;
+      updateLine(uid, {
+        kind: "existing",
+        productId: value,
+        matchScore: null,
+        packSize: catalogPack != null ? String(catalogPack) : "",
+      });
     }
   }
 
   /**
    * Trasforma la risposta OCR (BollaPreview estratta + fuzzy match) in un LoadForm
    * pronto per il modale. Logica per ogni riga estratta:
-   *   - matches[i].shouldAutoSelect (score ≥ 80) → kind="existing" con productId del suggested.
-   *   - altrimenti → kind="new" col rawName pre-compilato come nome prodotto. L'utente
-   *     può poi cambiare in dropdown se trova manualmente il match, oppure compilare
-   *     categoria/litraggio per crearlo davvero.
+   *   - match.suggested presente con score ≥ 80 (shouldAutoSelect) → kind="existing"
+   *     con productId del suggested, nessun badge (match considerato certo).
+   *   - match.suggested presente con score 40-79 → kind="existing" con productId del
+   *     suggested e matchScore salvato per mostrare badge "Match probabile · X%".
+   *     L'utente vede comunque il prodotto giusto pre-selezionato e può cambiarlo
+   *     se sbagliato. Risolve il caso italiano "ERISTOFF LT.1" → "Eristoff · 1L"
+   *     dove i tokens diversi abbassano lo score ma il match è giusto.
+   *   - nessun suggested (score < 40) → kind="new" col rawName pre-compilato come
+   *     nome prodotto. L'utente sceglierà categoria/litraggio prima del save.
    * Quantità: arrotondata a intero (i form attuali accettano solo interi ≥ 1).
    */
   function applyOcrToForm(ocr: OcrResponse) {
@@ -325,10 +367,26 @@ export function StockListClient({
       const match = ocr.matches[idx];
       const qtyInt = Math.max(1, Math.round(line.quantity));
       const baseQty = qtyInt.toString();
-      if (match?.shouldAutoSelect && match.suggested) {
-        return newLine({ productId: match.suggested.productId, quantity: baseQty });
+      // Pack size: priorità OCR > catalogo prodotto > vuoto.
+      // L'OCR vince perché la bolla specifica della singola consegna è autoritativa
+      // (es. una promo "X 12" anziché "X 24" standard). Se OCR non ha estratto,
+      // ricadiamo sul packSize del prodotto in catalogo.
+      const ocrPackSize = line.packSize ?? null;
+      if (match?.suggested) {
+        const catalogPack =
+          products.find((p) => p.id === match.suggested!.productId)?.packSize ?? null;
+        const effectivePack = ocrPackSize ?? catalogPack;
+        return {
+          uid: crypto.randomUUID(),
+          kind: "existing",
+          productId: match.suggested.productId,
+          newProduct: emptyNewProduct(),
+          quantity: baseQty,
+          packSize: effectivePack != null ? String(effectivePack) : "",
+          matchScore: match.shouldAutoSelect ? null : match.suggested.score,
+        } satisfies LineForm;
       }
-      // Nessun auto-match → riga in modalità "nuovo prodotto" con nome pre-compilato
+      // Nessun match utile → riga in modalità "nuovo prodotto" con nome pre-compilato
       // dal rawName dell'OCR. L'utente sceglierà categoria/litraggio prima del save.
       return {
         uid: crypto.randomUUID(),
@@ -340,6 +398,8 @@ export function StockListClient({
           volumeLabel: "",
         },
         quantity: baseQty,
+        packSize: ocrPackSize != null ? String(ocrPackSize) : "",
+        matchScore: null,
       } satisfies LineForm;
     });
 
@@ -406,12 +466,32 @@ export function StockListClient({
         setFormError(`${lineLabel}: quantità deve essere intero ≥ 1`);
         return;
       }
+      // Pack size: vuoto = × 1. Se presente, deve essere intero ≥ 1.
+      // Il totale pezzi inviato al server è quantity × packMultiplier
+      // (es. 10 CT × 24 lattine/cassa = 240 lattine in magazzino).
+      let packMultiplier = 1;
+      const packStr = line.packSize.trim();
+      if (packStr.length > 0) {
+        const p = Number.parseInt(packStr, 10);
+        if (!Number.isFinite(p) || p < 1) {
+          setFormError(`${lineLabel}: pezzi per cassa deve essere intero ≥ 1 (oppure vuoto)`);
+          return;
+        }
+        packMultiplier = p;
+      }
+      const totalPieces = qty * packMultiplier;
+      if (totalPieces > 1_000_000) {
+        // Limite di sanità: qty 10000 × pack 100 = 1M. Errore evita errori di battitura
+        // che riempirebbero il magazzino di milioni di pezzi per sbaglio.
+        setFormError(`${lineLabel}: totale pezzi (${totalPieces}) supera il limite di sanità`);
+        return;
+      }
       if (line.kind === "existing") {
         if (!line.productId) {
           setFormError(`${lineLabel}: seleziona un prodotto`);
           return;
         }
-        payloadLines.push({ kind: "existing", productId: line.productId, quantity: qty });
+        payloadLines.push({ kind: "existing", productId: line.productId, quantity: totalPieces });
       } else {
         const np = line.newProduct;
         const name = np.name.trim();
@@ -430,7 +510,7 @@ export function StockListClient({
             category: np.category,
             volumeLabel: np.volumeLabel.trim() || null,
           },
-          quantity: qty,
+          quantity: totalPieces,
         });
       }
     }
@@ -609,15 +689,17 @@ export function StockListClient({
         </div>
       ) : null}
 
-      {/* Modale Nuovo carico */}
+      {/* Modale Nuovo carico — chiusura SOLO via X in alto a destra.
+          Niente onClick={closeModal} sul backdrop: il form contiene dati estratti
+          dall'OCR + modifiche dell'utente, perderli per un click accidentale fuori
+          dal modale è una pessima UX. */}
       {showModal ? (
-        <div className={styles.modalBackdrop} onClick={closeModal} role="presentation">
+        <div className={styles.modalBackdrop} role="presentation">
           <div
             className={`${styles.modal} ${styles.modalLg}`}
             role="dialog"
             aria-modal="true"
             aria-label="Nuovo carico bolla"
-            onClick={(e) => e.stopPropagation()}
           >
             <div className={styles.modalHead}>
               <h2>
@@ -702,8 +784,11 @@ export function StockListClient({
                 ) : null}
               </div>
             ) : (
-              /* Step 2 — form classico (compilato a mano o pre-popolato da OCR) */
-              <form onSubmit={handleSubmit}>
+              /* Step 2 — form classico (compilato a mano o pre-popolato da OCR).
+                 className styles.modalForm propaga il vincolo flex di .modal al
+                 .modalBody interno: senza questa classe il <form> blocca la catena
+                 e .modalBody (overflow-y:auto) non scrolla — scrolla la pagina sotto. */
+              <form onSubmit={handleSubmit} className={styles.modalForm}>
               <div className={styles.modalBody}>
                 <div className={styles.modalFieldRow}>
                   <label className={styles.modalField}>
@@ -739,7 +824,17 @@ export function StockListClient({
                       <div key={line.uid} className={styles.stockLineRow}>
                         <div className={styles.stockLineMain}>
                           <label className={styles.stockLineProduct}>
-                            <span className={styles.stockLineLabel}>Prodotto #{idx + 1}</span>
+                            <span className={styles.stockLineLabelRow}>
+                              <span className={styles.stockLineLabel}>Prodotto #{idx + 1}</span>
+                              {line.matchScore != null ? (
+                                <span
+                                  className={styles.stockLineMatchBadge}
+                                  title="Match OCR sotto la soglia di certezza: controlla che sia il prodotto giusto"
+                                >
+                                  Match probabile · {line.matchScore}%
+                                </span>
+                              ) : null}
+                            </span>
                             <select
                               className={styles.modalFieldSelect}
                               value={isNew ? NEW_PRODUCT_SENTINEL : line.productId}
@@ -765,8 +860,34 @@ export function StockListClient({
                               pattern="[0-9]*"
                               className={styles.modalFieldInput}
                               value={line.quantity}
-                              onChange={(e) => updateLine(line.uid, { quantity: e.target.value })}
+                              onChange={(e) =>
+                                updateLine(line.uid, {
+                                  quantity: e.target.value.replace(/[^\d]/g, ""),
+                                })
+                              }
                               required
+                            />
+                          </label>
+                          <label className={styles.stockLineQty}>
+                            <span
+                              className={styles.stockLineLabel}
+                              title="Pezzi per cassa/cartone. Vuoto = prodotto singolo."
+                            >
+                              × Pezzi
+                            </span>
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              pattern="[0-9]*"
+                              className={styles.modalFieldInput}
+                              placeholder="× 1"
+                              value={line.packSize}
+                              onChange={(e) =>
+                                updateLine(line.uid, {
+                                  packSize: e.target.value.replace(/[^\d]/g, ""),
+                                })
+                              }
+                              maxLength={5}
                             />
                           </label>
                           {form.lines.length > 1 ? (
@@ -779,6 +900,18 @@ export function StockListClient({
                               ×
                             </button>
                           ) : null}
+                          {(() => {
+                            // Hint riepilogo solo se pack > 1: 10 × 24 = 240 pezzi totali in magazzino.
+                            const qN = Number.parseInt(line.quantity, 10);
+                            const pN = Number.parseInt(line.packSize, 10);
+                            if (!Number.isFinite(qN) || qN < 1) return null;
+                            if (!Number.isFinite(pN) || pN <= 1) return null;
+                            return (
+                              <div className={styles.stockLineTotalHint}>
+                                {qN} × {pN} = <strong>{qN * pN} pezzi</strong> in magazzino
+                              </div>
+                            );
+                          })()}
                         </div>
 
                         {isNew ? (

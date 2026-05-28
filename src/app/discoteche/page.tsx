@@ -13,22 +13,14 @@ export default function DiscotechePage() {
       <section className={home.hero} aria-labelledby="disc-title">
         <div className="container">
           <div className={home.heroInner}>
-            <span className={home.heroEyebrow}>
-              <span className={home.heroEyebrowDot} aria-hidden />
-              Directory pubblica
-            </span>
             <h1 id="disc-title" className={home.heroTitle}>
               Discoteche su Tavò.
             </h1>
-            <p className={home.heroLead}>
-              I club affiliati. Esplora locali ed eventi pubblici, cerca per data,
-              entra nelle loro liste PR.
-            </p>
           </div>
         </div>
       </section>
 
-      <section className="section-sm">
+      <section className="section-sm" style={{ paddingTop: 0 }}>
         <div className={`container ${styles.containerWide}`}>
           <DiscotecheClient />
         </div>

@@ -9,6 +9,8 @@ import {
   AuthError,
   AuthErrorCode,
 } from "@/services/auth.service";
+// SOFT_LAUNCH: rate limit
+import { rateLimit, getClientIp } from "@/lib/rate-limit";
 
 const bodySchema = z
   .object({
@@ -50,6 +52,28 @@ export async function POST(request: NextRequest) {
       { status: 400 }
     );
   }
+  // SOFT_LAUNCH: rate limit per challengeId — 5 tentativi/15min. I codici
+  // 2FA sono 6 cifre (10^6 combinazioni): senza questo limite un attaccante
+  // con un challengeId valido potrebbe brute-forzare il codice.
+  const rl2fa = rateLimit(`2fa:challenge:${parsed.data.challengeId}`, 5, 15 * 60_000);
+  if (!rl2fa.ok) {
+    return NextResponse.json(
+      jsonErrorStructured("RATE_LIMITED", "Troppi tentativi sul codice 2FA.", requestId),
+      { status: 429, headers: { "Retry-After": String(rl2fa.retryAfterSec) } }
+    );
+  }
+
+  // SOFT_LAUNCH: rate limit per IP — 10 tentativi/min. Anti spray su
+  // challengeId generati programmaticamente.
+  const ip = getClientIp(request.headers);
+  const rlIp = rateLimit(`2fa:ip:${ip}`, 10, 60_000);
+  if (!rlIp.ok) {
+    return NextResponse.json(
+      jsonErrorStructured("RATE_LIMITED", "Troppi tentativi. Riprova tra qualche istante.", requestId),
+      { status: 429, headers: { "Retry-After": String(rlIp.retryAfterSec) } }
+    );
+  }
+
   try {
     const result = await verify2faService(parsed.data);
     const ctx = readContext(request);

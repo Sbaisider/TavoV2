@@ -93,6 +93,20 @@
 
 html { scroll-behavior: smooth; }
 
+/* Selezione testo Tavò — amber #f5b921 con ink warm-dark per leggibilità.
+ * Sostituisce il blu browser-default ovunque (titoli, paragrafi, input, ecc.).
+ * Usa le CSS vars del design system, così segue la palette in caso di tweak.
+ * ::-moz-selection in regola separata: Firefox scarta tutto il selector list
+ * se ne incontra uno non riconosciuto, quindi NON unirli con virgola. */
+::selection {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+::-moz-selection {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
 body {
   margin: 0;
   background: var(--bg);

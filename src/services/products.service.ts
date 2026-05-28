@@ -43,6 +43,7 @@ const PRICE_MAX = 100_000_00; // €100.000 in centesimi: limite di sanità
 const DESCRIPTION_MAX = 500;
 const VOLUME_LABEL_MAX = 30;
 const NOTES_MAX = 1000;
+const PACK_SIZE_MAX = 10_000; // limite di sanità (bicchierini in cartoni grossi)
 
 function validateName(name: unknown): { ok: true; value: string } | { ok: false; message: string } {
   if (typeof name !== "string") return { ok: false, message: "Il nome è obbligatorio" };
@@ -89,6 +90,26 @@ function validateSortOrder(value: unknown): { ok: true; value: number } | { ok: 
 }
 
 /**
+ * Pezzi per cassa/cartone. Accetta null/undefined (→ null = singolo).
+ * Se passato, deve essere intero ≥ 1 e ≤ PACK_SIZE_MAX.
+ */
+function validatePackSize(
+  value: unknown
+): { ok: true; value: number | null } | { ok: false; message: string } {
+  if (value === undefined || value === null) return { ok: true, value: null };
+  if (typeof value !== "number" || !Number.isInteger(value)) {
+    return { ok: false, message: "I pezzi per cassa devono essere un numero intero" };
+  }
+  if (value < 1) {
+    return { ok: false, message: "I pezzi per cassa devono essere ≥ 1 (lascia vuoto per prodotto singolo)" };
+  }
+  if (value > PACK_SIZE_MAX) {
+    return { ok: false, message: `I pezzi per cassa non possono superare ${PACK_SIZE_MAX}` };
+  }
+  return { ok: true, value };
+}
+
+/**
  * Valida un campo testo opzionale (description/notes/volume_label).
  * Accetta string, null o undefined. Trim e ritorna null per stringhe vuote.
  */
@@ -123,6 +144,11 @@ export type CreateProductPayload = {
   description?: string | null;
   volumeLabel?: string | null;
   notes?: string | null;
+  /**
+   * Pezzi per cassa/cartone (opz.): null = singolo. Quando l'inventario arriva
+   * in CT, il carico calcola totale = quantity × packSize. Migration 0048.
+   */
+  packSize?: number | null;
 };
 
 export async function createProduct(
@@ -155,6 +181,9 @@ export async function createProduct(
   const notesV = validateOptionalText(payload.notes, "Le note", NOTES_MAX);
   if (!notesV.ok) return { ok: false, code: PRODUCT_ERROR_CODES.BAD_REQUEST, message: notesV.message };
 
+  const packV = validatePackSize(payload.packSize);
+  if (!packV.ok) return { ok: false, code: PRODUCT_ERROR_CODES.BAD_REQUEST, message: packV.message };
+
   const dup = await productsRepo.findActiveByNameAndTenantId(tenantId, nameV.value);
   if (dup) {
     return {
@@ -175,6 +204,7 @@ export async function createProduct(
     sortOrder: sortV.value,
     description: descV.value,
     volumeLabel: volV.value,
+    packSize: packV.value,
     notes: notesV.value,
     createdAt: now,
     updatedAt: now,
@@ -276,6 +306,12 @@ export async function updateProduct(
     const notesV = validateOptionalText(payload.notes, "Le note", NOTES_MAX);
     if (!notesV.ok) return { ok: false, code: PRODUCT_ERROR_CODES.BAD_REQUEST, message: notesV.message };
     patch.notes = notesV.value;
+  }
+
+  if (payload.packSize !== undefined) {
+    const packV = validatePackSize(payload.packSize);
+    if (!packV.ok) return { ok: false, code: PRODUCT_ERROR_CODES.BAD_REQUEST, message: packV.message };
+    patch.packSize = packV.value;
   }
 
   const now = new Date().toISOString();

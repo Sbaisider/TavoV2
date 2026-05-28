@@ -67,6 +67,7 @@ export default async function MagazzinoStockPage({ params }: Props) {
             category: p.category,
             volumeLabel: p.volumeLabel,
             defaultPriceCents: p.defaultPriceCents,
+            packSize: p.packSize,
           }))}
           categories={categories.map((c) => ({ id: c.id, name: c.name }))}
           volumes={volumes.map((v) => ({ id: v.id, label: v.label }))}

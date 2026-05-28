@@ -125,7 +125,7 @@ export default function PrezziPage() {
                     ))}
                   </ul>
                   <Link
-                    href={p.nome === "Enterprise" ? "mailto:hello@tavo.app" : "/registrati"}
+                    href={p.nome === "Enterprise" ? "mailto:info@tavoclub.it" : "/registrati"}
                     className={`btn-cta ${p.featured ? "btn-cta-primary" : ""}`}
                     style={{ width: "100%" }}
                   >
@@ -198,7 +198,7 @@ function Footer() {
           </div>
           <div className={styles.footerCol}>
             <h4 className={styles.footerColTitle}>Contatti</h4>
-            <a href="mailto:hello@tavo.app" className={styles.footerLink}>hello@tavo.app</a>
+            <a href="mailto:info@tavoclub.it" className={styles.footerLink}>info@tavoclub.it</a>
             <span className={styles.footerLinkMuted}>Roma, Italia</span>
           </div>
         </div>

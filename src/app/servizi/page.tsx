@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Logo } from "@/ui/brand/Logo";
 import { AmbientBackground } from "@/app/components/AmbientBackground";
 import { ServiziBook } from "@/app/components/ServiziBook";
+import { isPrivilegedViewer } from "@/lib/preview";
 import styles from "../home.module.css";
 
 export const metadata = {
@@ -9,7 +10,8 @@ export const metadata = {
   description: "Catalogo dei servizi erogati da Tavò.",
 };
 
-export default function ServiziPage() {
+export default async function ServiziPage() {
+  const isPriv = await isPrivilegedViewer();
   return (
     <div className={styles.shell}>
       <AmbientBackground />
@@ -22,13 +24,9 @@ export default function ServiziPage() {
           </Link>
           <div className="nav-center">
             <Link href="/servizi" className="nav-link" style={{ color: "var(--text)" }}>Servizi</Link>
-            <Link href="/discoteche" className="nav-link">Discoteche</Link>
-            <Link href="/prezzi" className="nav-link">Prezzi</Link>
+            <Link href="/contatti" className="nav-link">Contatti</Link>
           </div>
-          <div className="nav-right" style={{ display: "inline-flex", alignItems: "center", gap: "var(--space-3)" }}>
-            <Link href="/registrati" className="nav-link">Registrati</Link>
-            <Link href="/accedi" className="nav-btn">Accedi</Link>
-          </div>
+          <div className="nav-right" aria-hidden />
         </nav>
       </header>
 
@@ -47,7 +45,7 @@ export default function ServiziPage() {
           </div>
         </section>
 
-        <Footer />
+        {isPriv ? <Footer /> : null}
       </main>
     </div>
   );
@@ -74,19 +72,16 @@ function Footer() {
           <div className={styles.footerCol}>
             <h4 className={styles.footerColTitle}>Prodotto</h4>
             <Link href="/servizi" className={styles.footerLink}>Servizi</Link>
-            <Link href="/prezzi" className={styles.footerLink}>Prezzi</Link>
-            <Link href="/discoteche" className={styles.footerLink}>Discoteche</Link>
-            <Link href="/registrati" className={styles.footerLink}>Affilia il tuo locale</Link>
+            <Link href="/contatti" className={styles.footerLink}>Contatti</Link>
           </div>
           <div className={styles.footerCol}>
-            <h4 className={styles.footerColTitle}>Account</h4>
-            <Link href="/accedi" className={styles.footerLink}>Accedi</Link>
-            <Link href="/registrati" className={styles.footerLink}>Registrati</Link>
-            <Link href="/impostazioni/aspetto" className={styles.footerLink}>Impostazioni</Link>
+            <h4 className={styles.footerColTitle}>Legale</h4>
+            <Link href="/privacy" className={styles.footerLink}>Privacy</Link>
+            <Link href="/termini" className={styles.footerLink}>Termini</Link>
           </div>
           <div className={styles.footerCol}>
             <h4 className={styles.footerColTitle}>Contatti</h4>
-            <a href="mailto:hello@tavo.app" className={styles.footerLink}>hello@tavo.app</a>
+            <a href="mailto:info@tavoclub.it" className={styles.footerLink}>info@tavoclub.it</a>
             <span className={styles.footerLinkMuted}>Roma, Italia</span>
           </div>
         </div>

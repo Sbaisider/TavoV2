@@ -17,8 +17,7 @@ import {
 } from "../app/club/NavIcons";
 import styles from "../home.module.css";
 
-type StatoServ = "live" | "premium" | "roadmap";
-type Svc = { Icon: typeof IconTables; titolo: string; desc: string; stato?: StatoServ };
+type Svc = { Icon: typeof IconTables; titolo: string; desc: string };
 type Gruppo = { titolo: string; servizi: Svc[] };
 
 const PAGES: Gruppo[] = [
@@ -35,7 +34,7 @@ const PAGES: Gruppo[] = [
     titolo: "Struttura del locale",
     servizi: [
       { Icon: IconLocations, titolo: "Sedi multiple", desc: "Più sedi sotto lo stesso club; catalogo e piantina indipendenti." },
-      { Icon: IconFloorplan, titolo: "Piantina personalizzata", desc: "Disegnata sul tuo locale: zone, bancone, dancefloor.", stato: "premium" },
+      { Icon: IconFloorplan, titolo: "Piantina personalizzata", desc: "Disegnata sul tuo locale: zone, bancone, dancefloor." },
       { Icon: IconLayoutRequest, titolo: "Richiesta piantina", desc: "Inoltra al team la richiesta di disegno della piantina." },
       { Icon: IconCalendar, titolo: "Format & serate", desc: "Ricorrenze tematiche, visibilità pubblica o privata." },
     ],
@@ -45,15 +44,14 @@ const PAGES: Gruppo[] = [
     servizi: [
       { Icon: IconPR, titolo: "Liste PR per evento", desc: "Una lista per serata, conferma diretta dello staff." },
       { Icon: IconPR, titolo: "Campo PR sulla prenotazione", desc: "Sai chi ha portato chi: il PR è legato alla riga live." },
-      { Icon: IconReceipt, titolo: "Tavoli extra", desc: "Crei un tavolo dentro la serata senza toccare il catalogo." },
     ],
   },
   {
     titolo: "Magazzino & Bar",
     servizi: [
-      { Icon: IconWarehouse, titolo: "Magazzino post-serata", desc: "Riconciliazione consumi e carichi merci a fine serata.", stato: "roadmap" },
-      { Icon: IconReceipt, titolo: "Importa prodotti da bolla (OCR)", desc: "Carichi una foto della bolla o della fattura: l'OCR estrae prodotti e quantità, tu confermi prima dell'import in magazzino.", stato: "roadmap" },
-      { Icon: IconCambusa, titolo: "Gestione bar & scorte", desc: "Bar di default rinominabile, scorte separate dagli ordini.", stato: "roadmap" },
+      { Icon: IconWarehouse, titolo: "Magazzino post-serata", desc: "Riconciliazione consumi e carichi merci a fine serata." },
+      { Icon: IconReceipt, titolo: "Importa prodotti da bolla (OCR)", desc: "Carichi una foto della bolla o della fattura: l'OCR estrae prodotti e quantità, tu confermi prima dell'import in magazzino." },
+      { Icon: IconCambusa, titolo: "Gestione bar & scorte", desc: "Bar di default rinominabile, scorte separate dagli ordini." },
     ],
   },
   {
@@ -68,21 +66,10 @@ const PAGES: Gruppo[] = [
   {
     titolo: "Analisi",
     servizi: [
-      { Icon: IconAnalytics, titolo: "Analytics & KPI", desc: "Trend coperti, scontrino medio, tasso conferma in lista.", stato: "roadmap" },
+      { Icon: IconAnalytics, titolo: "Analytics & KPI", desc: "Trend coperti, scontrino medio, tasso conferma in lista." },
     ],
   },
 ];
-
-const STATO_LABEL: Record<StatoServ, string> = {
-  live: "Live",
-  premium: "Premium",
-  roadmap: "Presto",
-};
-const STATO_PILL: Record<StatoServ, string> = {
-  live: "pill-success",
-  premium: "pill-accent",
-  roadmap: "pill-neutral",
-};
 
 export function ServiziBook() {
   const [page, setPage] = useState(0);
@@ -133,9 +120,6 @@ export function ServiziBook() {
                       <span className={styles.servCardIcon} aria-hidden>
                         <s.Icon size={16} />
                       </span>
-                      {s.stato ? (
-                        <span className={`pill ${STATO_PILL[s.stato]}`}>{STATO_LABEL[s.stato]}</span>
-                      ) : null}
                     </div>
                     <h3 className={styles.bookCardTitle}>{s.titolo}</h3>
                     <p className={styles.bookCardDesc}>{s.desc}</p>

@@ -348,6 +348,12 @@ export const products = sqliteTable(
     description: text("description"),
     /** Litraggio/formato testo libero: "0.7L", "1.5L", "750ml", "33cl", "shot 4cl"… */
     volumeLabel: text("volume_label"),
+    /**
+     * Pezzi per cassa/cartone (opzionale). NULL = prodotto singolo (× 1). N>0 = quando
+     * arriva una bolla in CT, totale pezzi = quantity × pack_size. Migration 0048
+     * (2026-05-19). Esempio: Red Bull 25cl pack_size=24 → "10 CT" in bolla = 240 lattine.
+     */
+    packSize: integer("pack_size"),
     /** Note solo gestionali, non visibili in UI cameriere. */
     notes: text("notes"),
     /** Path relativo immagine prodotto (filesystem locale: /uploads/products/<uuid>.webp). */

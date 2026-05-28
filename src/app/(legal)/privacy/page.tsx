@@ -33,7 +33,7 @@ export default function PrivacyPage() {
           e del D.lgs. 196/2003 come novellato.
         </p>
         <p className={styles.legalUpdated}>
-          <strong>Ultimo aggiornamento:</strong> 8 maggio 2026 · <strong>In vigore dal:</strong> giorno della pubblicazione su tavo.app
+          <strong>Ultimo aggiornamento:</strong> 8 maggio 2026 · <strong>In vigore dal:</strong> giorno della pubblicazione su tavoclub.it
         </p>
       </header>
 
@@ -67,7 +67,7 @@ export default function PrivacyPage() {
           <span className={styles.legalEm}>Tavò</span> (società in costituzione; ragione sociale,
           P.IVA e sede saranno pubblicate al lancio commerciale). Per ogni richiesta puoi
           scrivere a{" "}
-          <a href="mailto:hello@tavo.app">hello@tavo.app</a>.
+          <a href="mailto:info@tavoclub.it">info@tavoclub.it</a>.
         </p>
         <p className={styles.legalP}>
           Nel rapporto con i locali affiliati, Tavò opera come{" "}
@@ -181,7 +181,7 @@ export default function PrivacyPage() {
               <Link href="/app/account/privacy">Account → Privacy e dati</Link>.</li>
           <li><span className={styles.legalEm}>Portabilità</span>: esportare i tuoi dati in formato JSON dal medesimo pannello.</li>
           <li><span className={styles.legalEm}>Opposizione e limitazione</span>: scrivendo a{" "}
-              <a href="mailto:privacy@tavo.app">privacy@tavo.app</a>.</li>
+              <a href="mailto:info@tavoclub.it">info@tavoclub.it</a>.</li>
           <li><span className={styles.legalEm}>Revoca del consenso</span>: in qualsiasi momento per le finalità basate sul consenso (es. marketing).</li>
           <li><span className={styles.legalEm}>Reclamo all&apos;Autorità Garante</span>: <a href="https://www.garanteprivacy.it" target="_blank" rel="noopener noreferrer">garanteprivacy.it</a>.</li>
         </ul>
@@ -253,7 +253,7 @@ export default function PrivacyPage() {
         <p className={styles.legalP}>
           Il servizio è rivolto a maggiorenni. Non raccogliamo consapevolmente dati di minori di 18
           anni. Se vieni a conoscenza che un minore ha creato un account, scrivi a{" "}
-          <a href="mailto:privacy@tavo.app">privacy@tavo.app</a> per la cancellazione.
+          <a href="mailto:info@tavoclub.it">info@tavoclub.it</a> per la cancellazione.
         </p>
       </section>
 
@@ -275,11 +275,11 @@ export default function PrivacyPage() {
         <p className={styles.legalP}>
           Per ogni richiesta legata al trattamento dei dati personali:
           <br />
-          <a href="mailto:privacy@tavo.app">privacy@tavo.app</a>
+          <a href="mailto:info@tavoclub.it">info@tavoclub.it</a>
         </p>
         <p className={styles.legalP}>
           Per richieste di natura generale:{" "}
-          <a href="mailto:hello@tavo.app">hello@tavo.app</a>
+          <a href="mailto:info@tavoclub.it">info@tavoclub.it</a>
         </p>
       </section>
 

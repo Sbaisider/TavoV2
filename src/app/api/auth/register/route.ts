@@ -3,6 +3,8 @@ import { z } from "zod";
 import { jsonSuccess, jsonErrorStructured, jsonError } from "@/lib/api-response";
 import { getOrCreateRequestId } from "@/lib/request-id";
 import { register as registerService, AuthError, AuthErrorCode } from "@/services/auth.service";
+// SOFT_LAUNCH: rate limit
+import { rateLimit, getClientIp } from "@/lib/rate-limit";
 
 export const runtime = "nodejs";
 
@@ -16,6 +18,17 @@ const bodySchema = z.object({
 
 export async function POST(request: NextRequest) {
   const requestId = getOrCreateRequestId(request.headers);
+
+  // SOFT_LAUNCH: rate limit per IP — 3 tentativi/min. Anti spam account.
+  const ip = getClientIp(request.headers);
+  const rlIp = rateLimit(`register:ip:${ip}`, 3, 60_000);
+  if (!rlIp.ok) {
+    return NextResponse.json(
+      jsonErrorStructured("RATE_LIMITED", "Troppi tentativi. Riprova tra qualche istante.", requestId),
+      { status: 429, headers: { "Retry-After": String(rlIp.retryAfterSec) } }
+    );
+  }
+
   let body: unknown;
   try {
     body = await request.json();

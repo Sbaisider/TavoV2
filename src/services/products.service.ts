@@ -130,9 +130,34 @@ function validateOptionalText(
 
 export async function listProducts(
   tenantId: string,
-  opts: { activeOnly?: boolean } = {}
+  opts: { activeOnly?: boolean; menuVisibleOnly?: boolean } = {}
 ): Promise<Product[]> {
   return productsRepo.listByTenantId(tenantId, opts);
+}
+
+/**
+ * Lista dei prodotti **in menù** del tenant (Ondata 2B), raggruppati per categoria.
+ * Filtra: active=true AND menuVisible=true. Ordinamento dentro ogni categoria
+ * = `sortOrder` ASC, poi `name` ASC (eredita da listByTenantId).
+ *
+ * Restituisce un array di gruppi `{ category, items }` per rendering UI coerente.
+ * L'ordine dei gruppi segue l'ordine alfabetico delle categorie del catalogo
+ * (`product_categories.name ASC`) — stessa convenzione del Catalogo Magazzino.
+ */
+export async function listMenuGroupedByCategory(
+  tenantId: string
+): Promise<Array<{ category: string; items: Product[] }>> {
+  const items = await productsRepo.listByTenantId(tenantId, {
+    activeOnly: true,
+    menuVisibleOnly: true,
+  });
+  const groups = new Map<string, Product[]>();
+  for (const p of items) {
+    if (!groups.has(p.category)) groups.set(p.category, []);
+    groups.get(p.category)!.push(p);
+  }
+  const categories = [...groups.keys()].sort((a, b) => a.localeCompare(b, "it"));
+  return categories.map((category) => ({ category, items: groups.get(category)! }));
 }
 
 export type CreateProductPayload = {
@@ -317,6 +342,32 @@ export async function updateProduct(
   const now = new Date().toISOString();
   await productsRepo.updateProduct(id, tenantId, patch, now);
 
+  const updated = await productsRepo.getByIdAndTenant(id, tenantId);
+  if (!updated) {
+    return { ok: false, code: PRODUCT_ERROR_CODES.NOT_FOUND, message: "Prodotto non recuperabile dopo update" };
+  }
+  return { ok: true, data: updated };
+}
+
+/**
+ * Toggle veloce della visibilità menù (Ondata 2B). Non passa per `updateProduct`
+ * perché la regola è single-column update senza validazione prezzo/categoria/...
+ * Idempotente: se lo stato è già quello richiesto, nessuna scrittura.
+ */
+export async function setMenuVisibility(
+  tenantId: string,
+  id: string,
+  menuVisible: boolean
+): Promise<{ ok: true; data: Product } | { ok: false; code: ProductErrorCode; message: string }> {
+  const existing = await productsRepo.getByIdAndTenant(id, tenantId);
+  if (!existing) {
+    return { ok: false, code: PRODUCT_ERROR_CODES.NOT_FOUND, message: "Prodotto non trovato" };
+  }
+  if (existing.menuVisible === menuVisible) {
+    return { ok: true, data: existing };
+  }
+  const now = new Date().toISOString();
+  await productsRepo.setMenuVisible(id, tenantId, menuVisible, now);
   const updated = await productsRepo.getByIdAndTenant(id, tenantId);
   if (!updated) {
     return { ok: false, code: PRODUCT_ERROR_CODES.NOT_FOUND, message: "Prodotto non recuperabile dopo update" };

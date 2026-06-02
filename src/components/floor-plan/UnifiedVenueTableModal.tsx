@@ -853,11 +853,12 @@ export function UnifiedVenueTableModal(props: UnifiedVenueTableModalProps) {
           )}
           extraActions={
             <>
-              {/* «Crea ordine» visibile SOLO a serata aperta: a serata chiusa
-                  il bottone scompare del tutto, non resta in stato disabled. */}
+              {/* «Ordini» — apre la lista degli ordini del tavolo (Ondata 2A).
+                  Visibile sempre (anche a serata chiusa) per consentire visione
+                  storico ordini. La creazione di nuovi ordini dentro il modale
+                  lista resta gated su serataIsOpen. */}
               {props.reservation &&
               props.reservation.operationalMatter === "ACTIVE" &&
-              props.serataIsOpen &&
               props.onRequestCreateOrder ? (
                 <button
                   type="button"
@@ -868,7 +869,7 @@ export function UnifiedVenueTableModal(props: UnifiedVenueTableModalProps) {
                     props.onClose();
                   }}
                 >
-                  Crea ordine
+                  Ordini
                 </button>
               ) : null}
               {props.reservation ? (

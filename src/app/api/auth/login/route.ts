@@ -4,8 +4,6 @@ import { jsonSuccess, jsonErrorStructured, jsonError } from "@/lib/api-response"
 import { getOrCreateRequestId } from "@/lib/request-id";
 import { getCookieName, getCookieOptions } from "@/lib/auth";
 import { login as loginService, recordLogin, AuthError, AuthErrorCode } from "@/services/auth.service";
-// SOFT_LAUNCH: rate limit
-import { rateLimit, getClientIp } from "@/lib/rate-limit";
 
 function readContext(request: NextRequest): { ipAddress: string | null; userAgent: string | null } {
   const xfwd = request.headers.get("x-forwarded-for");
@@ -22,19 +20,6 @@ const bodySchema = z.object({
 
 export async function POST(request: NextRequest) {
   const requestId = getOrCreateRequestId(request.headers);
-
-  // SOFT_LAUNCH: rate limit per IP — 5 tentativi/min. Anti spray attack:
-  // il lockout per-account esistente non basta perché un attaccante prova
-  // 1000 email diverse con password comuni.
-  const ip = getClientIp(request.headers);
-  const rlIp = rateLimit(`login:ip:${ip}`, 5, 60_000);
-  if (!rlIp.ok) {
-    return NextResponse.json(
-      jsonErrorStructured("RATE_LIMITED", "Troppi tentativi. Riprova tra qualche istante.", requestId),
-      { status: 429, headers: { "Retry-After": String(rlIp.retryAfterSec) } }
-    );
-  }
-
   let body: unknown;
   try {
     body = await request.json();
@@ -53,16 +38,6 @@ export async function POST(request: NextRequest) {
       { status: 400 }
     );
   }
-  // SOFT_LAUNCH: rate limit per email — 10 tentativi/15min. Aggiunge un
-  // secondo strato sopra il lockout per-account, indipendente dall'IP.
-  const rlEmail = rateLimit(`login:email:${parsed.data.email}`, 10, 15 * 60_000);
-  if (!rlEmail.ok) {
-    return NextResponse.json(
-      jsonErrorStructured("RATE_LIMITED", "Troppi tentativi per questo account.", requestId),
-      { status: 429, headers: { "Retry-After": String(rlEmail.retryAfterSec) } }
-    );
-  }
-
   try {
     const result = await loginService(parsed.data);
     if ("twoFactorRequired" in result && result.twoFactorRequired) {

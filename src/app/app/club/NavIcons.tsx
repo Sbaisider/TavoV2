@@ -144,3 +144,12 @@ export function IconRoles({ size = 14 }: IconProps) {
     </svg>
   );
 }
+
+export function IconMenu({ size = 14 }: IconProps) {
+  return (
+    <svg {...base(size)}>
+      <path d="M5 4h11a3 3 0 013 3v13H8a3 3 0 01-3-3z" />
+      <path d="M9 9h7M9 13h7M9 17h4" />
+    </svg>
+  );
+}

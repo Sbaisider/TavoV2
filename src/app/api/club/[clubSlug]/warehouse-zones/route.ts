@@ -38,6 +38,9 @@ export async function GET(
   const locationId = request.nextUrl.searchParams.get("locationId") ?? undefined;
   // ?forOrders=1 → filtra solo zone con activeForOrders=1 (usato dal composer ordini).
   const forOrders = request.nextUrl.searchParams.get("forOrders") === "1";
+  // ?includeMain=1 → include anche il magazzino centrale nella lista. Usato dal
+  // modale Trasferimento generico, che deve poter scegliere centrale come from/to.
+  const includeMain = request.nextUrl.searchParams.get("includeMain") === "1";
 
   // Idempotente: garantisce esistenza del magazzino centrale prima di qualunque uso del modulo
   const ensureRes = await warehouseService.ensureMainWarehouse(tenant.id);
@@ -49,6 +52,7 @@ export async function GET(
   const zones = await warehouseService.listZones(tenant.id, {
     locationId,
     activeForOrdersOnly: forOrders,
+    includeMainWarehouse: includeMain,
   });
   return NextResponse.json(jsonSuccess(zones, requestId));
 }

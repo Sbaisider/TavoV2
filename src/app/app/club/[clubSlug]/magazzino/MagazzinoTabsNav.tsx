@@ -7,7 +7,15 @@ import styles from "../../club.module.css";
 
 type Props = { clubSlug: string };
 
-type TabId = "catalogo" | "zone" | "stock" | "categorie" | "litraggi";
+type TabId =
+  | "catalogo"
+  | "zone"
+  | "stock"
+  | "categorie"
+  | "litraggi"
+  | "movimenti"
+  | "alert"
+  | "report";
 
 const TABS: Array<{ id: TabId; label: string; segment: string }> = [
   { id: "catalogo", label: "Catalogo", segment: "catalogo" },
@@ -15,6 +23,9 @@ const TABS: Array<{ id: TabId; label: string; segment: string }> = [
   { id: "stock", label: "Stock", segment: "stock" },
   { id: "categorie", label: "Categorie", segment: "categorie" },
   { id: "litraggi", label: "Litraggi", segment: "litraggi" },
+  { id: "movimenti", label: "Movimenti", segment: "movimenti" },
+  { id: "alert", label: "Alert", segment: "alert" },
+  { id: "report", label: "Report", segment: "report" },
 ];
 
 /**

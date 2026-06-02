@@ -15,21 +15,21 @@ export type InsertProduct = Pick<
 };
 
 export type ProductPatch = Partial<
-  Pick<Product, "name" | "category" | "defaultPriceCents" | "sortOrder" | "description" | "volumeLabel" | "notes" | "imageUrl" | "packSize">
+  Pick<Product, "name" | "category" | "defaultPriceCents" | "sortOrder" | "description" | "volumeLabel" | "notes" | "imageUrl" | "packSize" | "menuVisible">
 >;
 
 /** List prodotti del tenant. Ordinati per sortOrder ASC, poi name ASC. */
 export async function listByTenantId(
   tenantId: string,
-  opts: { activeOnly?: boolean } = {}
+  opts: { activeOnly?: boolean; menuVisibleOnly?: boolean } = {}
 ): Promise<Product[]> {
-  const where = opts.activeOnly
-    ? and(eq(products.tenantId, tenantId), eq(products.active, true))
-    : eq(products.tenantId, tenantId);
+  const conditions = [eq(products.tenantId, tenantId)];
+  if (opts.activeOnly) conditions.push(eq(products.active, true));
+  if (opts.menuVisibleOnly) conditions.push(eq(products.menuVisible, true));
   return db
     .select()
     .from(products)
-    .where(where)
+    .where(and(...conditions))
     .orderBy(asc(products.sortOrder), asc(products.name));
 }
 
@@ -96,6 +96,7 @@ export async function updateProduct(
   if (patch.packSize !== undefined) set.packSize = patch.packSize;
   if (patch.notes !== undefined) set.notes = patch.notes;
   if (patch.imageUrl !== undefined) set.imageUrl = patch.imageUrl;
+  if (patch.menuVisible !== undefined) set.menuVisible = patch.menuVisible;
   await db
     .update(products)
     .set(set)
@@ -106,6 +107,19 @@ export async function setActive(id: string, tenantId: string, active: boolean, u
   await db
     .update(products)
     .set({ active, updatedAt })
+    .where(and(eq(products.id, id), eq(products.tenantId, tenantId)));
+}
+
+/** Toggle visibilità menù (Ondata 2B). Atomico, single column update. */
+export async function setMenuVisible(
+  id: string,
+  tenantId: string,
+  menuVisible: boolean,
+  updatedAt: string
+): Promise<void> {
+  await db
+    .update(products)
+    .set({ menuVisible, updatedAt })
     .where(and(eq(products.id, id), eq(products.tenantId, tenantId)));
 }
 

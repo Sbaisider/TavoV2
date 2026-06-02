@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import styles from "../../../club.module.css";
 import type { LoadListRow } from "@/repos/stock-loads.repo";
 import { runOcrOnFile, type OcrResponse } from "./ocrClient";
+import { StockTransferModal } from "@/components/warehouse/StockTransferModal";
 
 type ProductLite = {
   id: string;
@@ -147,6 +148,14 @@ export function StockListClient({
   const [deleteTarget, setDeleteTarget] = useState<LoadListRow | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
+  // Modale Trasferimento (modalità "free": FROM, prodotto e TO tutti scelti
+  // dall'utente). Niente prefill perché qui non c'è una riga selezionata.
+  const [showTransferModal, setShowTransferModal] = useState(false);
+
+  // Modale "Prodotti del carico": apre lista completa quando l'utente clicca
+  // sulla cella riassuntiva "+N altri" che mostra solo 3 nomi. Fix UX 2026-06-01.
+  const [loadDetailModal, setLoadDetailModal] = useState<LoadListRow | null>(null);
+
   // Stato OCR bolla (dentro modale Nuovo carico)
   const [ocrLoading, setOcrLoading] = useState(false);
   const [ocrError, setOcrError] = useState<string | null>(null);
@@ -186,16 +195,17 @@ export function StockListClient({
   const hasActiveFilter = Boolean(searchQuery.trim() || dateFilter);
 
   useEffect(() => {
-    if (!showModal && !deleteTarget) return;
+    if (!showModal && !deleteTarget && !loadDetailModal) return;
     function onKey(e: KeyboardEvent) {
       if (e.key === "Escape") {
         setShowModal(false);
         setDeleteTarget(null);
+        setLoadDetailModal(null);
       }
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [showModal, deleteTarget]);
+  }, [showModal, deleteTarget, loadDetailModal]);
 
   const refetch = useCallback(async () => {
     // Ricarica in parallelo carichi + catalogo prodotti. Il catalogo va
@@ -565,13 +575,23 @@ export function StockListClient({
             aria-label="Filtra per data"
           />
           {canEdit ? (
-            <button
-              type="button"
-              className={`${styles.btnPrimary} ${styles.btnLg}`}
-              onClick={openNewLoad}
-            >
-              + Nuovo carico
-            </button>
+            <>
+              <button
+                type="button"
+                className={styles.btnSecondary}
+                onClick={() => setShowTransferModal(true)}
+                title="Sposta pezzi tra zone (o tra zona e magazzino centrale)"
+              >
+                + Trasferimento
+              </button>
+              <button
+                type="button"
+                className={`${styles.btnPrimary} ${styles.btnLg}`}
+                onClick={openNewLoad}
+              >
+                + Nuovo carico
+              </button>
+            </>
           ) : null}
         </div>
       </header>
@@ -608,8 +628,31 @@ export function StockListClient({
                   <td>{formatDate(l.createdAt)}</td>
                   <td>{l.supplierName ?? "—"}</td>
                   <td>{l.documentRef ?? "—"}</td>
-                  <td className={styles.loadItemsCell} title={fullItemsTitle(l.items)}>
-                    {summarizeItems(l.items)}
+                  <td className={styles.loadItemsCell}>
+                    <button
+                      type="button"
+                      onClick={() => setLoadDetailModal(l)}
+                      title="Vedi tutti i prodotti del carico"
+                      style={{
+                        all: "unset",
+                        cursor: "pointer",
+                        color: "var(--text)",
+                        textDecoration: "underline dotted",
+                        textDecorationColor: "color-mix(in srgb, var(--accent) 60%, transparent)",
+                        textUnderlineOffset: 3,
+                      }}
+                      onMouseEnter={(e) => {
+                        e.currentTarget.style.textDecoration = "underline";
+                        e.currentTarget.style.textDecorationColor = "var(--accent)";
+                      }}
+                      onMouseLeave={(e) => {
+                        e.currentTarget.style.textDecoration = "underline dotted";
+                        e.currentTarget.style.textDecorationColor =
+                          "color-mix(in srgb, var(--accent) 60%, transparent)";
+                      }}
+                    >
+                      {summarizeItems(l.items)}
+                    </button>
                   </td>
                   <td className={styles.tdRight}>{l.totalQuantity}</td>
                   <td>{l.creatorDisplayName}</td>
@@ -917,7 +960,10 @@ export function StockListClient({
                         {isNew ? (
                           <div className={styles.stockNewProductCard}>
                             <div className={styles.modalFieldRow}>
-                              <label className={styles.modalField}>
+                              <label
+                                className={styles.modalField}
+                                style={{ position: "relative" }}
+                              >
                                 <span className={styles.modalFieldLabel}>Nome</span>
                                 <input
                                   type="text"
@@ -928,7 +974,84 @@ export function StockListClient({
                                   }
                                   maxLength={120}
                                   required
+                                  autoComplete="off"
                                 />
+                                {(() => {
+                                  const q = line.newProduct.name.trim().toLowerCase();
+                                  if (q.length < 2) return null;
+                                  const matches = products
+                                    .filter((p) => p.name.toLowerCase().includes(q))
+                                    .slice(0, 6);
+                                  if (matches.length === 0) return null;
+                                  return (
+                                    <div
+                                      style={{
+                                        position: "absolute",
+                                        top: "100%",
+                                        left: 0,
+                                        right: 0,
+                                        marginTop: 4,
+                                        zIndex: 10,
+                                        background: "var(--bg-elev)",
+                                        border: "1px solid var(--line)",
+                                        borderRadius: 8,
+                                        boxShadow: "0 12px 24px rgba(0,0,0,0.4)",
+                                        padding: 4,
+                                        maxHeight: 240,
+                                        overflowY: "auto",
+                                      }}
+                                    >
+                                      <div
+                                        style={{
+                                          padding: "6px 10px",
+                                          fontSize: 11,
+                                          color: "var(--muted)",
+                                          letterSpacing: "0.04em",
+                                          textTransform: "uppercase",
+                                        }}
+                                      >
+                                        Prodotti già in catalogo
+                                      </div>
+                                      {matches.map((p) => (
+                                        <button
+                                          key={p.id}
+                                          type="button"
+                                          onMouseDown={(e) => e.preventDefault()}
+                                          onClick={() => handleProductSelect(line.uid, p.id)}
+                                          style={{
+                                            all: "unset",
+                                            display: "block",
+                                            width: "100%",
+                                            boxSizing: "border-box",
+                                            padding: "8px 10px",
+                                            cursor: "pointer",
+                                            borderRadius: 6,
+                                            color: "var(--text)",
+                                            fontSize: 13,
+                                          }}
+                                          title="Usa questo prodotto invece di crearne uno nuovo"
+                                        >
+                                          <strong>{p.name}</strong>
+                                          {p.volumeLabel ? (
+                                            <span style={{ color: "var(--muted)" }}>
+                                              {" "}
+                                              · {p.volumeLabel}
+                                            </span>
+                                          ) : null}
+                                          <span
+                                            style={{
+                                              float: "right",
+                                              fontSize: 11,
+                                              color: "var(--muted)",
+                                            }}
+                                          >
+                                            {p.category}
+                                          </span>
+                                        </button>
+                                      ))}
+                                    </div>
+                                  );
+                                })()}
                               </label>
                               <label className={styles.modalField}>
                                 <span className={styles.modalFieldLabel}>Categoria</span>
@@ -1005,6 +1128,82 @@ export function StockListClient({
           </div>
         </div>
       ) : null}
+
+      {/* Modale "Prodotti del carico": apre tabella completa con tutte le righe. */}
+      {loadDetailModal ? (
+        <div
+          className={styles.modalBackdrop}
+          onClick={() => setLoadDetailModal(null)}
+          role="presentation"
+        >
+          <div
+            className={`${styles.modal} ${styles.modalLg}`}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Prodotti del carico"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className={styles.modalHead}>
+              <h2>
+                Prodotti del carico
+                {loadDetailModal.supplierName ? ` — ${loadDetailModal.supplierName}` : ""}
+                {loadDetailModal.documentRef ? ` · bolla ${loadDetailModal.documentRef}` : ""}
+              </h2>
+              <button
+                type="button"
+                className={styles.modalClose}
+                onClick={() => setLoadDetailModal(null)}
+                aria-label="Chiudi"
+              >
+                ×
+              </button>
+            </div>
+            <div className={styles.modalBody}>
+              <p style={{ margin: 0, color: "var(--muted)", fontSize: 13 }}>
+                {loadDetailModal.items.length} prodott
+                {loadDetailModal.items.length === 1 ? "o" : "i"} caricat
+                {loadDetailModal.items.length === 1 ? "o" : "i"} il{" "}
+                {formatDate(loadDetailModal.createdAt)} — totale{" "}
+                <strong>{loadDetailModal.totalQuantity} pezzi</strong>.
+              </p>
+              <div className={styles.tableWrap}>
+                <table className={styles.dataTable}>
+                  <thead>
+                    <tr>
+                      <th>Prodotto</th>
+                      <th className={styles.tdRight}>Pezzi</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {loadDetailModal.items.map((it, idx) => (
+                      <tr key={`${loadDetailModal.id}-${idx}`}>
+                        <td>{it.name}</td>
+                        <td className={styles.tdRight}>{it.quantity}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+            <div className={styles.modalFoot}>
+              <button
+                type="button"
+                className={styles.btnSecondary}
+                onClick={() => setLoadDetailModal(null)}
+              >
+                Chiudi
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {/* Modale Trasferimento generico (modalità free). */}
+      <StockTransferModal
+        open={showTransferModal}
+        clubSlug={clubSlug}
+        onClose={() => setShowTransferModal(false)}
+      />
     </section>
   );
 }

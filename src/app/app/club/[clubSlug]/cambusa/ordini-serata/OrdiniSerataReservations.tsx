@@ -9,6 +9,79 @@ import {
   isEventOrderSourceUi,
 } from "@/lib/orders/order-source";
 
+/**
+ * Badge stato ordine con colore diagnostico (Step 18 fix UX, 2026-06-01 — cache bust).
+ * Palette coerente con i .status* di OrderComposerModal.module.css:
+ *   BOZZA      → grigio neutro
+ *   INVIATO    → amber (in transito)
+ *   LETTO      → blu (preso in carico)
+ *   TERMINATO  → verde (completato)
+ *   ANNULLATO  → rosso (cancellato)
+ */
+const STATUS_STYLE: Record<
+  string,
+  { color: string; bg: string; border: string; label: string }
+> = {
+  BOZZA: {
+    label: "Bozza",
+    color: "var(--muted)",
+    bg: "color-mix(in srgb, var(--surface) 60%, transparent)",
+    border: "var(--line)",
+  },
+  INVIATO: {
+    label: "Inviato",
+    color: "var(--accent)",
+    bg: "color-mix(in srgb, var(--accent) 10%, transparent)",
+    border: "color-mix(in srgb, var(--accent) 40%, var(--line))",
+  },
+  LETTO: {
+    label: "Letto",
+    color: "#6ad4ff",
+    bg: "color-mix(in srgb, #6ad4ff 10%, transparent)",
+    border: "color-mix(in srgb, #6ad4ff 40%, var(--line))",
+  },
+  TERMINATO: {
+    label: "Terminato",
+    color: "#5ee08b",
+    bg: "color-mix(in srgb, #5ee08b 10%, transparent)",
+    border: "color-mix(in srgb, #5ee08b 40%, var(--line))",
+  },
+  ANNULLATO: {
+    label: "Annullato",
+    color: "#f87171",
+    bg: "color-mix(in srgb, #f87171 10%, transparent)",
+    border: "color-mix(in srgb, #f87171 40%, var(--line))",
+  },
+};
+
+function OrderStatusBadge({ status }: { status: string }) {
+  const s = STATUS_STYLE[status] ?? {
+    label: status,
+    color: "var(--muted)",
+    bg: "transparent",
+    border: "var(--line)",
+  };
+  return (
+    <span
+      style={{
+        display: "inline-flex",
+        alignItems: "center",
+        padding: "3px 10px",
+        fontSize: 11,
+        fontWeight: 600,
+        letterSpacing: "0.04em",
+        textTransform: "uppercase",
+        color: s.color,
+        background: s.bg,
+        border: `1px solid ${s.border}`,
+        borderRadius: 999,
+      }}
+    >
+      {s.label}
+    </span>
+  );
+}
+
 export type OrdiniSerataReservationRow = {
   id: string;
   eventId: string;
@@ -188,7 +261,9 @@ export function OrdiniSerataReservations({
                   role="button"
                   aria-label={`Apri ordine ${o.tableCode}`}
                 >
-                  <td style={{ padding: "var(--space-3) var(--space-4)" }}>{o.status}</td>
+                  <td style={{ padding: "var(--space-3) var(--space-4)" }}>
+                    <OrderStatusBadge status={o.status} />
+                  </td>
                   <td style={{ padding: "var(--space-3) var(--space-4)" }}>{o.tableCode}</td>
                   <td style={{ padding: "var(--space-3) var(--space-4)" }}>{o.guestLabel ?? "—"}</td>
                   <td style={{ padding: "var(--space-3) var(--space-4)" }}>{o.uiOriginLabel}</td>

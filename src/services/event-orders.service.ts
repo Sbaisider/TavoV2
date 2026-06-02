@@ -5,6 +5,7 @@ import * as eventsRepo from "@/repos/events.repo";
 import * as tableReservationsRepo from "@/repos/table-reservations.repo";
 import * as productsRepo from "@/repos/products.repo";
 import * as warehouseZonesRepo from "@/repos/warehouse-zones.repo";
+import * as stockMovementsRepo from "@/repos/stock-movements.repo";
 import type { EventOrderSourceUi } from "@/lib/orders/order-source";
 import { ORDER_REQUIRES_OPEN_SERATA_MESSAGE } from "@/lib/orders/order-draft-domain";
 import { LIVE_CONTEXT_CODES } from "@/lib/live-context-codes";
@@ -119,8 +120,20 @@ export async function createOrGetDraftOrder(input: {
   return { ok: true, orderId: id, reused: false };
 }
 
-export async function listOrdersForEvent(tenantId: string, eventId: string) {
-  return eventOrdersRepo.listByTenantAndEventId(tenantId, eventId);
+export async function listOrdersForEvent(
+  tenantId: string,
+  eventId: string,
+  opts: { reservationId?: string } = {}
+) {
+  return eventOrdersRepo.listByTenantAndEventId(tenantId, eventId, opts);
+}
+
+/** Conta ordini per ogni prenotazione di un evento. Map<reservationId, count>. */
+export async function countOrdersByReservation(
+  tenantId: string,
+  eventId: string
+): Promise<Map<string, number>> {
+  return eventOrdersRepo.countByEventGroupedByReservation(tenantId, eventId);
 }
 
 /**
@@ -759,6 +772,23 @@ export async function markOrderDone(input: {
       // Nessun check sul changes: in INVIATO|LETTO la riga DEVE esistere
       // (sendOrder l'aveva matchata). Se per qualche anomalia di dati non c'è,
       // CHECK constraint sull'UPDATE garantirà comunque non-negatività.
+
+      // Storico movimenti — Step 17: ogni riga consumata genera un movimento
+      // ORDER_CONSUMED dalla zona ordini, source_id = orderId per tracciabilità.
+      stockMovementsRepo.insertSync({
+        tenantId: input.tenantId,
+        type: "ORDER_CONSUMED",
+        productId: item.productId,
+        fromZoneId: zoneId,
+        toZoneId: null,
+        quantity: item.quantity,
+        reason: null,
+        note: null,
+        sourceType: "event_order",
+        sourceId: input.orderId,
+        actorUserId: input.actorUserId,
+        createdAt: now,
+      });
     }
     const ok = eventOrdersRepo.updateStatusSync({
       id: input.orderId,

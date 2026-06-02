@@ -541,7 +541,7 @@ export function CatalogoProdottiClient({
       {formModal ? (
         <div className={styles.modalBackdrop} onClick={closeFormModal} role="presentation">
           <div
-            className={styles.modal}
+            className={`${styles.modal} ${styles.modalLg}`}
             role="dialog"
             aria-modal="true"
             aria-label="Modifica prodotto"
@@ -554,9 +554,9 @@ export function CatalogoProdottiClient({
               </button>
             </div>
             <form onSubmit={handleSubmit}>
-              <div className={styles.modalBody}>
-                {/* Image uploader */}
-                <div className={styles.modalField}>
+              <div className={styles.modalBodyGrid}>
+                {/* Image uploader — occupa entrambe le colonne */}
+                <div className={`${styles.modalField} ${styles.modalFieldFull}`}>
                   <span className={styles.modalFieldLabel}>Foto prodotto</span>
                   <div className={styles.imageUploader}>
                     <div className={styles.imageUploaderPreview}>
@@ -588,6 +588,7 @@ export function CatalogoProdottiClient({
                   </div>
                 </div>
 
+                {/* NOME e PEZZI PER CASSA affiancati: la grid li mette su 2 colonne su desktop. */}
                 <label className={styles.modalField}>
                   <span className={styles.modalFieldLabel}>Nome</span>
                   <input
@@ -601,9 +602,26 @@ export function CatalogoProdottiClient({
                   />
                 </label>
 
-                <div className={styles.modalFieldRow}>
-                  <label className={styles.modalField}>
-                    <span className={styles.modalFieldLabel}>Categoria</span>
+                <label className={styles.modalField}>
+                  <span className={styles.modalFieldLabel}>Pezzi per cassa (opz.)</span>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    pattern="[0-9]*"
+                    className={styles.modalFieldInput}
+                    placeholder="Es. 24"
+                    value={form.packSize}
+                    onChange={(e) =>
+                      setForm((f) => ({ ...f, packSize: e.target.value.replace(/[^\d]/g, "") }))
+                    }
+                    maxLength={5}
+                    title="Vuoto = singolo. Es. 24 per Red Bull in cassa: quando una bolla arriva in CT, il magazzino calcola quantità × pezzi per cassa."
+                  />
+                </label>
+
+                {/* Categoria e Litraggio: 2 colonne automatiche su desktop. */}
+                <label className={styles.modalField}>
+                  <span className={styles.modalFieldLabel}>Categoria</span>
                     <select
                       className={styles.modalFieldSelect}
                       value={form.category}
@@ -646,29 +664,8 @@ export function CatalogoProdottiClient({
                       ) : null}
                     </select>
                   </label>
-                </div>
 
-                <label className={styles.modalField}>
-                  <span className={styles.modalFieldLabel}>Pezzi per cassa (opz.)</span>
-                  <input
-                    type="text"
-                    inputMode="numeric"
-                    pattern="[0-9]*"
-                    className={styles.modalFieldInput}
-                    placeholder="Es. 24 per Red Bull in cassa"
-                    value={form.packSize}
-                    onChange={(e) =>
-                      setForm((f) => ({ ...f, packSize: e.target.value.replace(/[^\d]/g, "") }))
-                    }
-                    maxLength={5}
-                  />
-                  <span className={styles.modalFieldHint}>
-                    Lascia vuoto se il prodotto è venduto singolarmente. Quando una bolla arriva
-                    in CT (cassa), il magazzino calcolerà quantità × pezzi per cassa.
-                  </span>
-                </label>
-
-                <label className={styles.modalField}>
+                <label className={`${styles.modalField} ${styles.modalFieldFull}`}>
                   <span className={styles.modalFieldLabel}>Descrizione (visibile al cliente)</span>
                   <textarea
                     className={styles.modalFieldTextarea}
@@ -679,7 +676,7 @@ export function CatalogoProdottiClient({
                   />
                 </label>
 
-                <label className={styles.modalField}>
+                <label className={`${styles.modalField} ${styles.modalFieldFull}`}>
                   <span className={styles.modalFieldLabel}>Note (solo gestionali)</span>
                   <textarea
                     className={styles.modalFieldTextarea}
@@ -690,7 +687,7 @@ export function CatalogoProdottiClient({
                   />
                 </label>
 
-                {formError ? <p className={styles.modalError}>{formError}</p> : null}
+                {formError ? <p className={`${styles.modalError} ${styles.modalFieldFull}`}>{formError}</p> : null}
               </div>
               <div className={styles.modalFoot}>
                 <button type="button" className={styles.btnSecondary} onClick={closeFormModal} disabled={submitting}>

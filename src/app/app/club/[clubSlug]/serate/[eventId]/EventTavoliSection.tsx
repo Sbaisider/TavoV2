@@ -19,7 +19,7 @@ import {
 import { parsePaxFromInput, type PaxPaymentMethod } from "./serataReservationFormShared";
 import { sumPaxPricesFromReservationJson } from "@/lib/pax-prices-total";
 import { countPaxPaidFromJson } from "@/lib/pax-paid";
-import { SerataOrderComposerModal } from "./SerataOrderComposerModal";
+import { TableOrdersListModal } from "@/components/orders/TableOrdersListModal";
 
 function reservationStatusLabel(status: string): string {
   if (status === "RESERVED") return "Prenotato";
@@ -204,6 +204,12 @@ type Props = {
   canManage: boolean;
   /** Serata in stato `open`: il modale modifica prenotazione mostra il controllo Stato. */
   serataIsOpen: boolean;
+  /**
+   * Ondata 2A (2026-06-01): conteggio ordini per ogni prenotazione del tavolo.
+   * Map<reservationId, count>. Usato per il badge "Ordini (N)" sulle righe.
+   * Default vuoto se non fornito (badge mostrerà "0" o solo "Ordini").
+   */
+  ordersByReservation?: Record<string, number>;
 };
 
 function formatPaxPaymentsSummary(
@@ -238,6 +244,7 @@ export function EventTavoliSection({
   elencoStackedLayout = false,
   reservationsIntegritySummary,
   initialReservations,
+  ordersByReservation,
   tables,
   canManage,
   serataIsOpen,
@@ -294,7 +301,18 @@ export function EventTavoliSection({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
-  const [orderComposer, setOrderComposer] = useState<{ reservationId: string } | null>(null);
+  // Ondata 2A: modale lista ordini per tavolo. Sostituisce il flow diretto
+  // "Crea ordine" → composer su prenotazione. Tutti gli entry-point (Elenco,
+  // Piantina, modale modifica prenotazione) convergono qui.
+  const [tableOrdersModal, setTableOrdersModal] = useState<{
+    reservationId: string;
+    tableLabel: string;
+  } | null>(null);
+  // Map locale del contatore ordini per reservation_id: aggiornata via onChange
+  // del modale (ottimistico) e iniziata da `ordersByReservation` props server-side.
+  const [orderCountByRes, setOrderCountByRes] = useState<Record<string, number>>(
+    ordersByReservation ?? {}
+  );
 
   useEffect(() => setModalMounted(true), []);
   useBodyScrollLock(createModalOpen);
@@ -657,18 +675,26 @@ export function EventTavoliSection({
           {(r.operationalMatter === "ACTIVE" || canManage) && (
             <div className={cardStyles.actions}>
               <span className={serateDash.cellActions}>
-                {/* «Crea ordine» visibile SOLO se la serata è aperta. A serata chiusa
-                    il bottone scompare del tutto, non resta in stato disabled. */}
-                {r.operationalMatter === "ACTIVE" && serataIsOpen ? (
+                {/* Ondata 2A (2026-06-01): «Ordini (N)» sostituisce «Crea ordine».
+                    Visibile sempre (anche serata chiusa) per consentire visione
+                    storico ordini del tavolo. La creazione di nuovi ordini dentro
+                    il modale resta gated su serataIsOpen. */}
+                {r.operationalMatter === "ACTIVE" ? (
                   <button
                     type="button"
                     className={`btn small ${serateDash.actNeutral}`}
                     onClick={() => {
                       setActionError(null);
-                      setOrderComposer({ reservationId: r.id });
+                      const guest = r.guestName?.trim();
+                      const tableLabel = `Tavolo ${r.venueTableCode ?? "—"}${guest ? ` · ${guest}` : ""}`;
+                      setTableOrdersModal({ reservationId: r.id, tableLabel });
                     }}
                   >
-                    Crea ordine
+                    Ordini
+                    {(() => {
+                      const n = orderCountByRes[r.id] ?? 0;
+                      return n > 0 ? ` (${n})` : "";
+                    })()}
                   </button>
                 ) : null}
                 {canManage ? (
@@ -1050,8 +1076,13 @@ export function EventTavoliSection({
         locationZoneNames={locationZoneNames}
         zoneConfigHint={zoneConfigHint}
         onRequestCreateOrder={(rid) => {
+          // Ondata 2A: apre la lista ordini del tavolo (non più POST diretta bozza).
+          const res = reservations.find((x) => x.id === rid);
+          const tbl = tables.find((t) => t.id === res?.venueTableId);
+          const guest = res?.guestName?.trim();
+          const tableLabel = `Tavolo ${tbl?.code ?? "—"}${guest ? ` · ${guest}` : ""}`;
           setEditingReservation(null);
-          setOrderComposer({ reservationId: rid });
+          setTableOrdersModal({ reservationId: rid, tableLabel });
         }}
         onClose={() => setEditingReservation(null)}
         onSavedReservation={(updated) => {
@@ -1083,16 +1114,26 @@ export function EventTavoliSection({
         }}
         notifyLiveSync={notifyLiveSync}
       />
-      {modalMounted && orderComposer ? (
-        <SerataOrderComposerModal
+      {/* Ondata 2A: modale lista ordini per tavolo (bottone "Ordini (N)" sopra). */}
+      {modalMounted && tableOrdersModal ? (
+        <TableOrdersListModal
           open
-          onClose={() => setOrderComposer(null)}
-          onSuccess={() => router.refresh()}
+          onClose={() => setTableOrdersModal(null)}
           clubSlug={clubSlug}
           eventId={eventId}
-          reservationId={orderComposer.reservationId}
+          reservationId={tableOrdersModal.reservationId}
+          tableLabel={tableOrdersModal.tableLabel}
           serataIsOpen={serataIsOpen}
           eventLocationId={reservationsIntegritySummary?.eventLocationId ?? null}
+          onChange={() => {
+            // Bug fix 2026-06-01: niente bumping ottimistico del contatore.
+            // `onChange` viene chiamata dal composer per OGNI transizione di stato
+            // (setZone, addItem, send, markRead, markDone, cancel, …), non solo
+            // alla creazione di un nuovo ordine. Bumpare +1 ogni volta portava
+            // "Ordini (5)" quando in realtà ce ne sono 2. Affidiamoci solo al
+            // `router.refresh()` che ricalcola il count server-side dalla DB.
+            router.refresh();
+          }}
         />
       ) : null}
     </>

@@ -2,6 +2,7 @@ import * as warehouseZonesRepo from "@/repos/warehouse-zones.repo";
 import * as warehouseStockRepo from "@/repos/warehouse-stock.repo";
 import * as locationsRepo from "@/repos/locations.repo";
 import * as productsRepo from "@/repos/products.repo";
+import * as stockMovementsRepo from "@/repos/stock-movements.repo";
 import type { WarehouseZone } from "@/db/schema";
 import type { StockWithProduct } from "@/repos/warehouse-stock.repo";
 
@@ -17,6 +18,9 @@ export const WAREHOUSE_ERROR_CODES = {
   CANNOT_MODIFY_MAIN_WAREHOUSE: "CANNOT_MODIFY_MAIN_WAREHOUSE",
   MAIN_WAREHOUSE_NOT_INITIALIZED: "MAIN_WAREHOUSE_NOT_INITIALIZED",
   ZONE_NOT_EMPTY: "ZONE_NOT_EMPTY",
+  SAME_ZONE: "SAME_ZONE",
+  LOCATION_MISMATCH: "LOCATION_MISMATCH",
+  PRODUCT_ARCHIVED: "PRODUCT_ARCHIVED",
 } as const;
 
 export type WarehouseErrorCode =
@@ -37,6 +41,9 @@ export function getHttpStatusForWarehouseErrorCode(code: WarehouseErrorCode): nu
     case WAREHOUSE_ERROR_CODES.DUPLICATE_ZONE_NAME:
     case WAREHOUSE_ERROR_CODES.INSUFFICIENT_STOCK:
     case WAREHOUSE_ERROR_CODES.ZONE_NOT_EMPTY:
+    case WAREHOUSE_ERROR_CODES.SAME_ZONE:
+    case WAREHOUSE_ERROR_CODES.LOCATION_MISMATCH:
+    case WAREHOUSE_ERROR_CODES.PRODUCT_ARCHIVED:
       return 409;
     default:
       return 500;
@@ -115,18 +122,17 @@ export async function ensureMainWarehouse(
   return { ok: true, data: created };
 }
 
-/** Lista zone fisiche del tenant (esclude il magazzino centrale). */
+/** Lista zone fisiche del tenant. Per default esclude il magazzino centrale. */
 export async function listZones(
   tenantId: string,
-  opts: { locationId?: string; activeForOrdersOnly?: boolean } = {}
+  opts: { locationId?: string; activeForOrdersOnly?: boolean; includeMainWarehouse?: boolean } = {}
 ): Promise<WarehouseZone[]> {
   const all = await warehouseZonesRepo.listByTenantId(tenantId, {
-    includeMainWarehouse: false,
+    includeMainWarehouse: opts.includeMainWarehouse ?? false,
     locationId: opts.locationId,
   });
-  // Filtro service-side (no nuova query): usato dal composer ordini per il dropdown
-  // "Zona di erogazione" che NON deve mostrare zone temporaneamente disabilitate.
-  return opts.activeForOrdersOnly ? all.filter((z) => z.activeForOrders) : all;
+  if (!opts.activeForOrdersOnly) return all;
+  return all.filter((z) => z.isMainWarehouse || z.activeForOrders);
 }
 
 /** Detail di una zona + suo stock. Funziona anche per il magazzino centrale. */
@@ -302,7 +308,8 @@ export async function transferFromMainWarehouse(
   tenantId: string,
   toZoneId: string,
   productId: string,
-  quantity: number
+  quantity: number,
+  actorUserId: string
 ): Promise<
   | { ok: true; data: { transferred: number; zoneId: string; productId: string } }
   | { ok: false; code: WarehouseErrorCode; message: string; available?: number }
@@ -338,6 +345,22 @@ export async function transferFromMainWarehouse(
     productId,
     quantity: qV.value,
     updatedAt: now,
+    extraInTx: () => {
+      stockMovementsRepo.insertSync({
+        tenantId,
+        type: "TRANSFER",
+        productId,
+        fromZoneId: main.data.id,
+        toZoneId,
+        quantity: qV.value,
+        reason: null,
+        note: null,
+        sourceType: null,
+        sourceId: null,
+        actorUserId,
+        createdAt: now,
+      });
+    },
   });
 
   if (!result.ok) {
@@ -394,6 +417,178 @@ export async function deleteZone(
   }
   await warehouseZonesRepo.deleteZone(zoneId, tenantId);
   return { ok: true };
+}
+
+/**
+ * Trasferimento GENERICO tra due zone qualsiasi (Step 15-sexies + Step 17).
+ * Atomico; logga TRANSFER in stock_movements via extraInTx.
+ */
+export async function transferBetweenZones(
+  tenantId: string,
+  fromZoneId: string,
+  toZoneId: string,
+  productId: string,
+  quantity: number,
+  actorUserId: string
+): Promise<
+  | { ok: true; data: { transferred: number; fromZoneId: string; toZoneId: string; productId: string } }
+  | { ok: false; code: WarehouseErrorCode; message: string; available?: number }
+> {
+  const qV = validateQuantity(quantity, "La quantità");
+  if (!qV.ok) return { ok: false, code: WAREHOUSE_ERROR_CODES.BAD_REQUEST, message: qV.message };
+
+  if (typeof fromZoneId !== "string" || fromZoneId.length === 0) {
+    return { ok: false, code: WAREHOUSE_ERROR_CODES.BAD_REQUEST, message: "fromZoneId è obbligatorio" };
+  }
+  if (typeof toZoneId !== "string" || toZoneId.length === 0) {
+    return { ok: false, code: WAREHOUSE_ERROR_CODES.BAD_REQUEST, message: "toZoneId è obbligatorio" };
+  }
+  if (typeof productId !== "string" || productId.length === 0) {
+    return { ok: false, code: WAREHOUSE_ERROR_CODES.BAD_REQUEST, message: "productId è obbligatorio" };
+  }
+
+  if (fromZoneId === toZoneId) {
+    return {
+      ok: false,
+      code: WAREHOUSE_ERROR_CODES.SAME_ZONE,
+      message: "Zona di origine e destinazione non possono coincidere",
+    };
+  }
+
+  const [fromZone, toZone] = await Promise.all([
+    warehouseZonesRepo.getByIdAndTenant(fromZoneId, tenantId),
+    warehouseZonesRepo.getByIdAndTenant(toZoneId, tenantId),
+  ]);
+  if (!fromZone) {
+    return { ok: false, code: WAREHOUSE_ERROR_CODES.ZONE_NOT_FOUND, message: "Zona di origine non trovata" };
+  }
+  if (!toZone) {
+    return { ok: false, code: WAREHOUSE_ERROR_CODES.ZONE_NOT_FOUND, message: "Zona di destinazione non trovata" };
+  }
+  if (fromZone.locationId !== toZone.locationId) {
+    return {
+      ok: false,
+      code: WAREHOUSE_ERROR_CODES.LOCATION_MISMATCH,
+      message: "Le zone devono appartenere alla stessa sede",
+    };
+  }
+
+  const product = await productsRepo.getByIdAndTenant(productId, tenantId);
+  if (!product) {
+    return { ok: false, code: WAREHOUSE_ERROR_CODES.PRODUCT_NOT_FOUND, message: "Prodotto non trovato" };
+  }
+  if (!product.active) {
+    return {
+      ok: false,
+      code: WAREHOUSE_ERROR_CODES.PRODUCT_ARCHIVED,
+      message: "Il prodotto è archiviato: ripristinalo prima di trasferirlo",
+    };
+  }
+
+  const now = new Date().toISOString();
+  const result = await warehouseStockRepo.transferStock({
+    tenantId,
+    fromZoneId,
+    toZoneId,
+    productId,
+    quantity: qV.value,
+    updatedAt: now,
+    extraInTx: () => {
+      stockMovementsRepo.insertSync({
+        tenantId,
+        type: "TRANSFER",
+        productId,
+        fromZoneId,
+        toZoneId,
+        quantity: qV.value,
+        reason: null,
+        note: null,
+        sourceType: null,
+        sourceId: null,
+        actorUserId,
+        createdAt: now,
+      });
+    },
+  });
+
+  if (!result.ok) {
+    if (result.code === "ORIGIN_NOT_FOUND") {
+      return {
+        ok: false,
+        code: WAREHOUSE_ERROR_CODES.INSUFFICIENT_STOCK,
+        message: "Il prodotto non è presente nella zona di origine",
+        available: 0,
+      };
+    }
+    return {
+      ok: false,
+      code: WAREHOUSE_ERROR_CODES.INSUFFICIENT_STOCK,
+      message: result.message,
+      available: result.available,
+    };
+  }
+
+  return {
+    ok: true,
+    data: { transferred: qV.value, fromZoneId, toZoneId, productId },
+  };
+}
+
+/**
+ * Imposta la soglia di scorta minima per (zona, prodotto). Step 18.
+ * null = rimuove la soglia (disattiva alert per quella riga).
+ */
+export async function setLowThreshold(
+  tenantId: string,
+  zoneId: string,
+  productId: string,
+  lowThreshold: number | null
+): Promise<
+  | { ok: true }
+  | { ok: false; code: WarehouseErrorCode; message: string }
+> {
+  if (lowThreshold !== null) {
+    if (
+      typeof lowThreshold !== "number" ||
+      !Number.isInteger(lowThreshold) ||
+      lowThreshold < 0 ||
+      lowThreshold > 1_000_000
+    ) {
+      return {
+        ok: false,
+        code: WAREHOUSE_ERROR_CODES.BAD_REQUEST,
+        message:
+          "La soglia deve essere un intero tra 0 e 1.000.000 (oppure null per disattivare l'alert)",
+      };
+    }
+  }
+
+  const zone = await warehouseZonesRepo.getByIdAndTenant(zoneId, tenantId);
+  if (!zone) {
+    return { ok: false, code: WAREHOUSE_ERROR_CODES.ZONE_NOT_FOUND, message: "Zona non trovata" };
+  }
+  const stockRow = await warehouseStockRepo.getByZoneAndProduct(zoneId, productId);
+  if (!stockRow) {
+    return {
+      ok: false,
+      code: WAREHOUSE_ERROR_CODES.PRODUCT_NOT_FOUND,
+      message:
+        "Il prodotto non è ancora presente in questa zona — smista prima dal magazzino centrale",
+    };
+  }
+  const now = new Date().toISOString();
+  await warehouseStockRepo.updateLowThreshold(zoneId, productId, lowThreshold, now);
+  return { ok: true };
+}
+
+/** Lista alert (stock sotto soglia) del tenant, ordinati per gravità decrescente. Step 18. */
+export async function listAlerts(tenantId: string) {
+  return warehouseStockRepo.listAlerts(tenantId);
+}
+
+/** Conteggio rapido alert (per badge contatore). Step 18. */
+export async function countAlerts(tenantId: string): Promise<number> {
+  return warehouseStockRepo.countAlerts(tenantId);
 }
 
 /**

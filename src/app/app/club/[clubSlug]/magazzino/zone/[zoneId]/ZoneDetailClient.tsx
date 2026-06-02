@@ -6,6 +6,8 @@ import styles from "../../../../club.module.css";
 import type { WarehouseZone } from "@/db/schema";
 import type { StockWithProduct } from "@/repos/warehouse-stock.repo";
 import { PRODUCT_CATEGORY_LABELS, type ProductCategory } from "@/lib/products/categories";
+import { StockTransferModal } from "@/components/warehouse/StockTransferModal";
+import { StockAdjustModal } from "@/components/warehouse/StockAdjustModal";
 
 type Props = {
   clubSlug: string;
@@ -31,8 +33,15 @@ export function ZoneDetailClient({
   });
   const [defaultModal, setDefaultModal] = useState<StockWithProduct | null>(null);
   const [defaultValue, setDefaultValue] = useState<string>("");
+  // Step 18: secondo input nel modale "Default e soglia".
+  const [thresholdValue, setThresholdValue] = useState<string>("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Trasferimento USCITA (Step 15-sexies).
+  const [outboundTransfer, setOutboundTransfer] = useState<StockWithProduct | null>(null);
+  // Rettifica manuale (Step 17).
+  const [adjustTarget, setAdjustTarget] = useState<StockWithProduct | null>(null);
 
   // ESC chiude qualunque modale
   useEffect(() => {
@@ -85,6 +94,7 @@ export function ZoneDetailClient({
 
   function openDefault(row: StockWithProduct) {
     setDefaultValue(row.defaultQuantity != null ? String(row.defaultQuantity) : "");
+    setThresholdValue(row.lowThreshold != null ? String(row.lowThreshold) : "");
     setError(null);
     setDefaultModal(row);
   }
@@ -181,24 +191,40 @@ export function ZoneDetailClient({
     if (!defaultModal) return;
     setError(null);
 
-    let payloadValue: number | null = null;
-    const trimmed = defaultValue.trim();
-    if (trimmed === "") {
-      payloadValue = null;
-    } else {
-      const n = Number.parseInt(trimmed, 10);
+    // --- Parsing default ---
+    let payloadDefault: number | null = null;
+    const trimmedD = defaultValue.trim();
+    if (trimmedD !== "") {
+      const n = Number.parseInt(trimmedD, 10);
       if (!Number.isFinite(n) || n < 0) {
         setError("Default deve essere intero ≥ 0 (o vuoto per rimuoverlo)");
         return;
       }
-      payloadValue = n;
+      payloadDefault = n;
+    }
+
+    // --- Parsing soglia (Step 18) ---
+    let payloadThreshold: number | null = null;
+    const trimmedT = thresholdValue.trim();
+    if (trimmedT !== "") {
+      const n = Number.parseInt(trimmedT, 10);
+      if (!Number.isFinite(n) || n < 0) {
+        setError("Soglia deve essere intero ≥ 0 (o vuoto per disattivare l'alert)");
+        return;
+      }
+      payloadThreshold = n;
     }
 
     const target = defaultModal;
     const prevDefault = target.defaultQuantity;
-    // Optimistic: aggiorno la sola riga + chiudo modale.
+    const prevThreshold = target.lowThreshold ?? null;
+
     setStock((prev) =>
-      prev.map((s) => (s.productId === target.productId ? { ...s, defaultQuantity: payloadValue } : s))
+      prev.map((s) =>
+        s.productId === target.productId
+          ? { ...s, defaultQuantity: payloadDefault, lowThreshold: payloadThreshold }
+          : s
+      )
     );
     setDefaultModal(null);
 
@@ -208,14 +234,20 @@ export function ZoneDetailClient({
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
-        body: JSON.stringify({ defaultQuantity: payloadValue }),
+        body: JSON.stringify({
+          defaultQuantity: payloadDefault,
+          lowThreshold: payloadThreshold,
+        }),
       }
     );
     const json = await res.json().catch(() => null);
     if (!res.ok || !json?.ok) {
-      // Rollback + riapro modale
       setStock((prev) =>
-        prev.map((s) => (s.productId === target.productId ? { ...s, defaultQuantity: prevDefault } : s))
+        prev.map((s) =>
+          s.productId === target.productId
+            ? { ...s, defaultQuantity: prevDefault, lowThreshold: prevThreshold }
+            : s
+        )
       );
       const msg = typeof json?.error?.message === "string" ? json.error.message : "Errore";
       setError(msg);
@@ -279,6 +311,7 @@ export function ZoneDetailClient({
                 <th className={styles.tdRight}>Quantità</th>
                 <th className={styles.tdRight}>Impegnati</th>
                 <th className={styles.tdRight}>Default</th>
+                <th className={styles.tdRight}>Soglia</th>
                 {canEdit ? <th aria-label="Azioni" /> : null}
               </tr>
             </thead>
@@ -300,7 +333,26 @@ export function ZoneDetailClient({
                     {PRODUCT_CATEGORY_LABELS[s.productCategory as ProductCategory] ??
                       s.productCategory}
                   </td>
-                  <td className={styles.tdRight}>{s.quantity}</td>
+                  <td className={styles.tdRight}>
+                    {(() => {
+                      const available = s.quantity - s.qtyReserved;
+                      const underThreshold =
+                        s.lowThreshold != null && available < s.lowThreshold;
+                      return (
+                        <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                          {underThreshold ? (
+                            <span
+                              title={`Sotto soglia: disponibile ${available}, soglia ${s.lowThreshold}`}
+                              style={{ color: "#f87171", fontWeight: 700 }}
+                            >
+                              ⚠
+                            </span>
+                          ) : null}
+                          {s.quantity}
+                        </span>
+                      );
+                    })()}
+                  </td>
                   <td className={styles.tdRight}>
                     {s.qtyReserved > 0 ? (
                       <span className={styles.subtleNum}>{s.qtyReserved}</span>
@@ -311,8 +363,32 @@ export function ZoneDetailClient({
                   <td className={styles.tdRight}>
                     {s.defaultQuantity != null ? s.defaultQuantity : "—"}
                   </td>
+                  <td className={styles.tdRight}>
+                    {s.lowThreshold != null ? s.lowThreshold : "—"}
+                  </td>
                   {canEdit ? (
                     <td className={styles.tdActions}>
+                      <button
+                        type="button"
+                        className={styles.btnSecondary}
+                        onClick={() => setOutboundTransfer(s)}
+                        disabled={s.quantity - s.qtyReserved <= 0}
+                        title={
+                          s.quantity - s.qtyReserved <= 0
+                            ? "Nessun pezzo disponibile da spostare"
+                            : "Sposta in un'altra zona o nel magazzino centrale"
+                        }
+                      >
+                        Trasferisci
+                      </button>
+                      <button
+                        type="button"
+                        className={styles.btnSecondary}
+                        onClick={() => setAdjustTarget(s)}
+                        title="Rettifica manuale (rottura, inventario, omaggio…)"
+                      >
+                        Rettifica
+                      </button>
                       <button
                         type="button"
                         className={styles.btnSecondary}
@@ -415,6 +491,44 @@ export function ZoneDetailClient({
         </div>
       ) : null}
 
+      {/* Modale trasferimento USCITA (Step 15-sexies) */}
+      <StockTransferModal
+        open={outboundTransfer !== null}
+        clubSlug={clubSlug}
+        prefill={
+          outboundTransfer
+            ? {
+                kind: "outbound",
+                fromZoneId: zone.id,
+                productId: outboundTransfer.productId,
+                productName: outboundTransfer.productName,
+                productVolumeLabel: outboundTransfer.productVolumeLabel,
+                maxAvailable: outboundTransfer.quantity - outboundTransfer.qtyReserved,
+              }
+            : undefined
+        }
+        onClose={() => setOutboundTransfer(null)}
+        onSuccess={() => { void refetchZone(); }}
+      />
+
+      {/* Modale Rettifica (Step 17) */}
+      {adjustTarget ? (
+        <StockAdjustModal
+          open
+          clubSlug={clubSlug}
+          prefill={{
+            zoneId: zone.id,
+            productId: adjustTarget.productId,
+            productName: adjustTarget.productName,
+            productVolumeLabel: adjustTarget.productVolumeLabel,
+            currentQuantity: adjustTarget.quantity,
+            qtyReserved: adjustTarget.qtyReserved,
+          }}
+          onClose={() => setAdjustTarget(null)}
+          onSuccess={() => { void refetchZone(); }}
+        />
+      ) : null}
+
       {/* Modale modifica default_quantity */}
       {defaultModal ? (
         <div
@@ -426,11 +540,11 @@ export function ZoneDetailClient({
             className={styles.modal}
             role="dialog"
             aria-modal="true"
-            aria-label="Modifica quantità di default"
+            aria-label="Modifica default e soglia"
             onClick={(e) => e.stopPropagation()}
           >
             <div className={styles.modalHead}>
-              <h2>Quantità default</h2>
+              <h2>Default e soglia</h2>
               <button
                 type="button"
                 className={styles.modalClose}
@@ -443,7 +557,7 @@ export function ZoneDetailClient({
             <form onSubmit={handleDefaultSubmit}>
               <div className={styles.modalBody}>
                 <label className={styles.modalField}>
-                  <span className={styles.modalFieldLabel}>Default</span>
+                  <span className={styles.modalFieldLabel}>Default (quantità target post-rifornimento)</span>
                   <input
                     type="text"
                     inputMode="numeric"
@@ -452,8 +566,26 @@ export function ZoneDetailClient({
                     value={defaultValue}
                     onChange={(e) => setDefaultValue(e.target.value)}
                     autoFocus
-                    placeholder="—"
+                    placeholder="— (vuoto = nessun default)"
                   />
+                </label>
+                <label className={styles.modalField}>
+                  <span className={styles.modalFieldLabel}>
+                    Soglia bassa (alert quando disponibile è sotto)
+                  </span>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    pattern="[0-9]*"
+                    className={styles.modalFieldInput}
+                    value={thresholdValue}
+                    onChange={(e) => setThresholdValue(e.target.value)}
+                    placeholder="— (vuoto = nessun alert)"
+                  />
+                  <p style={{ margin: "4px 0 0", fontSize: 12, color: "var(--muted)" }}>
+                    Quando la disponibilità in zona scende sotto questo numero, il
+                    prodotto appare nella tab "Alert". Lascia vuoto per disattivare.
+                  </p>
                 </label>
                 {error ? <p className={styles.modalError}>{error}</p> : null}
               </div>

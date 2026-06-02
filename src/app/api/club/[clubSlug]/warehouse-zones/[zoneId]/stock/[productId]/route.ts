@@ -11,9 +11,16 @@ const WRITE_ROLES = ["owner", "admin", "manager"] as const;
 
 /**
  * PATCH /api/club/[clubSlug]/warehouse-zones/[zoneId]/stock/[productId]
- * Body: { defaultQuantity: number | null }
- * Aggiorna il `default_quantity` (quantità target) per la coppia (zona, prodotto).
- * Passa null per rimuovere il default. La riga stock deve già esistere.
+ *
+ * Aggiorna la riga stock per la coppia (zona, prodotto). Accetta uno o entrambi
+ * dei campi seguenti (almeno uno deve essere presente):
+ *   - defaultQuantity : number | null  → quantità target (post-rifornimento)
+ *   - lowThreshold    : number | null  → soglia bassa per alert (Step 18)
+ *
+ * Pattern PATCH parziale: l'assenza di un campo significa "non toccarlo".
+ * Passare null significa "rimuovi il valore" (default/soglia non più impostati).
+ *
+ * La riga stock deve già esistere. Solo owner/admin/manager.
  */
 export async function PATCH(
   request: NextRequest,
@@ -24,18 +31,28 @@ export async function PATCH(
 
   const auth = await requireAuth(request);
   if (!auth.session) {
-    return NextResponse.json(jsonErrorStructured("UNAUTHORIZED", "Sessione richiesta", requestId), { status: 401 });
+    return NextResponse.json(
+      jsonErrorStructured("UNAUTHORIZED", "Sessione richiesta", requestId),
+      { status: 401 }
+    );
   }
 
   const tenant = await tenantsRepo.findBySlug(clubSlug);
   if (!tenant) {
-    return NextResponse.json(jsonErrorStructured("NOT_FOUND", "Club non trovato", requestId), { status: 404 });
+    return NextResponse.json(
+      jsonErrorStructured("NOT_FOUND", "Club non trovato", requestId),
+      { status: 404 }
+    );
   }
 
   const ctx = await requireTenantRole(tenant.id, auth.session, WRITE_ROLES);
   if (!ctx) {
     return NextResponse.json(
-      jsonErrorStructured("FORBIDDEN", "Solo owner, admin o manager possono modificare i default", requestId),
+      jsonErrorStructured(
+        "FORBIDDEN",
+        "Solo owner, admin o manager possono modificare lo stock",
+        requestId
+      ),
       { status: 403 }
     );
   }
@@ -44,26 +61,83 @@ export async function PATCH(
   try {
     body = await request.json();
   } catch {
-    return NextResponse.json(jsonErrorStructured("BAD_REQUEST", "JSON non valido", requestId), { status: 400 });
-  }
-  const rec = body !== null && typeof body === "object" && !Array.isArray(body) ? (body as Record<string, unknown>) : {};
-
-  let defaultQuantity: number | null;
-  if (rec.defaultQuantity === null) {
-    defaultQuantity = null;
-  } else if (typeof rec.defaultQuantity === "number") {
-    defaultQuantity = rec.defaultQuantity;
-  } else {
     return NextResponse.json(
-      jsonErrorStructured("BAD_REQUEST", "defaultQuantity deve essere number o null", requestId),
+      jsonErrorStructured("BAD_REQUEST", "JSON non valido", requestId),
+      { status: 400 }
+    );
+  }
+  const rec =
+    body !== null && typeof body === "object" && !Array.isArray(body)
+      ? (body as Record<string, unknown>)
+      : {};
+
+  const hasDefault = "defaultQuantity" in rec;
+  const hasThreshold = "lowThreshold" in rec;
+
+  if (!hasDefault && !hasThreshold) {
+    return NextResponse.json(
+      jsonErrorStructured(
+        "BAD_REQUEST",
+        "Specifica almeno uno tra defaultQuantity e lowThreshold",
+        requestId
+      ),
       { status: 400 }
     );
   }
 
-  const result = await warehouseService.setDefaultQuantity(tenant.id, zoneId, productId, defaultQuantity);
-  if (!result.ok) {
-    const status = getHttpStatusForWarehouseErrorCode(result.code);
-    return NextResponse.json(jsonErrorStructured(result.code, result.message, requestId), { status });
+  if (hasDefault) {
+    let defaultQuantity: number | null;
+    if (rec.defaultQuantity === null) {
+      defaultQuantity = null;
+    } else if (typeof rec.defaultQuantity === "number") {
+      defaultQuantity = rec.defaultQuantity;
+    } else {
+      return NextResponse.json(
+        jsonErrorStructured("BAD_REQUEST", "defaultQuantity deve essere number o null", requestId),
+        { status: 400 }
+      );
+    }
+    const result = await warehouseService.setDefaultQuantity(
+      tenant.id,
+      zoneId,
+      productId,
+      defaultQuantity
+    );
+    if (!result.ok) {
+      const status = getHttpStatusForWarehouseErrorCode(result.code);
+      return NextResponse.json(
+        jsonErrorStructured(result.code, result.message, requestId),
+        { status }
+      );
+    }
   }
+
+  if (hasThreshold) {
+    let lowThreshold: number | null;
+    if (rec.lowThreshold === null) {
+      lowThreshold = null;
+    } else if (typeof rec.lowThreshold === "number") {
+      lowThreshold = rec.lowThreshold;
+    } else {
+      return NextResponse.json(
+        jsonErrorStructured("BAD_REQUEST", "lowThreshold deve essere number o null", requestId),
+        { status: 400 }
+      );
+    }
+    const result = await warehouseService.setLowThreshold(
+      tenant.id,
+      zoneId,
+      productId,
+      lowThreshold
+    );
+    if (!result.ok) {
+      const status = getHttpStatusForWarehouseErrorCode(result.code);
+      return NextResponse.json(
+        jsonErrorStructured(result.code, result.message, requestId),
+        { status }
+      );
+    }
+  }
+
   return NextResponse.json(jsonSuccess({ ok: true }, requestId));
 }

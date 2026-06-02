@@ -360,6 +360,13 @@ export const products = sqliteTable(
     imageUrl: text("image_url"),
     /** Soft archive: 1 = visibile, 0 = archiviato (mantenuto per integrità storico ordini). */
     active: integer("active", { mode: "boolean" }).notNull().default(true),
+    /**
+     * Visibilità in menù (Ondata 2B, migration 0051, 2026-06-02). Decisione Modello A:
+     * il prodotto è anche la voce di menù. 0 (default) = non visibile al cameriere;
+     * 1 = appare nel composer ordini per le zone con stock. L'owner sceglie
+     * esplicitamente cosa esporre dalla pagina /menu.
+     */
+    menuVisible: integer("menu_visible", { mode: "boolean" }).notNull().default(false),
     sortOrder: integer("sort_order").notNull().default(0),
     createdAt: text("created_at").notNull(),
     updatedAt: text("updated_at").notNull(),
@@ -367,10 +374,79 @@ export const products = sqliteTable(
   (table) => ({
     tenantIdx: index("products_tenant_id_idx").on(table.tenantId),
     tenantActiveIdx: index("products_tenant_active_idx").on(table.tenantId, table.active),
+    tenantMenuVisibleIdx: index("products_menu_visible_idx").on(table.tenantId, table.menuVisible),
   })
 );
 
 export type Product = typeof products.$inferSelect;
+
+/**
+ * Menù di vendita (migration 0052, Ondata 2C 2026-06-02).
+ *
+ * Modello B: ogni tenant ha N menù, 1 solo attivo per tenant (enforced via partial
+ * unique index in SQL). Soft archive via `archived_at`: un menù archiviato non si
+ * può attivare ma resta in DB. Il composer ordini legge SOLO il menù attivo.
+ *
+ * Il name è univoco per tenant tra i menù non archiviati (l'archivio non blocca
+ * la creazione di un nuovo "Serata Normale").
+ */
+export const menus = sqliteTable(
+  "menus",
+  {
+    id: text("id").primaryKey(),
+    tenantId: text("tenant_id").notNull().references(() => tenants.id),
+    name: text("name").notNull(),
+    description: text("description"),
+    /** 1 = menù attivo per il composer. Solo 1 attivo per tenant. */
+    isActive: integer("is_active", { mode: "boolean" }).notNull().default(false),
+    /** ISO timestamp se archiviato. NULL = attivabile. Soft delete. */
+    archivedAt: text("archived_at"),
+    sortOrder: integer("sort_order").notNull().default(0),
+    createdAt: text("created_at").notNull(),
+    updatedAt: text("updated_at").notNull(),
+  },
+  (table) => ({
+    tenantIdx: index("menus_tenant_idx").on(table.tenantId),
+  })
+);
+
+export type Menu = typeof menus.$inferSelect;
+export type NewMenu = typeof menus.$inferInsert;
+
+/**
+ * Voci del menù (migration 0052, Ondata 2C 2026-06-02).
+ *
+ * Ogni riga lega un `product` a un `menu` con `price_cents` override. Il composer
+ * ordini usa SOLO menu_items per popolare il dropdown prodotti del menù attivo;
+ * `products.default_price_cents` non è più fallback.
+ *
+ * UNIQUE(menu_id, product_id): un prodotto compare al massimo 1 volta per menù.
+ * FK product RESTRICT: lo storico ordini non si rompe se cancello un prodotto.
+ * FK menu CASCADE: archiviare/eliminare un menù non lascia voci orfane.
+ */
+export const menuItems = sqliteTable(
+  "menu_items",
+  {
+    id: text("id").primaryKey(),
+    tenantId: text("tenant_id").notNull().references(() => tenants.id),
+    menuId: text("menu_id").notNull().references(() => menus.id, { onDelete: "cascade" }),
+    productId: text("product_id").notNull().references(() => products.id),
+    priceCents: integer("price_cents").notNull(),
+    sortOrder: integer("sort_order").notNull().default(0),
+    isVisible: integer("is_visible", { mode: "boolean" }).notNull().default(true),
+    createdAt: text("created_at").notNull(),
+    updatedAt: text("updated_at").notNull(),
+  },
+  (table) => ({
+    tenantIdx: index("menu_items_tenant_idx").on(table.tenantId),
+    menuIdx: index("menu_items_menu_idx").on(table.menuId),
+    productIdx: index("menu_items_product_idx").on(table.productId),
+    uniqueProductPerMenu: uniqueIndex("menu_items_unique_product_per_menu").on(table.menuId, table.productId),
+  })
+);
+
+export type MenuItem = typeof menuItems.$inferSelect;
+export type NewMenuItem = typeof menuItems.$inferInsert;
 
 /**
  * Categorie prodotto per tenant (migration 0046, 2026-05-17).
@@ -485,15 +561,62 @@ export const warehouseStock = sqliteTable(
     qtyReserved: integer("qty_reserved").notNull().default(0),
     /** Valore di default applicato al primo INSERT del prodotto in questa zona (opzionale). */
     defaultQuantity: integer("default_quantity"),
+    /**
+     * Soglia di scorta minima (Step 18, migration 0050).
+     * NULL = nessuna soglia configurata. N ≥ 0 = alert quando
+     * available (quantity - qty_reserved) < low_threshold.
+     */
+    lowThreshold: integer("low_threshold"),
     updatedAt: text("updated_at").notNull(),
   },
   (table) => ({
     zoneIdx: index("warehouse_stock_zone_idx").on(table.zoneId),
     zoneProductUdx: uniqueIndex("warehouse_stock_zone_product_uidx").on(table.zoneId, table.productId),
+    thresholdIdx: index("warehouse_stock_threshold_idx").on(table.tenantId, table.lowThreshold),
   })
 );
 
 export type WarehouseStock = typeof warehouseStock.$inferSelect;
+
+/**
+ * Storico movimenti stock — Step 17 (2026-06-01).
+ * 4 tipi (LOAD/TRANSFER/ORDER_CONSUMED/ADJUSTMENT), quantity sempre positiva,
+ * segno derivato da from_zone_id/to_zone_id. Vedi migration 0049 per i CHECK.
+ */
+export const stockMovements = sqliteTable(
+  "stock_movements",
+  {
+    id: text("id").primaryKey(),
+    tenantId: text("tenant_id").notNull().references(() => tenants.id),
+    type: text("type", { enum: ["LOAD", "TRANSFER", "ORDER_CONSUMED", "ADJUSTMENT"] }).notNull(),
+    productId: text("product_id").notNull().references(() => products.id),
+    fromZoneId: text("from_zone_id").references(() => warehouseZones.id),
+    toZoneId: text("to_zone_id").references(() => warehouseZones.id),
+    quantity: integer("quantity").notNull(),
+    reason: text("reason", {
+      enum: ["ROTTURA", "INVENTARIO", "OMAGGIO", "ERRORE_CARICO", "ALTRO"],
+    }),
+    note: text("note"),
+    sourceType: text("source_type", { enum: ["stock_load", "event_order"] }),
+    sourceId: text("source_id"),
+    actorUserId: text("actor_user_id").notNull().references(() => users.id),
+    createdAt: text("created_at").notNull(),
+  },
+  (table) => ({
+    tenantCreatedIdx: index("stock_movements_tenant_created_idx").on(
+      table.tenantId,
+      table.createdAt
+    ),
+    productIdx: index("stock_movements_product_idx").on(table.tenantId, table.productId),
+    fromZoneIdx: index("stock_movements_from_zone_idx").on(table.tenantId, table.fromZoneId),
+    toZoneIdx: index("stock_movements_to_zone_idx").on(table.tenantId, table.toZoneId),
+    typeIdx: index("stock_movements_type_idx").on(table.tenantId, table.type),
+  })
+);
+
+export type StockMovement = typeof stockMovements.$inferSelect;
+export type StockMovementType = StockMovement["type"];
+export type StockMovementReason = NonNullable<StockMovement["reason"]>;
 
 /**
  * Carichi di magazzino (bolle) — sub-step 4 del modulo Magazzino (2026-05-17).

@@ -6,6 +6,8 @@ import { requireMembership } from "@/lib/rbac";
 import * as tenantsRepo from "@/repos/tenants.repo";
 import * as warehouseZonesRepo from "@/repos/warehouse-zones.repo";
 import * as warehouseStockRepo from "@/repos/warehouse-stock.repo";
+import * as menusRepo from "@/repos/menus.repo";
+import * as menuItemsRepo from "@/repos/menu-items.repo";
 
 /**
  * GET /api/club/[clubSlug]/warehouse-stock?zoneId=...
@@ -64,21 +66,58 @@ export async function GET(
     );
   }
 
+  // Ondata 2C (2026-06-02): se il chiamante passa ?menuVisibleOnly=1 (composer ordini)
+  // filtra per menu_items del menù attivo del tenant + sostituisce defaultPriceCents
+  // con menu_items.price_cents (snapshot prezzo della voce menù). Altri consumer
+  // (StockTransferModal, UI Magazzino) chiamano senza il flag e ricevono tutto lo
+  // stock attivo del catalogo, con defaultPriceCents da products (non rilevante per loro).
+  const menuVisibleOnly = request.nextUrl.searchParams.get("menuVisibleOnly") === "1";
+
+  let menuItemsByProductId: Map<string, { priceCents: number; menuItemId: string }> | null = null;
+  if (menuVisibleOnly) {
+    const activeMenu = await menusRepo.getActiveByTenantId(tenant.id);
+    if (!activeMenu) {
+      // Niente menù attivo → composer non può proporre nessun prodotto.
+      // Risposta: data vuota + codice diagnostico nell'envelope (success vuoto è meno
+      // verboso ma il composer non saprebbe distinguere "zona vuota" da "no menù").
+      return NextResponse.json(
+        jsonErrorStructured(
+          "NO_ACTIVE_MENU",
+          "Nessun menù attivo per questo club. Attiva un menù dalla pagina Menù.",
+          requestId
+        ),
+        { status: 409 }
+      );
+    }
+    const items = await menuItemsRepo.listByMenuId(activeMenu.id);
+    menuItemsByProductId = new Map();
+    for (const it of items) {
+      if (it.isVisible && it.productActive) {
+        menuItemsByProductId.set(it.productId, { priceCents: it.priceCents, menuItemId: it.id });
+      }
+    }
+  }
+
   const rows = await warehouseStockRepo.listByZoneId(zoneId);
   // Esclude prodotti archiviati e mappa al payload UI con `available` precalcolato.
   const data = rows
     .filter((r) => r.productActive)
-    .map((r) => ({
-      productId: r.productId,
-      productName: r.productName,
-      productCategory: r.productCategory,
-      productVolumeLabel: r.productVolumeLabel,
-      productImageUrl: r.productImageUrl,
-      defaultPriceCents: r.productDefaultPriceCents,
-      quantity: r.quantity,
-      qtyReserved: r.qtyReserved,
-      available: r.quantity - r.qtyReserved,
-    }));
+    .filter((r) => (menuItemsByProductId ? menuItemsByProductId.has(r.productId) : true))
+    .map((r) => {
+      const menuOverride = menuItemsByProductId?.get(r.productId);
+      return {
+        productId: r.productId,
+        productName: r.productName,
+        productCategory: r.productCategory,
+        productVolumeLabel: r.productVolumeLabel,
+        productImageUrl: r.productImageUrl,
+        // Snapshot prezzo viene da menu_items se attivo il filtro menù; fallback su products.
+        defaultPriceCents: menuOverride ? menuOverride.priceCents : r.productDefaultPriceCents,
+        quantity: r.quantity,
+        qtyReserved: r.qtyReserved,
+        available: r.quantity - r.qtyReserved,
+      };
+    });
 
   return NextResponse.json(jsonSuccess(data, requestId));
 }

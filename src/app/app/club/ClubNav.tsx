@@ -14,6 +14,7 @@ import {
   IconCambusa,
   IconWarehouse,
   IconAnalytics,
+  IconMenu,
 } from "./NavIcons";
 
 function IconLogout() {
@@ -73,6 +74,12 @@ export function ClubNav() {
   const cambusaPrefix = clubSlug ? `/app/club/${clubSlug}/cambusa` : "";
   const cambusaActive = Boolean(cambusaPrefix && pathname.startsWith(cambusaPrefix));
 
+  // Menù (Ondata 2B): voce sidebar separata, tra Ordini e Magazzino (decisione 29
+  // in project_ordini_design_decisions). Edita prezzo + foto + descrizione + visibilità.
+  const menuHref = clubSlug ? `/app/club/${clubSlug}/menu` : "/app/club";
+  const menuPrefix = clubSlug ? `/app/club/${clubSlug}/menu` : "";
+  const menuActive = Boolean(menuPrefix && pathname.startsWith(menuPrefix));
+
   // Magazzino: voce singola in sidebar, pagina interna con tab (Catalogo / Zone / Stock).
   // La voce sidebar punta a Catalogo (default; /magazzino redirect-a /magazzino/catalogo).
   const magazzinoHref = clubSlug ? `/app/club/${clubSlug}/magazzino` : "/app/club";
@@ -127,6 +134,23 @@ export function ClubNav() {
                 <IconCambusa />
               </span>
               <span>Ordini</span>
+            </Link>
+          </li>
+        ) : null}
+
+        {clubSlug ? (
+          <li className={styles.navItem}>
+            <Link
+              href={menuHref}
+              className={`${styles.navLink} ${menuActive ? styles.navLinkActive : ""}`}
+              aria-current={menuActive ? "page" : undefined}
+              onMouseEnter={prefetchOnHover(menuHref)}
+              onFocus={prefetchOnHover(menuHref)}
+            >
+              <span className={styles.navIcon}>
+                <IconMenu />
+              </span>
+              <span>Menù</span>
             </Link>
           </li>
         ) : null}

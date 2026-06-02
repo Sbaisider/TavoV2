@@ -12,6 +12,8 @@ export type StockWithProduct = WarehouseStock & {
   productActive: boolean;
   /** Snapshot prezzo unitario in centesimi: usato dal composer ordini per congelare unit_price_cents_snapshot all'INSERT riga. */
   productDefaultPriceCents: number;
+  /** Flag visibilità menù (Ondata 2B). Il composer ordini filtra menuVisible=true. */
+  productMenuVisible: boolean;
 };
 
 /**
@@ -28,6 +30,7 @@ export async function listByZoneId(zoneId: string): Promise<StockWithProduct[]> 
       quantity: warehouseStock.quantity,
       qtyReserved: warehouseStock.qtyReserved,
       defaultQuantity: warehouseStock.defaultQuantity,
+      lowThreshold: warehouseStock.lowThreshold,
       updatedAt: warehouseStock.updatedAt,
       productName: products.name,
       productCategory: products.category,
@@ -35,6 +38,7 @@ export async function listByZoneId(zoneId: string): Promise<StockWithProduct[]> 
       productVolumeLabel: products.volumeLabel,
       productActive: products.active,
       productDefaultPriceCents: products.defaultPriceCents,
+      productMenuVisible: products.menuVisible,
     })
     .from(warehouseStock)
     .innerJoin(products, eq(warehouseStock.productId, products.id))
@@ -65,6 +69,19 @@ export async function updateDefaultQuantity(
     .where(and(eq(warehouseStock.zoneId, zoneId), eq(warehouseStock.productId, productId)));
 }
 
+/** Aggiorna SOLO `lowThreshold` (Step 18). null = rimuove la soglia (no alert). */
+export async function updateLowThreshold(
+  zoneId: string,
+  productId: string,
+  lowThreshold: number | null,
+  updatedAt: string
+): Promise<void> {
+  await db
+    .update(warehouseStock)
+    .set({ lowThreshold, updatedAt })
+    .where(and(eq(warehouseStock.zoneId, zoneId), eq(warehouseStock.productId, productId)));
+}
+
 /**
  * Trasferimento atomico di stock tra due zone (es. dal magazzino centrale a una zona fisica).
  * Decrementa `quantity` sulla zona origine, incrementa (o crea) la riga sulla destinazione.
@@ -80,6 +97,12 @@ export async function transferStock(args: {
   productId: string;
   quantity: number;
   updatedAt: string;
+  /**
+   * Callback eseguito DENTRO la stessa transazione, dopo i 2 UPDATE.
+   * Usato per registrare il movimento in stock_movements atomicamente.
+   * Se lancia, la transazione viene rollbackata.
+   */
+  extraInTx?: () => void;
 }): Promise<
   | { ok: true }
   | { ok: false; code: "ORIGIN_NOT_FOUND" | "INSUFFICIENT_STOCK"; message: string; available?: number }
@@ -132,13 +155,20 @@ export async function transferStock(args: {
         )
         .run(crypto.randomUUID(), args.tenantId, args.toZoneId, args.productId, args.quantity, args.updatedAt);
     }
+
+    // Estensione transazione: registra il movimento (o qualsiasi altra operazione
+    // che deve essere atomica con i 2 UPDATE sopra).
+    if (args.extraInTx) args.extraInTx();
   });
 
   runTx();
   return { ok: true as const };
 }
 
-/** Incrementa lo stock di una zona di N unità per un prodotto (upsert). Usato dal carico bolla in Stock. */
+/**
+ * Incrementa lo stock di una zona di N unità per un prodotto (upsert).
+ * Nota: il logging del movimento LOAD è gestito direttamente in stock-loads.service.ts.
+ */
 export async function addStockToZone(args: {
   tenantId: string;
   zoneId: string;
@@ -247,6 +277,109 @@ export async function getQuantitiesByProductByZone(
     map.set(r.productId, list);
   }
   return map;
+}
+
+/**
+ * Step 18 — Alert soglia bassa.
+ * Riga restituita dalla lista alert: stock + dati di contesto per la UI.
+ */
+export type StockAlertRow = {
+  zoneId: string;
+  zoneName: string;
+  zoneIsMain: boolean;
+  productId: string;
+  productName: string;
+  productVolumeLabel: string | null;
+  productImageUrl: string | null;
+  quantity: number;
+  qtyReserved: number;
+  available: number;
+  lowThreshold: number;
+  /** Percentuale "sotto soglia": 0 = esattamente soglia, 100 = stock a zero. Usato per ordinare per gravità. */
+  severityPct: number;
+};
+
+/**
+ * Lista alert del tenant: tutte le righe di warehouse_stock dove
+ *   low_threshold IS NOT NULL AND (quantity - qty_reserved) < low_threshold
+ * Ordinate per gravità DESC (più gravi prime).
+ */
+export async function listAlerts(tenantId: string): Promise<StockAlertRow[]> {
+  const rows = sqliteDb
+    .prepare(
+      `SELECT
+         ws.zone_id                AS zoneId,
+         wz.name                   AS zoneName,
+         wz.is_main_warehouse      AS zoneIsMain,
+         ws.product_id             AS productId,
+         p.name                    AS productName,
+         p.volume_label            AS productVolumeLabel,
+         p.image_url               AS productImageUrl,
+         ws.quantity               AS quantity,
+         ws.qty_reserved           AS qtyReserved,
+         (ws.quantity - ws.qty_reserved) AS available,
+         ws.low_threshold          AS lowThreshold
+       FROM warehouse_stock ws
+       INNER JOIN warehouse_zones wz ON wz.id = ws.zone_id
+       INNER JOIN products p         ON p.id = ws.product_id
+       WHERE ws.tenant_id = ?
+         AND ws.low_threshold IS NOT NULL
+         AND (ws.quantity - ws.qty_reserved) < ws.low_threshold
+         AND p.active = 1
+       ORDER BY
+         CASE WHEN ws.low_threshold = 0 THEN 0
+              ELSE 1.0 * (ws.low_threshold - (ws.quantity - ws.qty_reserved)) / ws.low_threshold
+         END DESC,
+         p.name ASC`
+    )
+    .all(tenantId) as Array<{
+      zoneId: string; zoneName: string; zoneIsMain: number;
+      productId: string; productName: string; productVolumeLabel: string | null;
+      productImageUrl: string | null; quantity: number; qtyReserved: number;
+      available: number; lowThreshold: number;
+    }>;
+
+  return rows.map((r) => {
+    let severityPct = 0;
+    if (r.lowThreshold === 0) {
+      severityPct = r.available <= 0 ? 100 : 0;
+    } else {
+      severityPct = Math.max(
+        0,
+        Math.min(100, Math.round(((r.lowThreshold - r.available) / r.lowThreshold) * 100))
+      );
+    }
+    return {
+      zoneId: r.zoneId,
+      zoneName: r.zoneName,
+      zoneIsMain: r.zoneIsMain === 1,
+      productId: r.productId,
+      productName: r.productName,
+      productVolumeLabel: r.productVolumeLabel,
+      productImageUrl: r.productImageUrl,
+      quantity: r.quantity,
+      qtyReserved: r.qtyReserved,
+      available: r.available,
+      lowThreshold: r.lowThreshold,
+      severityPct,
+    };
+  });
+}
+
+/** Conta gli alert attivi del tenant. Usato per badge contatore in UI. */
+export async function countAlerts(tenantId: string): Promise<number> {
+  const row = sqliteDb
+    .prepare(
+      `SELECT COUNT(*) as c
+       FROM warehouse_stock ws
+       INNER JOIN products p ON p.id = ws.product_id
+       WHERE ws.tenant_id = ?
+         AND ws.low_threshold IS NOT NULL
+         AND (ws.quantity - ws.qty_reserved) < ws.low_threshold
+         AND p.active = 1`
+    )
+    .get(tenantId) as { c: number } | undefined;
+  return row?.c ?? 0;
 }
 
 /** Per evitare re-import: ri-esporta il tipo Product per chi lo importa via questo modulo. */

@@ -1,6 +1,6 @@
 import { db, sqliteDb } from "@/db";
 import { eventOrders, tableReservations, users, venueTables } from "@/db/schema";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import type { EventOrder } from "@/db/schema";
 
 /**
@@ -16,10 +16,17 @@ export type EventOrderListRow = EventOrder & {
 
 export async function listByTenantAndEventId(
   tenantId: string,
-  eventId: string
+  eventId: string,
+  opts: { reservationId?: string } = {}
 ): Promise<EventOrderListRow[]> {
   // LEFT JOIN su tableReservations + venueTables: i walk-in non hanno reservation,
   // quindi i campi guestName/venueTableCode arrivano come NULL.
+  // Step Ondata 2A (2026-06-01): opzionale filtro reservationId per la lista
+  // "ordini di questo tavolo" mostrata in TableOrdersListModal.
+  const conditions = [eq(eventOrders.tenantId, tenantId), eq(eventOrders.eventId, eventId)];
+  if (opts.reservationId) {
+    conditions.push(eq(eventOrders.reservationId, opts.reservationId));
+  }
   const rows = await db
     .select({
       id: eventOrders.id,
@@ -46,10 +53,40 @@ export async function listByTenantAndEventId(
     .innerJoin(users, eq(eventOrders.createdByUserId, users.id))
     .leftJoin(tableReservations, eq(eventOrders.reservationId, tableReservations.id))
     .leftJoin(venueTables, eq(tableReservations.venueTableId, venueTables.id))
-    .where(and(eq(eventOrders.tenantId, tenantId), eq(eventOrders.eventId, eventId)))
+    .where(and(...conditions))
     .orderBy(desc(eventOrders.createdAt));
 
   return rows;
+}
+
+/**
+ * Conta gli ordini per ogni reservation_id di un evento. Usata in serata detail page
+ * per popolare il badge contatore sui bottoni "Ordini (N)" delle prenotazioni.
+ * Esclude walk-in (reservation_id IS NULL).
+ */
+export async function countByEventGroupedByReservation(
+  tenantId: string,
+  eventId: string
+): Promise<Map<string, number>> {
+  const rows = await db
+    .select({
+      reservationId: eventOrders.reservationId,
+      cnt: sql<number>`COUNT(*)`,
+    })
+    .from(eventOrders)
+    .where(
+      and(
+        eq(eventOrders.tenantId, tenantId),
+        eq(eventOrders.eventId, eventId),
+        sql`${eventOrders.reservationId} IS NOT NULL`
+      )
+    )
+    .groupBy(eventOrders.reservationId);
+  const map = new Map<string, number>();
+  for (const r of rows) {
+    if (r.reservationId) map.set(r.reservationId, Number(r.cnt) || 0);
+  }
+  return map;
 }
 
 export async function findBozzaByReservationId(reservationId: string): Promise<EventOrder | null> {

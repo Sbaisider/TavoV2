@@ -11,6 +11,7 @@ import * as tenantsRepo from "@/repos/tenants.repo";
 import * as eventsRepo from "@/repos/events.repo";
 import * as formatsRepo from "@/repos/formats.repo";
 import * as reservationsService from "@/services/reservations.service";
+import * as eventOrdersService from "@/services/event-orders.service";
 import * as venueTablesRepo from "@/repos/venue-tables.repo";
 import * as floorplansRepo from "@/repos/floorplans.repo";
 import * as floorplanObjectsRepo from "@/repos/floorplan-objects.repo";
@@ -83,6 +84,11 @@ export default async function SerateDetailPage({ params }: Props) {
   const listRes = await reservationsService.listReservations(tenant.id, event.id);
   const reservations = listRes.ok ? listRes.reservations : [];
   const reservationsIntegritySummary = listRes.ok ? listRes.integritySummary : null;
+
+  // Ondata 2A: conta ordini per ogni prenotazione, popola badge "Ordini (N)".
+  const ordersCountMap = await eventOrdersService.countOrdersByReservation(tenant.id, event.id);
+  const ordersByReservation: Record<string, number> = {};
+  for (const [k, v] of ordersCountMap) ordersByReservation[k] = v;
   const initialVenueReservations: LiveMapReservation[] = reservations.map((r) => ({
     id: r.id,
     venueTableId: r.venueTableId,
@@ -205,6 +211,7 @@ export default async function SerateDetailPage({ params }: Props) {
             zoneConfigHint: serataZoneConfigHint,
             reservationsIntegritySummary,
             initialReservations: reservations,
+            ordersByReservation,
             tables,
             canManage: canManageReservationsUi,
             serataIsOpen,
@@ -224,6 +231,7 @@ export default async function SerateDetailPage({ params }: Props) {
               elencoStackedLayout
               reservationsIntegritySummary={reservationsIntegritySummary}
               initialReservations={reservations}
+              ordersByReservation={ordersByReservation}
               tables={tables}
               canManage={canManageReservationsUi}
               serataIsOpen={serataIsOpen}
@@ -233,4 +241,4 @@ export default async function SerateDetailPage({ params }: Props) {
       )}
     </>
   );
-}
+}

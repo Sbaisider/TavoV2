@@ -116,8 +116,10 @@ export function fetchZonesForOrders(clubSlug: string, locationId?: string) {
 }
 
 export function fetchStockForZone(clubSlug: string, zoneId: string) {
+  // Ondata 2B: il composer ordini deve mostrare SOLO i prodotti in menù.
+  // L'endpoint filtra lato server via products.menu_visible quando passa il flag.
   return request<StockProductRow[]>(
-    `/api/club/${clubSlug}/warehouse-stock?zoneId=${encodeURIComponent(zoneId)}`
+    `/api/club/${clubSlug}/warehouse-stock?zoneId=${encodeURIComponent(zoneId)}&menuVisibleOnly=1`
   );
 }
 

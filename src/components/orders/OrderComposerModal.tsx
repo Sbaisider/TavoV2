@@ -30,6 +30,21 @@ export type OrderComposerModalProps = {
   orderId: string;
   /** Location della serata: filtra le zone disponibili. Se null mostra tutte le zone del tenant. */
   eventLocationId?: string | null;
+  /**
+   * Se true, dopo qualsiasi transizione di stato (send/markRead/markDone/cancel)
+   * il modale chiama anche `onClose()` oltre a `onChange()`. Default false per
+   * backward compat con gli usi esistenti (composer resta aperto dopo Invia).
+   * Ondata 2A (2026-06-01): impostato a true dal TableOrdersListModal così
+   * l'utente torna alla lista ordini del tavolo dopo aver mandato un ordine.
+   */
+  autoCloseOnTransition?: boolean;
+  /**
+   * Se true, nasconde i bottoni "Segna letto" e "Segna consegnato" dalla footer.
+   * Decisione di prodotto 2026-06-01: dalla pagina Serate il cameriere crea
+   * e invia ordini; le transizioni operative (letto/consegnato) si fanno solo
+   * dalla pagina gestionale Ordini → Ordini serata, dove vive il banco/cassa.
+   */
+  hideMarkActions?: boolean;
 };
 
 type Phase = "loading" | "ready" | "error";
@@ -62,8 +77,21 @@ export function OrderComposerModal({
   clubSlug,
   orderId,
   eventLocationId,
+  autoCloseOnTransition = false,
+  hideMarkActions = false,
 }: OrderComposerModalProps) {
   const [mounted, setMounted] = useState(false);
+
+  /**
+   * Helper centralizzato: chiamato dopo ogni transizione di stato.
+   * - Sempre: notifica parent via onChange()
+   * - Se autoCloseOnTransition=true (Ondata 2A flusso da TableOrdersListModal):
+   *   chiude anche il modale così l'utente torna alla lista ordini del tavolo.
+   */
+  const notifyChange = useCallback(() => {
+    onChange?.();
+    if (autoCloseOnTransition) onClose();
+  }, [onChange, onClose, autoCloseOnTransition]);
   useEffect(() => setMounted(true), []);
 
   const [phase, setPhase] = useState<Phase>("loading");
@@ -448,7 +476,7 @@ export function OrderComposerModal({
       return;
     }
     setDetail((d) => (d ? { ...d, order: { ...d.order, version: res.data.newVersion } } : d));
-    onChange?.();
+    notifyChange();
   }
 
   async function handleMarkRead() {
@@ -463,7 +491,7 @@ export function OrderComposerModal({
       return;
     }
     setDetail((d) => (d ? { ...d, order: { ...d.order, version: res.data.newVersion } } : d));
-    onChange?.();
+    notifyChange();
   }
 
   async function handleMarkDone() {
@@ -478,7 +506,7 @@ export function OrderComposerModal({
       return;
     }
     setDetail((d) => (d ? { ...d, order: { ...d.order, version: res.data.newVersion } } : d));
-    onChange?.();
+    notifyChange();
   }
 
   async function handleCancelConfirm() {
@@ -508,12 +536,12 @@ export function OrderComposerModal({
     }
     // Server può aver eliminato definitivamente una bozza vuota: chiudo il composer.
     if (res.data.deleted) {
-      onChange?.();
+      notifyChange();
       onClose();
       return;
     }
     setDetail((d) => (d ? { ...d, order: { ...d.order, version: res.data.newVersion } } : d));
-    onChange?.();
+    notifyChange();
   }
 
   /**
@@ -538,7 +566,7 @@ export function OrderComposerModal({
       if (res.code === "VERSION_CONFLICT") await loadOrder();
       return;
     }
-    onChange?.();
+    notifyChange();
     onClose();
   }
 
@@ -817,22 +845,26 @@ export function OrderComposerModal({
                     >
                       Annulla
                     </button>
-                    <button
-                      type="button"
-                      className={styles.btnSecondary}
-                      onClick={() => void handleMarkRead()}
-                      disabled={actionPhase === "submitting"}
-                    >
-                      Segna letto
-                    </button>
-                    <button
-                      type="button"
-                      className={styles.btnPrimary}
-                      onClick={() => void handleMarkDone()}
-                      disabled={actionPhase === "submitting"}
-                    >
-                      Segna consegnato
-                    </button>
+                    {!hideMarkActions ? (
+                      <>
+                        <button
+                          type="button"
+                          className={styles.btnSecondary}
+                          onClick={() => void handleMarkRead()}
+                          disabled={actionPhase === "submitting"}
+                        >
+                          Segna letto
+                        </button>
+                        <button
+                          type="button"
+                          className={styles.btnPrimary}
+                          onClick={() => void handleMarkDone()}
+                          disabled={actionPhase === "submitting"}
+                        >
+                          Segna consegnato
+                        </button>
+                      </>
+                    ) : null}
                   </>
                 ) : null}
                 {status === "LETTO" ? (
@@ -845,14 +877,16 @@ export function OrderComposerModal({
                     >
                       Annulla
                     </button>
-                    <button
-                      type="button"
-                      className={styles.btnPrimary}
-                      onClick={() => void handleMarkDone()}
-                      disabled={actionPhase === "submitting"}
-                    >
-                      Segna consegnato
-                    </button>
+                    {!hideMarkActions ? (
+                      <button
+                        type="button"
+                        className={styles.btnPrimary}
+                        onClick={() => void handleMarkDone()}
+                        disabled={actionPhase === "submitting"}
+                      >
+                        Segna consegnato
+                      </button>
+                    ) : null}
                   </>
                 ) : null}
                 {(status === "TERMINATO" || status === "ANNULLATO") ? (

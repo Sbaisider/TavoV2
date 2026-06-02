@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import styles from "../../../club.module.css";
 import { LiveFloorplanView } from "@/components/floor-plan/LiveFloorplanView";
-import { SerataOrderComposerModal } from "./SerataOrderComposerModal";
+import { TableOrdersListModal } from "@/components/orders/TableOrdersListModal";
 import type { LiveMapReservation } from "@/components/floor-plan/liveReservationOverlays";
 import type { UnifiedVenueReservationPayload } from "@/components/floor-plan/UnifiedVenueTableModal";
 import type { LiveRow } from "@/lib/live-row";
@@ -219,18 +219,28 @@ export function SerataLiveMap({
   if (floorplan && eventLocationId) {
     return (
       <>
-        {orderComposerReservationId ? (
-          <SerataOrderComposerModal
-            open
-            onClose={() => setOrderComposerReservationId(null)}
-            onSuccess={() => router.refresh()}
-            clubSlug={clubSlug}
-            eventId={eventId}
-            reservationId={orderComposerReservationId}
-            serataIsOpen={serataIsOpen}
-            eventLocationId={eventLocationId}
-          />
-        ) : null}
+        {orderComposerReservationId ? (() => {
+          const r = venueReservationsFull.find((x) => x.id === orderComposerReservationId);
+          const tbl =
+            floorplanTables.find((t) => t.id === r?.venueTableId) ??
+            liveEventVenueTables.find((t) => t.id === r?.venueTableId) ??
+            unplacedVenueTables.find((t) => t.id === r?.venueTableId);
+          const guest = r?.guestName?.trim();
+          const tableLabel = `Tavolo ${tbl?.code ?? "—"}${guest ? ` · ${guest}` : ""}`;
+          return (
+            <TableOrdersListModal
+              open
+              onClose={() => setOrderComposerReservationId(null)}
+              clubSlug={clubSlug}
+              eventId={eventId}
+              reservationId={orderComposerReservationId}
+              tableLabel={tableLabel}
+              serataIsOpen={serataIsOpen}
+              eventLocationId={eventLocationId}
+              onChange={() => router.refresh()}
+            />
+          );
+        })() : null}
         <section style={{ marginTop: "var(--space-8)" }} aria-labelledby="serata-piantina-heading">
           <h2 id="serata-piantina-heading" className={styles.cardTitle} style={{ marginBottom: "var(--space-4)", fontSize: "1.1rem" }}>
             Piantina serata

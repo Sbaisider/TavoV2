@@ -7,8 +7,14 @@ import * as tenantsRepo from "@/repos/tenants.repo";
 import * as eventOrdersService from "@/services/event-orders.service";
 
 /**
- * GET /api/club/[clubSlug]/event-orders?eventId=...
+ * GET /api/club/[clubSlug]/event-orders?eventId=...&reservationId=...
+ *
  * Elenco ordini della serata (vista unica). Ogni riga include `source_ui` (origine UI) e dati creatore via join.
+ *
+ * Query params:
+ *   - eventId       (obbligatorio)
+ *   - reservationId (opzionale, Ondata 2A): filtra solo gli ordini di quella prenotazione,
+ *                   usato da TableOrdersListModal per la lista per-tavolo.
  */
 export async function GET(
   request: NextRequest,
@@ -39,6 +45,10 @@ export async function GET(
     );
   }
 
-  const rows = await eventOrdersService.listOrdersForEvent(tenant.id, eventId);
+  const reservationId = request.nextUrl.searchParams.get("reservationId")?.trim() || undefined;
+
+  const rows = await eventOrdersService.listOrdersForEvent(tenant.id, eventId, {
+    reservationId,
+  });
   return NextResponse.json(jsonSuccess({ orders: rows }, requestId));
 }

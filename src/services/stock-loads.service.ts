@@ -2,6 +2,7 @@ import { sqliteDb } from "@/db";
 import * as stockLoadsRepo from "@/repos/stock-loads.repo";
 import * as productCategoriesRepo from "@/repos/product-categories.repo";
 import * as warehouseService from "@/services/warehouse.service";
+import * as stockMovementsRepo from "@/repos/stock-movements.repo";
 import type { StockLoad } from "@/db/schema";
 
 // --- Error codes ---
@@ -310,6 +311,23 @@ export async function createLoad(
             now
           );
         }
+
+        // Storico movimenti — Step 17: ogni riga del carico genera un movimento LOAD
+        // verso il magazzino centrale, source_id = loadId per tracciabilità.
+        stockMovementsRepo.insertSync({
+          tenantId,
+          type: "LOAD",
+          productId,
+          fromZoneId: null,
+          toZoneId: mainZoneId,
+          quantity: line.quantity,
+          reason: null,
+          note: null,
+          sourceType: "stock_load",
+          sourceId: loadId,
+          actorUserId: userId,
+          createdAt: now,
+        });
 
         totalItems += 1;
         totalQuantity += line.quantity;

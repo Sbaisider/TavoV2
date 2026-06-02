@@ -60,7 +60,13 @@ export async function POST(
     );
   }
 
-  const result = await warehouseService.transferFromMainWarehouse(tenant.id, zoneId, productId, quantity);
+  const result = await warehouseService.transferFromMainWarehouse(
+    tenant.id,
+    zoneId,
+    productId,
+    quantity,
+    auth.session.uid
+  );
   if (!result.ok) {
     const status = getHttpStatusForWarehouseErrorCode(result.code);
     const details =

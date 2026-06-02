@@ -855,6 +855,25 @@
   gap: var(--space-4);
 }
 
+/* Variante 2 colonne per modali con form lunghi (es. Catalogo Modifica prodotto).
+   Mobile resta 1 colonna; >= 720px grid 2 col. Campi che vogliono spanare entrambe
+   le colonne (descrizione, note, immagine) ricevono .modalFieldFull. */
+.modalBodyGrid {
+  padding: var(--space-5) var(--space-6);
+  overflow-y: auto;
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: var(--space-4) var(--space-5);
+}
+@media (min-width: 720px) {
+  .modalBodyGrid {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+.modalFieldFull {
+  grid-column: 1 / -1;
+}
+
 .modalField {
   display: flex;
   flex-direction: column;
@@ -2581,8 +2600,20 @@
   justify-content: flex-end;
   align-items: center;
   gap: var(--space-3);
-  margin-bottom: var(--space-4);
   flex-wrap: wrap;
+  /* Step 18 fix UX (2026-06-01): la toolbar di Magazzino (search + filtri + bottoni
+     "Nuovo carico"/"Nuovo prodotto"/...) resta visibile mentre l'utente scrolla la
+     lista sotto. Lo scroll container e' .clubTabContent; sticky con top:0 si ancora
+     a quel container. Background pieno per coprire le righe quando scorrono dietro,
+     border-bottom per separazione visiva. */
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  background: var(--bg);
+  padding-top: var(--space-2);
+  padding-bottom: var(--space-3);
+  margin-bottom: var(--space-3);
+  border-bottom: 1px solid var(--line);
 }
 
 .catalogoActions {
@@ -2893,6 +2924,11 @@
   text-transform: uppercase;
   background: var(--bg-elev);
   border-bottom: 1px solid var(--line);
+  /* Sticky thead REVERTITO 2026-06-01: in Chrome `position: sticky` su <th>
+     dentro una tabella con `border-collapse: collapse` ha un bug dove l'header
+     scivola sotto la prima riga del tbody. Implementazione robusta rimandata
+     all'Ondata 2 con approccio diverso (border-collapse: separate + box-shadow
+     oppure header fuori dalla tabella). Per ora resta sticky solo la toolbar. */
 }
 
 .dataTable tbody td {
@@ -3180,8 +3216,17 @@
   justify-content: space-between;
   align-items: flex-end;
   gap: var(--space-4);
-  margin-bottom: var(--space-4);
   flex-wrap: wrap;
+  /* Step 18 fix UX: header del dettaglio zona resta visibile durante lo scroll
+     della lista stock sotto. Stesso pattern di .catalogoHeader. */
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  background: var(--bg);
+  padding-top: var(--space-2);
+  padding-bottom: var(--space-3);
+  margin-bottom: var(--space-3);
+  border-bottom: 1px solid var(--line);
 }
 
 .backLink {

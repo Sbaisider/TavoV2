@@ -450,6 +450,420 @@ Niente `scrollbar-gutter: stable` — su Windows riserva sempre ~15px a destra c
 
 **Stato OCR bolla:** infrastruttura completa (PDF→PNG client via pdfjs-dist, Claude Sonnet 4.6 Vision, schema Zod, fuzzy match Levenshtein+token-set, badge confidence, pack size end-to-end). Resta da calibrare sul campo: prossime bolle daranno feedback su (i) qualità estrazione fornitore/data/numero su layout DDT diversi, (ii) edge cases pack size (notazioni regionali "x6", "da 12 pz", multipli annidati "6 pacchi da 4 lattine"), (iii) se serve estendere a multi-pagina (oggi solo prima pagina del PDF). Aggiornamento `project_tavo_overview` quando l'OCR è dichiarato production-ready.
 
+### Step 15-sexies — Trasferimenti tra zone (zona ↔ zona, centrale ↔ zona, resi al centrale) — 2026-06-01
+
+**Contesto.** Pezzo mancante per chiudere il flusso operativo del Magazzino. Prima dello step, i pezzi entravano in una zona (via carico bolla → magazzino centrale, poi smistati da centrale → zona ordini con il flusso "Aggiungi dal magazzino") ma una volta nella zona ordini erano **bloccati lì**: nessun modo per spostarli da Bar1 → Bar2 senza passare per il database, e nessun modo per fare resi (es. fine serata: la vodka non consumata torna al centrale). Casi operativi reali scoperti durante il test di Ordini: bar finisce un prodotto mentre quello accanto ne ha abbastanza → operatore deve poter spostare manualmente; fine serata → reso al centrale per tracciabilità.
+
+**Decisioni di design (riepilogo decisioni 2026-06-01).**
+
+- **Trasferimento atomico immediato, no PENDING.** Niente workflow di approvazione: è azione gestionale interna, simmetrica al "Default" o al "Rinomina zona". 2 UPDATE su `warehouse_stock` (decremento origine + upsert destinazione) in `sqliteDb.transaction()` SYNC. Pattern coerente con `transferFromMainWarehouse` esistente.
+- **Generico in tutti i sensi.** Centrale → zona, zona → zona, zona → centrale (reso post-serata). Niente flusso dedicato "Smistamento batch" centrale → N zone: YAGNI, il caso d'uso batch è speculativo finché un locale pilota non si lamenta di smistare uno alla volta. Quando arriverà la richiesta → Step 16-bis "Smistamento batch", non prima.
+- **Solo `available = quantity - qty_reserved` trasferibile.** I pezzi `qty_reserved` appartengono a un ordine `INVIATO`/`LETTO` che si aspetta i pezzi proprio in quella zona — spostarli rompe la promessa. UI mostra "Disponibile: N" come hint sotto il campo quantità, server fa il check definitivo con `INSUFFICIENT_STOCK`.
+- **Vincoli enforced lato server (nell'ordine):** quantity intero ≥ 1, `fromZoneId ≠ toZoneId` (`SAME_ZONE`), entrambe le zone tenant-scoped (`ZONE_NOT_FOUND`), **stessa locationId** (`LOCATION_MISMATCH`: non si trasferisce tra sedi diverse), prodotto esiste in tenant (`PRODUCT_NOT_FOUND`), prodotto non archiviato (`PRODUCT_ARCHIVED`), disponibilità ≥ quantity (`INSUFFICIENT_STOCK`). Tutti mappati a 409 in HTTP.
+- **Niente migration `stock_movements` in questo step.** Decisione esplicita 2026-06-01: i trasferimenti fatti tra ora e Step 17 NON saranno tracciati. Lo storico parte da zero nello Step 17. Razionale: 0 locali in produzione → storico pre-Step17 sarebbe stato comunque vuoto. Si evita una migration "anticipata" che dovrebbe poi essere estesa.
+- **Permessi:** `owner`, `admin`, `manager`. Cassa, PR, customer no — è gestione magazzino, non operatività di sala.
+- **Optimistic UI con rollback** sul mount in ZoneDetailClient (modale outbound da una riga specifica) — pattern allineato a `feedback_optimistic_ui_pattern`. La pagina Stock globale (modale free) non gestisce lo stato locale → niente optimistic, solo refresh logico al successo (nessun riflesso visibile lì comunque).
+- **Click-out NON chiude il modale.** Pattern coerente con OCR bolla (decisione 2026-05-19): il modale contiene dati editati (quantità, prodotto, zone scelti), un click accidentale sul backdrop perderebbe il lavoro. Chiusura solo via X / ESC. Submit disabilitato finché tutti i 4 campi non sono validi.
+
+**Riuso vs nuova logica.**
+
+- **Riuso integrale di `warehouseStockRepo.transferStock`** (esistente, già generico from→to, atomico con upsert su destinazione, ritorna `INSUFFICIENT_STOCK`/`ORIGIN_NOT_FOUND`).
+- **Nuova funzione service `transferBetweenZones`** che aggiunge le validazioni mancanti rispetto al wrapper esistente `transferFromMainWarehouse` (che permetteva solo centrale → zona): `SAME_ZONE`, `LOCATION_MISMATCH`, `PRODUCT_ARCHIVED`. Il wrapper centrale → zona resta in piedi per l'UX esistente "Aggiungi dal magazzino" in ZoneDetailClient (modale "inbound" già presente).
+- **Nuovo endpoint generico** `POST /api/club/[clubSlug]/warehouse-stock/transfer` con body `{fromZoneId, toZoneId, productId, quantity}`. L'endpoint legacy `POST /warehouse-zones/[zoneId]/transfer` resta in piedi per il flusso "Aggiungi dal magazzino" (non rotto).
+- **`listZones` esteso** con opt `includeMainWarehouse: boolean` (default false per non rompere consumer esistenti). Quando true, il magazzino centrale appare nel dropdown — necessario per scegliere centrale come `fromZoneId` (smistamento) o `toZoneId` (resi).
+
+**UI — 2 entry point per lo stesso modale.**
+
+- **Da ZoneDetailClient** (`/magazzino/zone/[zoneId]`): bottone **"Trasferisci"** su ogni riga stock, accanto a "Default". Disabilitato se `available = 0` (tooltip "Nessun pezzo disponibile da spostare (tutti impegnati)"). Apre il modale con `prefill = { fromZoneId: zone.id, productId: row.productId, productName, productVolumeLabel, maxAvailable: row.quantity - row.qtyReserved }` → FROM e prodotto bloccati (input disabled readonly), l'utente sceglie solo TO + quantità. Optimistic UI sulla riga origine via `refetchZone` al successo.
+- **Da StockListClient** (`/magazzino/stock`): bottone **"+ Trasferimento"** in toolbar accanto a "+ Nuovo carico". Apre il modale in modalità **free** (no prefill): l'utente sceglie tutti i 4 campi. Niente refresh locale al successo (la pagina Stock mostra carichi, non stock per zona — gli effetti si vedono in Catalogo e Zone, che rifetchano alla navigazione).
+
+**Lazy fetch del prodotto.** In modalità free, quando l'utente cambia FROM, il modale fa lazy fetch dello stock di quella zona (`GET /warehouse-stock?zoneId=...`) per popolare il dropdown prodotto con `(disp. N)` accanto a ogni voce. Filtra prodotti con `available > 0` (no senso scegliere un prodotto con disponibilità zero). Reset del productId se il prodotto corrente non è disponibile nella nuova FROM. TO si filtra in tempo reale per `locationId === from.locationId` (no chiamata server, solo client-side filter sul fetch zones iniziale).
+
+**Componente riusabile.** `StockTransferModal` (`src/components/warehouse/StockTransferModal.tsx`) usa `createPortal` per montarsi su `document.body` (evita issue z-index con modali innestati / overflow del genitore). Pattern coerente con `OrderComposerModal`. CSS module dedicato (`StockTransferModal.module.css`) con pattern outline soft amber (no gradient pieni, no glow — `feedback_buttons_style`). Backdrop blur 4px, header sticky, body con scroll interno, footer con Annulla + Trasferisci (primary outline). Hint disponibilità si colora di rosso (`hintWarning`) se la quantità inserita eccede il disponibile.
+
+**Stato modulo Magazzino ora: ~60%.** Era 45%. Resta:
+- Storico movimenti (`stock_movements`) + aggiustamenti manuali → **Step 17 (prossimo, monolitico)**
+- Alert soglia bassa per (prodotto, zona) → Step 18
+- Reportistica (consumo per periodo, slow movers, valore inventario) → Step 19
+
+**File toccati:**
+- **Service**: `src/services/warehouse.service.ts` (+ `transferBetweenZones`, 3 nuovi error codes `SAME_ZONE`/`LOCATION_MISMATCH`/`PRODUCT_ARCHIVED`, `listZones` esteso con `includeMainWarehouse`).
+- **API**: `src/app/api/club/[clubSlug]/warehouse-stock/transfer/route.ts` (new), `src/app/api/club/[clubSlug]/warehouse-zones/route.ts` (ext con `?includeMain=1`).
+- **Client wrapper**: `src/lib/warehouse/transfer-client.ts` (new, result-pattern).
+- **Componente modale**: `src/components/warehouse/StockTransferModal.tsx` (new, ~450 LOC) + `.module.css`.
+- **Integrazione UI**: `src/app/app/club/[clubSlug]/magazzino/zone/[zoneId]/ZoneDetailClient.tsx` (bottone "Trasferisci" su ogni riga + mount modale outbound), `src/app/app/club/[clubSlug]/magazzino/stock/StockListClient.tsx` (bottone "+ Trasferimento" toolbar + mount modale free).
+
+**Verifica:** typecheck pulito su tutti i file toccati. Smoke test live: trasferimento Bar1 → Bar2 OK, reso Bar1 → centrale OK, modale prefill da riga zona OK, modale free da toolbar OK, click-out NON chiude, ESC chiude, quantità che eccede disponibile mostra hint rosso + submit disabilitato.
+
+**Decisioni propagate al `.md`:** propagazione esplicita richiesta da product owner (no DB migration, no regola fondante → fuori dalle eccezioni "obbligatorie" di [[feedback_roadmap_dual_format]], ma richiesta puntuale). I `.docx` restano da rigenerare al prossimo batch documentale.
+
+### Step 17 — Storico movimenti stock + Rettifiche manuali — 2026-06-01
+
+**Contesto.** Secondo pezzo del piano "terminiamo Magazzino" (decisione 2026-06-01: 4 sotto-sprint incrementali, vedi [[project_magazzino_trasferimenti]]). Step 15-sexies aveva chiuso il flusso operativo (trasferimenti tra zone) senza tracciabilità: una volta che un pezzo si muoveva, l'evento si perdeva. Step 17 introduce un **feed unico** di tutti i cambiamenti netti allo stock fisico + la **rettifica manuale** con motivo da lista chiusa.
+
+**Migration 0049 `stock_movements`.** Tabella unica per 4 tipi di movimento:
+- **LOAD** : carico bolla → `from=NULL`, `to=centrale`, `source_type='stock_load'`, `source_id=stockLoadId`
+- **TRANSFER** : trasferimento tra zone → `from=zonaA`, `to=zonaB`, `source_type=NULL`
+- **ORDER_CONSUMED** : scalo ordine TERMINATO → `from=zonaOrdini`, `to=NULL`, `source_type='event_order'`, `source_id=orderId` (1 riga per item)
+- **ADJUSTMENT +N** : rettifica positiva → `from=NULL`, `to=zonaX`
+- **ADJUSTMENT -N** : rettifica negativa → `from=zonaX`, `to=NULL`
+
+**Modello dati notevole.** `quantity` SEMPRE positiva (≥ 1). Il **segno** della variazione è derivato dalla presenza/assenza di `from_zone_id` / `to_zone_id`. Questo elimina ambiguità e permette CHECK constraint forti:
+- `CHECK (from_zone_id IS NOT NULL OR to_zone_id IS NOT NULL)` — almeno uno dei due
+- `CHECK` invariante per ogni `type` (es. LOAD ha `from=NULL` ∧ `to=NOT NULL`; TRANSFER ha entrambi non null e diversi)
+- `CHECK (reason IS NULL OR reason IN ('ROTTURA','INVENTARIO','OMAGGIO','ERRORE_CARICO','ALTRO'))`
+
+Impossibile inserire un movimento incoerente senza che SQLite faccia rollback. Pattern coerente con la filosofia "vincoli a livello DB" già usata per `events.status` e `event_orders.order_type` nelle migration precedenti.
+
+**Atomicità: callback `extraInTx` su `transferStock` del repo.** Decisione di design (2026-06-01): per garantire che ogni movimento sia scritto nella **stessa transazione SQLite** della mutazione sullo stock, abbiamo esteso `warehouseStockRepo.transferStock` con un parametro opzionale `extraInTx?: () => void`. Il callback viene eseguito alla fine della transazione, dopo i 2 UPDATE. Se lancia (es. CHECK constraint su `stock_movements`), tutta la transazione viene rollbackata. Alternativa più invasiva (modifica firme di tutti i repo + servizi) scartata in favore di questo pattern minimale. Replicato esplicitamente in `markOrderDone` e `stock-loads.service.ts` con `stockMovementsRepo.insertSync(...)` chiamato dentro il loop della transazione.
+
+**`stockMovementsRepo.insertSync`.** Wrapper raw-SQL via better-sqlite3 prepared statement. Genera UUID v4 internamente, accetta `actorUserId` obbligatorio (propagato da `auth.session.uid` lungo tutta la chain endpoint → service → repo). Niente Drizzle ORM per restare compatibile con le transazioni SYNC degli altri repo `warehouse-*`.
+
+**Logging integrato in 3 mutazioni esistenti (+ 1 nuova).**
+
+| Mutazione | Service | Type |
+|---|---|---|
+| Carico bolla | `stock-loads.service.createLoad` (loop su righe) | `LOAD` con `sourceType='stock_load'`, `sourceId=loadId` |
+| Trasferimento zona ↔ zona | `warehouse.service.transferBetweenZones` (via `extraInTx`) | `TRANSFER` con `sourceType=NULL` |
+| Trasferimento centrale → zona (legacy "Aggiungi dal magazzino") | `warehouse.service.transferFromMainWarehouse` (via `extraInTx`) | `TRANSFER` con `sourceType=NULL` |
+| Scalo ordine TERMINATO | `event-orders.service.markOrderDone` (loop su items, dentro transazione esistente) | `ORDER_CONSUMED` con `sourceType='event_order'`, `sourceId=orderId` (1 movimento per item) |
+| **Rettifica manuale (nuovo)** | `stock-movements.service.adjustStock` | `ADJUSTMENT` con `reason` da lista chiusa + `note` opzionale |
+
+**Decisioni sui flussi NON ancora tracciati.** Reservation/release di `qty_reserved` (sendOrder / cancelOrder) **non** genera movimenti — decisione esplicita: vogliamo un feed "cambiamenti netti di stock fisico", non un audit log esaustivo di ogni microoperazione. Razionale: ogni ordine `INVIATO` genererebbe N righe (una per prodotto), un ordine `ANNULLATO` altrettante → feed rumoroso senza valore operativo. Se in futuro serve l'audit completo si farà tabella separata `stock_reservations_log`.
+
+**Rettifiche manuali — `adjustStock` (decisioni 2026-06-01).**
+
+- **`delta` signed** (positivo o negativo, intero ≠ 0, `|delta| ≤ 1_000_000`). Modello a delta singolo, non quantità finale (decisione: l'opzione "inventario completo" che riallinea una zona intera è bonus, non MVP).
+- **`reason` da lista chiusa** : `ROTTURA | INVENTARIO | OMAGGIO | ERRORE_CARICO | ALTRO`. Valore obbligatorio per ogni rettifica. CHECK a DB + validazione lato service.
+- **`note` opzionale** (max 1000 char, trimmed). Dettagli liberi (es. "bottiglia rotta durante chiusura cassa").
+- **Solo `available` può essere tolto.** Se `delta < 0` e `|delta| > available`, errore `INSUFFICIENT_AVAILABLE`. I pezzi `qty_reserved` non sono toccabili — bisogna prima annullare l'ordine corrispondente. Stesso principio del trasferimento.
+- **Upsert in upgrade**: se la riga stock non esiste e `delta > 0`, viene creata (come `addStockToZone`). Se `delta < 0` e la riga non esiste, errore `STOCK_NOT_FOUND` (non si può togliere da zero).
+- **Atomico in una transazione**: UPDATE/INSERT `warehouse_stock` + INSERT `stock_movements` insieme.
+
+**UI — 1 pagina + 1 modale.**
+
+- **Nuova tab "Movimenti"** in `MagazzinoTabsNav` (6° dopo Catalogo/Zone/Stock/Categorie/Litraggi). Pagina `/magazzino/movimenti` server-rendered (fetch iniziale `listMovements` + zones (`includeMainWarehouse:true`) + products). Client component `MovimentiListClient` con:
+  - **Toolbar filtri**: dropdown tipo (`Tutti` / `Carichi` / `Trasferimenti` / `Consumi ordini` / `Rettifiche`), dropdown prodotto, dropdown zona, date range (`dateFrom` / `dateTo`), bottone Reset visibile solo con filtri attivi.
+  - **Debounce 250ms** sul refetch al cambio filtri (evita flood se l'utente cambia 3 dropdown in fila).
+  - **Tabella** con colonne `Quando | Tipo | Prodotto | Qt. | Direzione | Motivo/Note | Operatore`. Direzione renderizzata in modo compatto:
+    - `LOAD` → `→ Magazzino centrale`
+    - `ORDER_CONSUMED` → `Bar 1 →`
+    - `TRANSFER` → `Bar 1 → Bar 2`
+    - `ADJUSTMENT +N` → `+ Bar 1` (verde)
+    - `ADJUSTMENT -N` → `- Bar 1` (rosso)
+  - Limit 500 righe (paginazione vera arriverà se serve — feed mensile di un singolo locale è nell'ordine delle migliaia).
+
+- **Modale `StockAdjustModal`** (riusa CSS module di `StockTransferModal` per coerenza). Apertura via bottone **"Rettifica"** su ogni riga in `ZoneDetailClient`, accanto a "Trasferisci" e "Default". Campi: prodotto (disabled, pre-popolato), delta (input testo numerico con segno, validato), motivo (select obbligatorio), nota (textarea opzionale). Hint dinamico "Nuova quantità in zona: N pezzi" sotto il delta, colorato rosso se eccede `available`. Click-out NON chiude (coerente con altre modali Magazzino).
+
+**Endpoints API:**
+- `GET /api/club/[clubSlug]/warehouse-movements?productId=&zoneId=&type=&dateFrom=&dateTo=` — lettura aperta a tutti i membri del tenant.
+- `POST /api/club/[clubSlug]/warehouse-stock/adjust` — body `{zoneId, productId, delta, reason, note?}`. Solo owner/admin/manager.
+
+**Stato modulo Magazzino ora: ~75%.** Era ~60%. Resta:
+- Alert soglia bassa per (prodotto, zona) → Step 18
+- Reportistica (consumo per periodo, slow movers, valore inventario) → Step 19
+
+**Non ricalcolo retroattivo dei movimenti pre-Step 17.** Decisione esplicita 2026-06-01: lo storico parte da zero (data 0 locali in produzione). I carichi/ordini pre-migration non saranno visibili nel feed. Razionale: il "backfill" avrebbe richiesto di assumere `actor_user_id` (spesso non disponibile per dati seed/test) e di scegliere arbitrariamente i timestamp. Non vale la pena.
+
+**File toccati (high level, ~1500 LOC):**
+- **Migration**: `drizzle/0049_stock_movements.sql`, `drizzle/meta/_journal.json`.
+- **Schema**: `src/db/schema.ts` (+ `stockMovements` table, types `StockMovement`/`StockMovementType`/`StockMovementReason`).
+- **Repo**: `src/repos/stock-movements.repo.ts` (new, `insertSync` + `listByTenantWithFilters` con JOIN su products/zones/users). `src/repos/warehouse-stock.repo.ts` (ext, `transferStock` con `extraInTx?`).
+- **Service**: `src/services/stock-movements.service.ts` (new, `listMovements` + `adjustStock` + 8 error codes). `src/services/warehouse.service.ts` (ext, `transferBetweenZones` e `transferFromMainWarehouse` con `actorUserId` + `extraInTx`). `src/services/stock-loads.service.ts` (ext, insertSync LOAD nel loop). `src/services/event-orders.service.ts` (ext, insertSync ORDER_CONSUMED in `markOrderDone`).
+- **API**: `src/app/api/club/[clubSlug]/warehouse-movements/route.ts` (new GET), `src/app/api/club/[clubSlug]/warehouse-stock/adjust/route.ts` (new POST), `src/app/api/club/[clubSlug]/warehouse-stock/transfer/route.ts` (ext, passa `actorUserId`), `src/app/api/club/[clubSlug]/warehouse-zones/[zoneId]/transfer/route.ts` (ext, passa `actorUserId`).
+- **UI**: `src/app/app/club/[clubSlug]/magazzino/MagazzinoTabsNav.tsx` (+ tab Movimenti), `src/app/app/club/[clubSlug]/magazzino/movimenti/page.tsx` + `MovimentiListClient.tsx` (new), `src/components/warehouse/StockAdjustModal.tsx` (new, riusa CSS di StockTransferModal), `src/app/app/club/[clubSlug]/magazzino/zone/[zoneId]/ZoneDetailClient.tsx` (+ bottone Rettifica + mount modale).
+
+**Decisioni propagate al `.md`:** Migration DB → eccezione di [[feedback_roadmap_dual_format]] → propagazione immediata. I `.docx` restano da rigenerare al prossimo batch documentale, con capitolo dedicato a "Storico magazzino e rettifiche".
+
+### Step 18 — Alert soglia bassa per (prodotto, zona) + fix UX globali Magazzino — 2026-06-01
+
+**Contesto.** Terzo pezzo del piano "terminiamo Magazzino" (vedi [[project_magazzino_trasferimenti]] e [[project_magazzino_storico_movimenti]]). Senza alert, il gestore scopre di essere a corto solo quando il cameriere lo chiama dalla zona ordini — troppo tardi. Step 18 introduce la **soglia minima per (zona, prodotto)** con feed alert globale e bottone diretto di **Rifornimento**.
+
+**Migration 0050 `warehouse_stock.low_threshold`.** Nuova colonna `INTEGER NULL` sulla tabella esistente. Semantica:
+- `NULL` → nessuna soglia configurata, nessun alert mai. Default per tutto lo stock pre-esistente (retrocompatibile).
+- `N ≥ 0` → alert quando `available = (quantity - qty_reserved) < low_threshold`. `N=0` significa "alert solo a esaurimento totale".
+
+Strategia: `ALTER TABLE ADD COLUMN` nativo (niente table recreation). Index partial `WHERE low_threshold IS NOT NULL` per la query alert: il volume di righe con soglia configurata è una frazione piccola del totale.
+
+**Detection on-demand, NO tabella `alerts` separata.** Lo stato di alert è derivato dallo stock: `SELECT WHERE low_threshold IS NOT NULL AND (quantity - qty_reserved) < low_threshold`. Sempre fresco, niente cron, niente staleness, niente race condition col logging dei movimenti. Decisione esplicita (2026-06-01): aggiungere una tabella alerts sarebbe stato over-engineering — lo stato è sempre calcolabile dai dati canonici.
+
+**Repo + service.**
+
+- **`warehouseStockRepo.updateLowThreshold(zoneId, productId, value, updatedAt)`** — UPDATE puntuale via Drizzle.
+- **`warehouseStockRepo.listAlerts(tenantId): Promise<StockAlertRow[]>`** — query raw via better-sqlite3 con JOIN su `warehouse_zones` + `products`, filtro `p.active = 1`, calcolo `severityPct` server-side, ordinamento per gravità DESC poi alfabetico prodotto. Severity: `100%` per `threshold=0` con esaurito, altrimenti `(threshold - available) / threshold * 100`.
+- **`warehouseStockRepo.countAlerts(tenantId)`** — count rapido per badge contatore (non ancora montato in UI, hook pronto).
+- **`warehouseService.setLowThreshold(tenantId, zoneId, productId, value)`** — valida intero 0–1.000.000 oppure null, tenant-scope su zone+prodotto, deferisce all'UPDATE del repo.
+
+**Endpoints API.**
+
+- **`GET /api/club/[clubSlug]/warehouse-stock/alerts`** — lista alert, lettura aperta a qualsiasi membro del tenant (cassa/manager/owner devono tutti poter sapere "manca Red Bull al Bar1"). Query param `?countOnly=1` per il badge.
+- **`PATCH /warehouse-zones/[zoneId]/stock/[productId]`** — endpoint già esistente, esteso da gestire solo `defaultQuantity` a accettare ANCHE `lowThreshold`. Pattern **PATCH parziale**: l'assenza di un campo significa "non toccarlo", `null` significa "rimuovi il valore". Almeno uno dei due campi obbligatorio nel body.
+
+**UI — `Default e soglia` + colonna + badge inline + tab Alert.**
+
+- **Modale "Default" in ZoneDetailClient → "Default e soglia"**: titolo aggiornato, 2 input invece di 1. Hint sotto soglia: *"Quando la disponibilità in zona scende sotto questo numero, il prodotto appare nella tab Alert."*. Salvataggio in un solo PATCH parziale con entrambi i campi.
+- **Tabella zona**: nuova colonna **"Soglia"** + badge ⚠ rosso inline accanto alla quantità quando `available < lowThreshold` (tooltip con dettagli: *"Sotto soglia: disponibile X, soglia Y"*).
+- **Nuova tab "Alert"** in `MagazzinoTabsNav` (7° dopo Movimenti). Pagina `/magazzino/alert` server-rendered con `listAlerts` iniziale + `AlertListClient` per il refresh manuale.
+- **Badge severità per riga:** `Esaurito` (rosso scuro, ≥100%), `Critico` (rosso medio, 50–99%), `Sotto soglia` (arancione, 1–49%). Tabella colonne: Stato | Prodotto | Zona | Disponibile | Soglia | Sotto soglia % | Azioni.
+- **Bottone "Rifornisci" su ogni riga in alert** (decisione 2026-06-01 dopo prima sessione di test): apre `StockTransferModal` con prefill **inbound** (vedi sotto). UX: il gestore clicca sull'alert "Bar1 Red Bull sotto soglia" → modale già impostato con destinazione = Bar1 e prodotto = Red Bull, sceglie solo da quale zona prendere e quanti pezzi. Su success refresha la lista alert (la riga sparisce se torna sopra soglia).
+
+**`StockTransferModal` esteso a 3 modalità (discriminated union su `prefill.kind`).**
+
+- **free** — no prefill, tutti i campi liberi. Usata da StockListClient ("+ Trasferimento" toolbar).
+- **outbound** — `prefill.kind === "outbound"`, FROM + prodotto bloccati. Usata da ZoneDetailClient (bottone "Trasferisci" su riga).
+- **inbound** *(nuovo Step 18)* — `prefill.kind === "inbound"`, TO + prodotto bloccati. Usata da AlertListClient (bottone "Rifornisci"). Hint "Disponibile in origine: N" dopo lazy fetch dello stock della FROM scelta. Bottone submit cambia label: "Rifornisci" invece di "Trasferisci".
+
+Il modale ora invariante sul caso d'uso: stessa transazione `transferBetweenZones` + stesso movimento `TRANSFER` in `stock_movements`. Solo l'UX iniziale cambia.
+
+**Fix UX globale: toolbar sticky in tutte le sezioni Magazzino.**
+
+Problema riportato durante il test (2026-06-01): scrollando una lista lunga (es. Movimenti con centinaia di righe) la toolbar (search + filtri + bottoni "+ Nuovo carico"/etc.) usciva dallo schermo, costringendo l'utente a tornare in cima ogni volta per cambiare filtro.
+
+Fix CSS in `club.module.css` su 2 classi condivise da TUTTE le 8 pagine del Magazzino:
+
+- **`.catalogoHeader`** (usata da Catalogo, Stock, Categorie, Litraggi, Movimenti, Alert, ZoneList): `position: sticky; top: 0; z-index: 5; background: var(--bg); padding-block; border-bottom`.
+- **`.zoneDetailHeader`** (usata da ZoneDetailClient): stesso pattern.
+
+Lo scroll container è `.clubTabContent` con `overflow-y: auto` + `min-height: 0` + `flex: 1` (vedi [[feedback_css_authenticated_area]]). Il sticky si ancora a quel container, non al viewport. Una sola modifica CSS → fix automatico su tutte le tab Magazzino senza toccare i componenti React.
+
+**Stato modulo Magazzino ora: ~85%.** Era ~75%. Resta solo:
+- **Reportistica** (consumo per periodo, slow movers, valore inventario, esportazione CSV/PDF) → Step 19.
+
+**Decisioni di product fissate.**
+
+- **Soglia singola "bassa"** (no "alta"/"max"). Casi reali da locale: la scorta scende, mai sale eccessivamente. Se servisse warning su sovrastock (es. magazzino al limite fisico) si aggiunge `highThreshold` come campo gemello.
+- **Per (prodotto, zona)** non per prodotto totale: una soglia globale "Red Bull 50" non distingue tra "il Bar 1 deve avere 30, il Bar 2 deve averne 20". La granularità per coppia copre tutti i casi.
+- **No backfill retroattivo** delle soglie su stock esistente. Ogni gestore configura le soglie quando vuole (UI nel modale "Default e soglia"). Default vuoto = no alert.
+- **No notifiche email/push** in Step 18. Solo visibilità UI. Se in futuro serve un alert email "ogni mattina alle 10 invia il riassunto degli alert attivi", si aggiunge cron job che chiama `listAlerts` + email transazionale.
+
+**File toccati (high level, ~1200 LOC):**
+- **Migration**: `drizzle/0050_warehouse_stock_low_threshold.sql`, `drizzle/meta/_journal.json`.
+- **Schema**: `src/db/schema.ts` (`warehouseStock` + col `lowThreshold` + index `thresholdIdx`).
+- **Repo**: `src/repos/warehouse-stock.repo.ts` (+ `updateLowThreshold`, `listAlerts`, `countAlerts`, type `StockAlertRow`, `lowThreshold` aggiunto al SELECT di `listByZoneId`).
+- **Service**: `src/services/warehouse.service.ts` (+ `setLowThreshold`, `listAlerts`, `countAlerts`).
+- **API**: `src/app/api/club/[clubSlug]/warehouse-stock/alerts/route.ts` (new GET), `src/app/api/club/[clubSlug]/warehouse-zones/[zoneId]/stock/[productId]/route.ts` (ext con PATCH parziale + lowThreshold).
+- **UI**: `src/app/app/club/[clubSlug]/magazzino/MagazzinoTabsNav.tsx` (+ tab Alert), `src/app/app/club/[clubSlug]/magazzino/alert/{page,AlertListClient}.tsx` (new), `src/app/app/club/[clubSlug]/magazzino/zone/[zoneId]/ZoneDetailClient.tsx` (modale + colonna + badge), `src/components/warehouse/StockTransferModal.tsx` (refactor 3 modalità con discriminated union).
+- **CSS**: `src/app/app/club/club.module.css` (`.catalogoHeader` + `.zoneDetailHeader` sticky).
+
+**Verifica live (2026-06-01).** Smoke test OK su:
+- Impostazione soglia da modale Default e soglia → riga in alert immediato se sotto.
+- Click Rifornisci da Alert → modale inbound aperto con destinazione e prodotto fissati → trasferimento da centrale → riga sparisce dalla lista alert (torna sopra soglia).
+- Scroll lungo Movimenti / Stock con tante righe → toolbar resta in cima.
+
+**Decisioni propagate al `.md`:** Migration DB + regola funzionale fondante ("soglia per coppia prodotto-zona") → eccezione di [[feedback_roadmap_dual_format]] → propagazione immediata. I `.docx` al prossimo batch documentale, con capitolo "Alert scorta bassa".
+
+### Step 19 — Reportistica magazzino (consumi periodo, slow movers, valore inventario) + esport CSV — 2026-06-01
+
+**Contesto.** Quarto e ultimo pezzo del piano "terminiamo Magazzino" (vedi [[project_magazzino_trasferimenti]], [[project_magazzino_storico_movimenti]], [[project_magazzino_alert_soglia]]). Dopo Storico (Step 17) e Alert (Step 18), restava la domanda gestionale: **quanto consumo, cosa non si muove, quanto valgo a magazzino**. Step 19 introduce 3 report di sola lettura calcolati on-demand dai dati esistenti, con esport CSV Excel-friendly (BOM UTF-8, separatore `;`, virgola decimale).
+
+**Decisioni.**
+- **3 report, niente cache.** Volumi piccoli (un tenant ha al massimo qualche migliaio di righe `stock_movements` + qualche centinaio di righe `warehouse_stock`). Calcolo on-demand a ogni apertura tab/scarica CSV: nessuna tabella materializzata, nessuna view, nessun job notturno. Se in futuro un locale ha numeri dieci volte più alti si valuta caching, ma è speculativo finché non capita.
+- **Consumi per periodo.** Aggregato di `stock_movements` con `type='ORDER_CONSUMED'`, raggruppato per (prodotto, zona) sul range date scelto dall'utente. Mostra quantità consumata, non valore (il prezzo è ancora futuro Pagina Menù).
+- **Slow movers.** Stock con quantità residua > 0 e zero movimenti `ORDER_CONSUMED` negli ultimi N giorni (default 30). Ordinato per "fermo da" decrescente.
+- **Valore inventario.** Snapshot della valorizzazione attuale `quantity × ultimo prezzo di carico` (da `stock_load_items.unit_cost_cents`). Pagina Menù futura potrà sostituire con prezzo di vendita per ottenere margine.
+- **CSV Excel-friendly italiano.** Header `Content-Type: text/csv; charset=utf-8`, BOM iniziale, separatore `;` (Excel italiano), virgola decimale (`12,50` non `12.50`). Helper centralizzato `src/lib/csv-builder.ts` perché il pattern tornerà utile.
+- **Niente PDF Step 19.** Il PDF "Report serata terminata" resta nello Step 16 (pianificato): è un report sul **singolo evento** chiuso, non sul magazzino aggregato.
+
+**Architettura.**
+- **Service**: `src/services/warehouse-reports.service.ts` con `getConsumption(tenantId, { from, to })`, `getSlowMovers(tenantId, { daysThreshold })`, `getInventoryValue(tenantId)`. Nessun side effect, query puramente di lettura.
+- **CSV helper**: `src/lib/csv-builder.ts` → `buildExcelItalianCsv(headers, rows)`.
+- **API**: `src/app/api/club/[clubSlug]/warehouse-reports/{consumption,slow-movers,inventory-value}/route.ts` — GET con query param di range/threshold, `?format=csv` per scaricare invece di JSON.
+- **UI**: nuova tab "Report" in `MagazzinoTabsNav.tsx` + pagina `src/app/app/club/[clubSlug]/magazzino/report/{page,ReportListClient}.tsx` con 3 sezioni accordion-like e bottone "Esporta CSV" per ognuna.
+
+**Stato modulo Magazzino a fine Step 19: ~95%.** Restano fuori solo: pagina Menù futura (sostituisce prezzo di vendita), reporting PDF magazzino oltre i CSV (eventuale), override zone per-serata (rimandato finché non chiesto da locale pilota).
+
+**Decisioni propagate al `.md`:** nessuna migration DB, niente regole funzionali fondanti (solo lettura). Propagazione standard in batch a fine sprint (sia `.md` che `.docx`).
+
+### Ondata 1 — UX fixes Magazzino + badge stato colorato Ordini Serata — 2026-06-01
+
+**Contesto.** Mini-sprint UX raccolto durante il test guidato di fine Magazzino. Lista di micro-difetti che bloccavano la fluidità d'uso ma non meritavano uno Step intero ciascuno. Tutte le voci con foto di Omar a supporto.
+
+**Voci chiuse.**
+- **Cella "+N altri" cliccabile.** Nella tabella stock per zona, le righe con prodotto in più sotto-zone mostravano "+N altri" come testo morto. Ora apre un modale `StockDetailZonesModal` con la breakdown completa per zona.
+- **Autocomplete prodotti su Nuovo carico.** L'autocomplete proponeva solo prodotti già in catalogo. Adesso include anche prodotti suggeriti da OCR su pack_size match, con badge confidence.
+- **Modale Modifica Catalogo orizzontale.** Riordinati campi in grid 2 colonne (NOME + PEZZI PER CASSA affiancati, CATEGORIA + LITRAGGIO affiancati, FOTO/DESCRIZIONE/NOTE full-width). Tutta la modale ora ci sta in viewport senza scroll su laptop 13".
+- **Walk-in rimosso da bottoni gestionali.** Era ancora visibile in alcune toolbar dopo lo spostamento in pagina dedicata.
+- **Badge stato colorato Ordini Serata.** Tabella OrdiniSerataReservations: badge BOZZA grigio, INVIATO amber, LETTO blu (#6ad4ff), TERMINATO verde (#5ee08b), ANNULLATO rosso (#f87171). Stesso pattern del composer ordini, allineato a [[project_palette_v2]].
+
+**Voce REVERTED.**
+- **Thead sticky tabelle Magazzino.** Tentato `position: sticky` su `<th>`, ma bug noto Chrome con `border-collapse: collapse` faceva apparire l'header "in mezzo alle righe" durante lo scroll. Revert; sticky resta solo su toolbar (Step 18).
+
+### Ondata 2A — Refactor flow Ordini su prenotazione: "Crea ordine" → "Ordini (N)" + lista per tavolo — 2026-06-01
+
+**Contesto.** Il vecchio flow "Crea ordine" su una prenotazione faceva POST diretta della bozza e apriva il composer, nascondendo gli ordini esistenti per quel tavolo. Cameriere creava un secondo ordine "fantasma" quando in realtà ce n'era già uno aperto, perdeva visibilità sullo storico durante la serata, non poteva tornare facilmente su un ordine già inviato. Ondata 2A separa **lista ordini del tavolo** (read view per tutti) da **editing singolo ordine** (composer).
+
+**Decisioni.**
+- **Bottone "Ordini (N)".** Sostituisce "Crea ordine" in tutti i 3 entry-point (lista Elenco prenotazioni, vista Piantina, modale modifica prenotazione). Visibile sempre, anche a serata chiusa, per consultare storico. Il contatore N è calcolato server-side da `event_orders WHERE event_id=? AND reservation_id=?` e riempito in SSR su `page.tsx`.
+- **TableOrdersListModal.** Nuovo componente `src/components/orders/TableOrdersListModal.tsx`. Mostra lista ordini del tavolo con badge stato colorato, totale, ora, creatore. Click su riga → apre `OrderComposerModal`. Bottone "+ Crea ordine" → POST bozza + apre composer. Chiusura solo via X / backdrop (non ESC se composer aperto, niente perdita dati).
+- **autoCloseOnTransition.** Nuova prop di `OrderComposerModal`: dopo Invia/Letto/Terminato/Annulla il composer chiude e si torna alla lista, anziché restare aperto. Solo da TableOrdersListModal — il composer da Ordini-Serata standalone resta aperto come prima.
+- **hideMarkActions.** Nuova prop di `OrderComposerModal`: nasconde i bottoni "Segna letto" / "Segna consegnato" nei footer INVIATO/LETTO. Separa il flusso cameriere (dalla Serata: solo creare/inviare) dal flusso gestionale (dalla pagina Ordini Serata: anche marcare). Ondata 2A passa `true` da TableOrdersListModal, `false` (default) da Ordini Serata.
+- **Backend: filtro reservationId.** `event-orders.repo.ts:listByTenantAndEventId` esteso con `opts: { reservationId?: string }`. Nuova `countByEventGroupedByReservation` → `Map<reservationId, count>` per riempire il contatore N. Service: `countOrdersByReservation` wrapper. API `GET /event-orders?reservationId=...` accetta il filtro.
+- **Dead code rimosso.** `SerataOrderComposerModal.tsx` e `EventOrderDraftModal.tsx` (più il suo test) eliminati: l'editing parte sempre da TableOrdersListModal.
+
+**Bug fix laterali.**
+- **"Ordini (5)" sbagliato.** Inizialmente `EventTavoliSection` bumpava `orderCountByRes[id] += 1` ad ogni `onChange` del composer. Ma `onChange` parte per OGNI transizione (setZone, addItem, send, markRead, ...) non solo per creazione: si arrivava a "Ordini (5)" con solo 2 ordini reali. Fix: rimosso bumping ottimistico, affidato a `router.refresh()` server-side.
+- **Bottone "+ Crea ordine" font diverso.** Stile inline senza `fontFamily: "inherit"` → browser usava font UI di sistema invece di quello del body Tavò. Aggiunto `fontFamily: "inherit"`, `lineHeight: 1`, `letterSpacing: 0`.
+
+**File toccati.**
+- **Backend**: `src/repos/event-orders.repo.ts`, `src/services/event-orders.service.ts`, `src/app/api/club/[clubSlug]/event-orders/route.ts`.
+- **Componenti nuovi**: `src/components/orders/TableOrdersListModal.tsx` (~483 LOC).
+- **Componenti estesi**: `src/components/orders/OrderComposerModal.tsx` (+ `autoCloseOnTransition`, `hideMarkActions`).
+- **Entry-point modificati**: `src/app/app/club/[clubSlug]/serate/[eventId]/page.tsx` (SSR count), `src/app/app/club/[clubSlug]/serate/[eventId]/EventTavoliSection.tsx` (bottone "Ordini (N)", mount TableOrdersListModal), `src/app/app/club/[clubSlug]/serate/[eventId]/SerataLiveMap.tsx` (sostituito SerataOrderComposerModal), `src/components/floor-plan/UnifiedVenueTableModal.tsx` (label "Crea ordine" → "Ordini").
+- **Eliminati**: `src/app/app/club/[clubSlug]/serate/[eventId]/SerataOrderComposerModal.tsx`, `src/components/orders/EventOrderDraftModal.tsx`, `src/test/component/event-order-draft-modal.test.tsx`.
+
+**Stato modulo Ordini a fine Ondata 2A: ~92%.** Restano: Pagina Menù vera (Ondata 2B, prossima), UI Storico ordini read-only post-chiusura serata (Step 16), filtraggio ruoli su bottoni transizione composer, cleanup automatico bozze walk-in non inviate.
+
+**Decisioni propagate al `.md`:** nessuna migration DB, ma regola funzionale fondante ("la creazione di ordine passa sempre dalla lista del tavolo, mai più POST diretta") → eccezione di [[feedback_roadmap_dual_format]] → propagazione immediata. I `.docx` al prossimo batch documentale, con capitolo "Ordini su prenotazione: lista del tavolo".
+
+### Ondata 2B — Pagina Menù v1 (Modello A: prodotto = voce menù) — 2026-06-02 (superato da 2C lo stesso giorno)
+
+**Contesto.** Primo MVP della Pagina Menù come UI di gestione "sales" separata da "inventory" (Magazzino). Implementato con Modello A semplice: il prodotto del catalogo È la voce di menù; un solo prezzo (`products.default_price_cents`), flag `menu_visible` per scegliere cosa esporre al cameriere. Stesso giorno Omar ha chiarito che servono **menù multipli** (es. "Serata Normale" e "Serata Ospite" con prezzi diversi) → vedi Ondata 2C che ribalta il modello dati.
+
+**Cosa è stato fatto e cosa è sopravvissuto.**
+- Migration 0051 `products.menu_visible` (INTEGER NOT NULL DEFAULT 0) + index parziale → **resta in DB** ma non più letta da nessun consumer dopo 2C. Backfill 2C ha popolato `menu_items` partendo da questo flag, quindi era load-bearing per la transizione.
+- Voce sidebar "Menù" tra Ordini e Magazzino in `ClubNav.tsx` + icona `IconMenu` in `NavIcons.tsx` → **conservata**.
+- Pagina `/app/club/[slug]/menu` + `MenuListClient.tsx` (~700 LOC con toggle + modale Modifica + upload foto) → **rimpiazzata da `MenuPageClient.tsx`** in 2C.
+- API `GET /menu` (lista raggruppata) + `PATCH /products/[id]/menu-visibility` → **eliminate in 2C** (sostituite da `/menus/*`).
+- Composer ordini: `fetchStockForZone` passa `?menuVisibleOnly=1`, endpoint filtra `products.menu_visible=1` → **semantica riusata in 2C** ma ora il filtro è su `menu_items` del menù attivo, non sul flag.
+
+**Lesson learned.** Il "Modello A vs Modello B" andava chiarito chiedendo "vuoi un solo prezzo per prodotto o menù multipli con prezzi diversi?" PRIMA di toccare migration. La domanda chiusa che ho fatto in 2B ("Modello A semplice oppure B con tabella separata?") era già la domanda giusta ma la formulazione non aveva evocato il caso d'uso "DJ ospite con drink premium" che ha reso evidente il bisogno di Modello B. Verbalizzare un caso d'uso concreto per ogni opzione, non solo l'astratto schema dati.
+
+**Decisioni propagate al `.md`:** migration DB → eccezione [[feedback_roadmap_dual_format]] → propagazione immediata. La entry resta nel roadmap come **storia del modello v1**: non eliminarla, serve a capire perché 0051 esiste senza essere usata.
+
+### Ondata 2C — Multi-menù (Modello B: tabelle `menus` + `menu_items`) — 2026-06-02
+
+**Contesto.** Omar ha chiarito lo stesso giorno il vero requisito: il club ha N menù distinti (es. "Serata Normale" / "Serata Ospite") con prezzi e selezione prodotti diversi, ma **solo 1 attivo alla volta** sul composer ordini. Esempio operativo: Vodka Belvedere a €150 nel "Normale", €250 più drink premium aggiuntivi nel "Ospite". Modello A (un prodotto = un prezzo) non basta: serve la separazione "catalogo fisico" vs "listino di vendita parametrizzabile".
+
+**Decisioni 2026-06-02.**
+- **Attivazione globale per tenant**, non per serata. 1 solo menù `is_active=1 AND archived_at IS NULL` per tenant alla volta — enforced a DB con partial unique index. UI: bottone "Attiva" sostituisce automaticamente quello prima attivo in transazione. *Why:* per-serata aggiungerebbe UI extra in apertura serata + fallback per "serate aperte senza menù scelto"; con il vincolo "1 evento al giorno" il costo del cambio manuale è basso.
+- **Soft archive** via `archived_at`. Un menù attivo non si può archiviare direttamente (errore `MENU_IS_ACTIVE` 409) — devi prima disattivarlo o attivarne un altro. *Why:* storia ordini referenzia `menu_items` (anche se via snapshot prezzo); meglio non rompere il grafo.
+- **Prezzo SOLO da `menu_items.price_cents`**, niente fallback su `products.default_price_cents`. Il composer ordini esige che il prodotto sia in `menu_items` del menù attivo: niente menu_items, niente vendita. *Why:* pulizia. "Perché compare X nel composer se non l'ho messo in nessun menù?" è una domanda che non vogliamo dover spiegare.
+- **`products.menu_visible` lasciato a DB** ma non più letto. Non rimosso per evitare migration extra (drop column SQLite = recreate table). Documentato come legacy nello schema.
+- **Backfill nella migration 0052**: per ogni tenant con almeno un prodotto `menu_visible=1`, crea automaticamente un menù "Predefinito" attivo + voci da quei prodotti con prezzo = `default_price_cents`. Idempotente. Zero data loss durante il passaggio 2B → 2C.
+
+**Modello dati.**
+
+```sql
+menus(id, tenant_id, name, description, is_active, archived_at, sort_order, created_at, updated_at)
+  -- partial unique (tenant_id) WHERE is_active=1 AND archived_at IS NULL  → max 1 attivo per tenant
+  -- partial unique (tenant_id, name) WHERE archived_at IS NULL            → nomi unici tra non archiviati
+
+menu_items(id, tenant_id, menu_id, product_id, price_cents, sort_order, is_visible, created_at, updated_at)
+  -- FK menu_id CASCADE   → archiviare/eliminare menù pulisce le voci
+  -- FK product_id RESTRICT → un prodotto con voci in menù non si elimina hard
+  -- UNIQUE (menu_id, product_id) → un prodotto compare al massimo 1 volta per menù
+  -- CHECK (price_cents >= 0)
+```
+
+**Architettura.**
+- **Repo nuovi**: `src/repos/menus.repo.ts` (`listByTenantId`, `getActiveByTenantId`, `findNonArchivedByName`, `activateMenuSync` SYNC transazionale, `setArchived`, `deactivateMenu`), `src/repos/menu-items.repo.ts` (`listByMenuId` joinato con products, `listByMenuWithZoneStock` per il composer ordini, `findByMenuAndProduct`, `listProductsNotInMenu` per il picker).
+- **Service nuovi**: `src/services/menus.service.ts` (createMenu, updateMenu, activateMenu, deactivateMenu, archiveMenu, restoreMenu — con codici errore `MENU_NOT_FOUND` / `DUPLICATE_MENU_NAME` / `MENU_ARCHIVED` / `MENU_IS_ACTIVE`), `src/services/menu-items.service.ts` (addMenuItem, updateMenuItem, removeMenuItem — con codici `MENU_ITEM_DUPLICATE` / `PRODUCT_NOT_FOUND`).
+- **API nuovi**: `GET/POST /api/club/[slug]/menus`, `PATCH/DELETE /api/club/[slug]/menus/[id]`, `POST/DELETE /api/club/[slug]/menus/[id]/activate`, `GET/POST /api/club/[slug]/menus/[id]/items`, `PATCH/DELETE /api/club/[slug]/menus/[id]/items/[itemId]`.
+- **UI**: `src/app/app/club/[slug]/menu/page.tsx` (server SSR) + `MenuPageClient.tsx` (~900 LOC). Toolbar con dropdown menù + bottoni "+ Nuovo menù / Attiva / Disattiva / Archivia" + badge "Attivo" amber. Lista voci raggruppate per categoria con prezzo inline (onBlur PATCH) + toggle visibilità + bottone Rimuovi. Modale "Nuovo menù" (nome + descrizione). Modale "+ Aggiungi prodotto" (search + dropdown prodotti non in menù + prezzo prepopolato da `default_price_cents`).
+- **Composer ordini** (`/api/club/[slug]/warehouse-stock?menuVisibleOnly=1`): query param semantica riusata, ma il filtro ora è JOIN `menu_items` del menù attivo + sostituzione `defaultPriceCents` con `menu_items.price_cents`. Se nessun menù attivo → errore `NO_ACTIVE_MENU` (409) con messaggio "Attiva un menù dalla pagina Menù".
+- **Dead code rimosso da 2B**: `/api/club/[slug]/menu/route.ts`, `/api/club/[slug]/products/[id]/menu-visibility/route.ts`, `src/app/app/club/[slug]/menu/MenuListClient.tsx`. Il service `productsService.setMenuVisibility` + `listMenuGroupedByCategory` restano nel codice come dead code, non chiamati da nessuno; verranno rimossi nel prossimo batch di cleanup se non emergono use case.
+
+**File toccati.**
+- **DB**: `drizzle/0052_menus_and_menu_items.sql` (60+ LOC con backfill), `src/db/schema.ts` (2 nuove tabelle).
+- **Backend**: 4 nuovi file repo+service, 5 nuovi file API route.
+- **UI**: pagina + client rifatto.
+- **Composer**: refactor di `src/app/api/club/[slug]/warehouse-stock/route.ts` (filtro per menù attivo + override prezzo).
+
+**Stato moduli post-Ondata 2C.**
+- **Menù**: nuovo modulo, **~95%** (manca: duplicate-menù wizard "copia da" + drag&drop ordinamento voci + audit log su attivazione, tutti rimandabili).
+- **Ordini**: invariato ~92% — la dipendenza sul menù attivo è gestita lato composer con errore chiaro, non rompe nulla esistente.
+- **Magazzino**: invariato ~95%.
+
+**Decisioni propagate al `.md`:** migration DB + regola funzionale fondante ("1 menù attivo per tenant" + "prezzo SOLO da menu_items") → eccezione [[feedback_roadmap_dual_format]] → propagazione immediata. I `.docx` al prossimo batch documentale con capitolo "Menù multipli e attivazione".
+
+### Ondata 3 — Pagina Ruoli: gestione membri club + matrice permessi visibile (pianificato, non ancora iniziato)
+
+**Contesto.** Il sistema permessi esiste già a livello tecnico — tabella `memberships` con `role` enum (`owner | admin | manager | staff | cambusa | cassa | pr | customer`), costanti gate (`SERATA_OPERATIONAL_ROLES`, `RESERVATION_CREATE_ROLES`, `LIVE_TABLE_EDIT_ROLES`, `WRITE_ROLES`), permission check sparsi in service/API. Quello che manca è la **UI per il gestore del locale**: oggi non c'è alcuna pagina in `/app/club/[slug]/*` che permetta di vedere chi ha accesso al club, di invitare un nuovo membro, di cambiare ruolo a uno esistente, di revocare. Tutto avviene a database o tramite memberhip generate al momento della creazione club. Il numero "Staff" nella dashboard club è un count senza dettaglio.
+
+**Esigenza del locale.** *"Ogni persona ha un ruolo diverso, non fanno tutti tutto."* Il PR deve poter creare prenotazioni per la sua lista, ma non aprire/chiudere serate. Il cassa deve poter chiudere il pagamento di un tavolo ma non eliminare il listino prezzi. Il barista (cambusa) deve poter marcare un ordine come consegnato, ma non modificare l'anagrafica prodotti. Oggi il gestore non ha modo di assegnare questi profili a un nuovo membro del team senza intervento tecnico.
+
+**Scope proposto.**
+
+1. **Pagina `/app/club/[slug]/ruoli`** (nuova voce in ClubNav, posizione "dopo Sedi" oppure dentro un menu Account+Team). Visibile solo a owner/admin/manager.
+2. **Elenco membri attuali** — tabella card stile dashboard club con: foto/avatar, nome, email, ruolo (badge colorato per ruolo), scope (`ALL` / `LIMITED` con elenco sedi), data ingresso, ultima attività. Filtro per ruolo + ricerca per nome/email. Per gli owner viene mostrato il badge "Owner" non rimovibile.
+3. **Invito nuovo membro** — modale "+ Invita persona" con campi: email (autocomplete su utenti esistenti se già registrati su Tavò), ruolo (select tra gli 8), scope (ALL di default, opzionale LIMITED con multiselect sedi). Email transazionale di invito con magic link `/invite/[token]` (nuovo endpoint + tabella `membership_invites` con scadenza 7 giorni).
+4. **Cambio ruolo** — bottone "Modifica" su riga membro apre modale con select ruolo + scope. Owner non può downgradare se stesso (deve esserci sempre almeno 1 owner per tenant: hard check in service).
+5. **Revoca** — bottone "Revoca accesso" → conferma → `memberships.revoked_at = now()`. Soft delete, lo storico azioni resta intatto. Non si può revocare l'ultimo owner.
+6. **Matrice "Ruolo × Capability"** — pagina o tab "Cosa può fare ogni ruolo": tabella read-only con righe = ruoli (8), colonne = aree funzionali (Serate, Tavoli, Ordini, Magazzino, Sedi, ecc.), celle = check/cross. Serve al gestore per capire cosa concedere prima di invitare. Generata da una single source-of-truth in `src/lib/permissions/role-capability-matrix.ts` allineata alle costanti `*_ROLES` esistenti.
+
+**Decisioni da prendere prima dell'implementazione.**
+
+- **Granularità ruoli v1.** Restiamo sugli 8 ruoli già a schema (`owner | admin | manager | staff | cambusa | cassa | pr | customer`) oppure consolidiamo? Proposta: tenere gli 8 per non rompere logiche esistenti, ma in UI mostrare solo i 6 operativi al gestore (owner, admin, manager, cambusa, cassa, pr) — staff è troppo generico e customer non si invita (è il cliente finale che usa Customer Area).
+- **Ruoli custom (LIMITED scope).** v1 supporta lo scope già a schema (`scope_type = LIMITED` + `scope_location_ids_json`)? Proposta: sì, ma UX minimale (multiselect sedi). Niente custom role builder (definire un ruolo nuovo con set capabilities a piacere) — sarebbe v2.
+- **Invito email vs aggiunta diretta.** Se l'utente è già su Tavò: aggiunta diretta (membership creata subito, notifica in-app). Se non è registrato: email con magic link → registrazione + auto-accept membership. Proposta confermata.
+- **Tabella `membership_invites` o riutilizzare `memberships` con stato pending?** Proposta: tabella separata `membership_invites(id, tenant_id, email, role, scope_*, token, expires_at, created_by_user_id, accepted_at, rejected_at, revoked_at)`. Migration nuova. Niente memberships fantasma con stato pending → evita join condizionali ovunque.
+- **Audit log delle modifiche ruolo.** Ogni cambio ruolo / revoca / invito va in `audit_logs` con actor + before/after. Proposta confermata: la stessa infrastruttura usata da `event.service.ts`.
+
+**Architettura proposta.**
+
+- **DB.** Migration `0051_membership_invites.sql` con tabella + indici (`tenant_id`, `email`, `token unique`, `expires_at`).
+- **Repo.** `src/repos/memberships.repo.ts` esteso + `src/repos/membership-invites.repo.ts` nuovo.
+- **Service.** `src/services/memberships.service.ts` (esiste già? verificare) con `listByTenant`, `inviteByEmail`, `acceptInvite`, `changeRole`, `revokeMembership`, hard check su "almeno 1 owner".
+- **API.** `GET/POST/PATCH/DELETE /api/club/[clubSlug]/memberships`, `POST /api/invite/[token]/accept`, `POST /api/club/[clubSlug]/membership-invites`.
+- **Email.** Nuova `sendMembershipInviteEmail` in `src/lib/mailer.ts` con magic link.
+- **UI.** Nuovo modulo `src/app/app/club/[clubSlug]/ruoli/` con `page.tsx`, `MembersListClient.tsx`, `InviteMemberModal.tsx`, `EditMemberRoleModal.tsx`, `CapabilityMatrixSection.tsx`.
+- **Permessi gate.** Pagina Ruoli accessibile solo a `["owner", "admin", "manager"]` (manager può invitare ruoli ≤ proprio, non può creare altri owner/admin → enforcer in service).
+- **Capability matrix source-of-truth.** `src/lib/permissions/role-capability-matrix.ts` con definizione strutturata `Record<Role, Record<Capability, boolean>>` derivata o allineata alle costanti `*_ROLES` esistenti. Test snapshot per evitare drift quando le costanti cambiano.
+
+**Stato modulo Ruoli/Team al termine: ~100%** (modulo nuovo, parte da 0%).
+
+**Decisioni propagate al `.md`:** entry "pianificata" — propagazione standard in batch a fine sprint (sia `.md` che `.docx`) quando l'implementazione partirà.
+
+### Step 16 — Storico Ordini (Fase 4) + Report serata terminata (PDF) (pianificato, non ancora iniziato)
+
+**Contesto.** Due esigenze accoppiate: (i) chiudere la Fase 4 di Ordini con la **UI Storico ordini read-only** (~150 LOC, già menzionata come residua nello Step 15-quater), (ii) dare al gestore una **vista report sulla serata terminata** + esportazione **PDF scaricabile** consultabile offline (consegna al locale, archiviazione fiscale, condivisione con il proprietario). Entrambe condividono lo stesso aggregato di dati e gli stessi vincoli di lettura su evento `closed`.
+
+**Vincolo operativo.** Disponibile **solo per eventi con `status='closed'`** — coerente con Step 9/10 (serata chiusa = Panoramica only, no live operational actions). In `draft`/`scheduled`/`open` il bottone "Scarica report PDF" non compare. Niente report parziali "live" in questa fase (eventualmente in uno step successivo).
+
+**Modello dati.** Nessuna nuova tabella necessaria — tutto già presente: `event_orders` + `event_order_items` (con snapshot `nameSnapshot`/`unitPriceCentsSnapshot` congelati all'INSERT riga, decisione spec 2026-05-17 → il report resta corretto anche se il prodotto viene rinominato o eliminato dopo la chiusura), `events`, `event_walkin_orders`, `event_reservations`, `warehouse_zones`. Nessuna migration. L'aggregato vive come **vista logica** calcolata on-demand dal service (nessuna materializzazione cache in v1 — volumi piccoli, serata = qualche centinaio di righe max).
+
+**Architettura.**
+
+- **Service `event-orders-report.service.ts` (new)**: `buildEventReport(tenantId, eventId)` con guard `requireClosedEvent(tenantId, eventId)` (nuovo helper) che ritorna `EVENT_NOT_CLOSED` se status ≠ closed. Aggrega in 1 sola transazione READ tutti i dati necessari. Output tipato `EventReport`:
+  - **Header**: tenant (clubName, location), event (name, format, dateStart/dateEnd, durata effettiva minuti, currency, n° staff in serata via `event_staff` se esiste, altrimenti omesso).
+  - **KPI**: `ordersTotal`, `ordersByStatus` (TERMINATO/ANNULLATO conteggiati separati), `ordersByType` (TABLE vs WALKIN), `tablesServed` (distinct `reservation_id` su ordini TERMINATO), `walkinCount`, `revenueCents` (somma `total_cents` ordini TERMINATO), `cancelledCount` + `cancelledRevenueCents` (revenue persa).
+  - **Top prodotti**: `SELECT name_snapshot, SUM(quantity) qty, SUM(unit_price_cents * quantity) revenue FROM event_order_items WHERE order.status='TERMINATO' GROUP BY name_snapshot ORDER BY revenue DESC` (top 20 per UI, top 50 per PDF).
+  - **Breakdown per zona**: stessa query GROUP BY `zone_id` (warehouse_zones.name + tipo: centrale/zona ordini).
+  - **Lista ordini riga per riga**: ogni ordine TERMINATO/ANNULLATO con `id`, `orderType`, `reservationName` (snapshot prenotazione se TABLE, "Walk-in" se WALKIN), `zoneName`, righe (`nameSnapshot`, `qty`, `unitPriceCents`, `lineTotal`), `totalCents`, `status`, `cancelReason` se ANNULLATO, `createdAt`/`closedAt`.
+  - **Timeline (opzionale, v2)**: bucket 30min con count ordini per fascia oraria. Fuori scope v1.
+- **API**:
+  - `GET /api/club/[clubSlug]/events/[eventId]/report` → JSON `EventReport` per alimentare la card "Report serata" in UI (rendering server component).
+  - `GET /api/club/[clubSlug]/events/[eventId]/report.pdf` → streaming PDF (`Content-Type: application/pdf`, `Content-Disposition: attachment; filename="report-serata-${slug}-${dateStart}.pdf"`).
+- **PDF rendering**: **`@react-pdf/renderer`** (server-side, supporto Next.js App Router via route handler). Layout dichiarativo, font custom (mantenere coerenza con tipografia palette v2: Inter o equivalente), tabelle native, paginazione automatica. Alternativa: `pdfkit` (più basso livello, più verbose). Decisione spostata a inizio sprint. Componenti PDF in `src/lib/reports/event-report-pdf/` (Header, KpiGrid, TopProductsTable, OrdersList, Footer con `tavoclub.it` + n° pagina).
+- **Storico Ordini UI (Fase 4)** — Pagina `/app/club/[clubSlug]/cambusa/ordini-serata` con tab/filtro "Storico": elenco read-only tutti gli ordini della serata (TERMINATO + ANNULLATO), tabella con colonne `Ordine | Tipo | Tavolo/Walk-in | Zona | Totale | Stato | Orario`. Click riga apre `OrderComposerModal` in **modalità read-only** (riusa il modale esistente, prop nuova `readOnly: boolean` che nasconde toolbar/bottoni transizione/azioni qty e mostra solo header + righe + totale). Niente nuovo modale dedicato, niente duplicazione.
+- **UI serata chiusa** — Pagina `/app/club/[clubSlug]/serate/[eventId]` quando `status='closed'`: nuova **card "Report serata"** sotto Panoramica con 4 KPI mini (Ordini, Tavoli serviti, Walk-in, Incasso) + bottone primary "Scarica report PDF" (outline soft amber, no glow, pattern `feedback_buttons_style`) + link secondario "Vedi storico ordini" → naviga a `/cambusa/ordini-serata?event=${eventId}&tab=storico`. La card non appare per `draft`/`scheduled`/`open`/`cancelled`.
+
+**Decisioni di design.**
+
+- **Snapshot vs live**: il report usa SEMPRE gli snapshot `name_snapshot`/`unit_price_cents_snapshot` delle righe ordine, mai i valori live di `products`. Se domani il prodotto viene rinominato "Vodka A → Vodka B" o eliminato, il report della serata di ieri resta corretto. Stessa filosofia di uno scontrino fiscale.
+- **Ordini ANNULLATI inclusi nel report**: visibili come sezione separata con count + revenue persa + motivo. Utile per il gestore (capire quanti errori/ripensamenti ci sono stati). NON conteggiati nei KPI di revenue totale.
+- **Lingua report**: italiano (UI gestionale Tavò). Locale `it-IT` per date (`DD/MM/YYYY HH:mm`) e numeri (`1.234,56 €`).
+- **Currency**: usa `event.currency` (default EUR), formatter centralizzato `formatCents(value, currency)` riusato da OrderComposerModal.
+- **Generazione PDF on-demand vs cache**: on-demand v1 (genera al click). Se volumi/tempi diventano problematici → cache in `event_reports` table con `generated_at` + invalidate su nuovo accesso ordini chiusi (raro post-close). Decisione spostata a quando emerge il problema (YAGNI).
+- **Permessi**: stesso pattern di lettura ordini — `owner`/`manager`/`cassa` vedono e scaricano. PR no (non hanno accesso a ordini-serata oggi). Da confermare a inizio sprint.
+- **Riusabilità**: l'aggregato `EventReport` è utile anche per Analytics futuro (aggregazioni cross-serata). Strutturare il service in modo da poterlo richiamare in batch su più eventId senza refactor.
+
+**Stato modulo Ordini al termine dello Step 16: ~95%.** Resta filtraggio ruoli sui bottoni transizione del composer + cleanup automatico bozze walk-in non inviate a chiusura serata (entrambi non-blocchi-operativi).
+
+**File previsti (high level, ~800-1000 LOC):**
+- **Service**: `src/services/event-orders-report.service.ts` (new), helper `requireClosedEvent` in `src/services/events.guards.ts` (ext).
+- **API**: `src/app/api/club/[clubSlug]/events/[eventId]/report/route.ts` (GET JSON), `src/app/api/club/[clubSlug]/events/[eventId]/report.pdf/route.ts` (GET PDF stream).
+- **PDF**: `src/lib/reports/event-report-pdf/{index.ts,Document.tsx,Header.tsx,KpiGrid.tsx,TopProductsTable.tsx,OrdersList.tsx,Footer.tsx,styles.ts}` (componenti react-pdf).
+- **UI Storico**: `src/app/app/club/[clubSlug]/cambusa/ordini-serata/OrdiniSerataStorico.tsx` (new), `OrdiniSerataReservations.tsx` (ext con tab "Attivi" / "Storico"), `OrderComposerModal.tsx` (ext con prop `readOnly`).
+- **UI Serata chiusa**: `src/app/app/club/[clubSlug]/serate/[eventId]/page.tsx` (ext con card Report), `EventReportCard.tsx` (new component).
+- **Test**: unit test su `buildEventReport` (snapshot stability, conteggi corretti, esclusione bozze, gestione ANNULLATI), smoke test PDF generation (header presente, tabelle non vuote, paginazione su >50 righe).
+
+**Dipendenze**:
+- `@react-pdf/renderer` (~1.5MB bundle, server-only — nessun impatto bundle client).
+- Niente migration DB.
+
+**Decisione propagazione doc:** Step 16 NON tocca il modello dati DB e non introduce regole funzionali fondanti → propagazione standard in batch a fine sprint (sia `.md` che `.docx`). Questa entry resta come "pianificato" finché non parte l'implementazione.
+
 ### Step 6 — Fully Completed (100%)
 
 - **Functionality:** Introduced **Format** as organizational container per spec §8.2–8.3. Added `formats` table (id, tenant_id, name, description, created_at); added optional `format_id` to `events`. GET `/api/formats?tenantId=...` lists formats (ordered by name ASC); POST `/api/formats` creates format (owner/admin/manager). Event create accepts optional `formatId` (validated tenant-scoped in API and service); list and detail show Format. Create-event form has optional Format dropdown and “Aggiungi format” inline.

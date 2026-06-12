@@ -9,6 +9,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { jsonSuccess, jsonErrorStructured } from "@/lib/api-response";
 import { getOrCreateRequestId } from "@/lib/request-id";
+import { checkRateLimit, clientIpFromHeaders, RATE_LIMITS } from "@/lib/rate-limit";
 import { requestPasswordReset, AuthError, AuthErrorCode } from "@/services/auth.service";
 
 export const runtime = "nodejs";
@@ -35,6 +36,24 @@ export async function POST(request: NextRequest) {
       { status: 400 }
     );
   }
+
+  // Ogni richiesta valida spedisce un'email: limite stretto per IP+email.
+  // Dopo il parse, così la chiave usa l'email normalizzata.
+  const rl = checkRateLimit(
+    `pwd-forgot:${clientIpFromHeaders(request.headers)}:${parsed.data.email}`,
+    RATE_LIMITS.passwordForgotPerIpEmail
+  );
+  if (!rl.allowed) {
+    return NextResponse.json(
+      jsonErrorStructured(
+        "RATE_LIMITED",
+        `Troppe richieste. Riprova tra ${rl.retryAfterSeconds} secondi.`,
+        requestId
+      ),
+      { status: 429, headers: { "Retry-After": String(rl.retryAfterSeconds) } }
+    );
+  }
+
   try {
     await requestPasswordReset(parsed.data);
     return NextResponse.json(jsonSuccess({ ok: true }, requestId), { status: 200 });

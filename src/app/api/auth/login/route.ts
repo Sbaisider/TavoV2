@@ -3,7 +3,19 @@ import { z } from "zod";
 import { jsonSuccess, jsonErrorStructured, jsonError } from "@/lib/api-response";
 import { getOrCreateRequestId } from "@/lib/request-id";
 import { getCookieName, getCookieOptions } from "@/lib/auth";
+import { checkRateLimit, clientIpFromHeaders, RATE_LIMITS } from "@/lib/rate-limit";
 import { login as loginService, recordLogin, AuthError, AuthErrorCode } from "@/services/auth.service";
+
+function tooManyRequests(requestId: string, retryAfterSeconds: number) {
+  return NextResponse.json(
+    jsonErrorStructured(
+      "RATE_LIMITED",
+      `Troppi tentativi. Riprova tra ${retryAfterSeconds} secondi.`,
+      requestId
+    ),
+    { status: 429, headers: { "Retry-After": String(retryAfterSeconds) } }
+  );
+}
 
 function readContext(request: NextRequest): { ipAddress: string | null; userAgent: string | null } {
   const xfwd = request.headers.get("x-forwarded-for");
@@ -20,6 +32,13 @@ const bodySchema = z.object({
 
 export async function POST(request: NextRequest) {
   const requestId = getOrCreateRequestId(request.headers);
+
+  // Rate limit per IP prima del parse: blocca brute-force distribuito su
+  // molte email. Il lockout per-account (failed_login_count) copre il resto.
+  const ip = clientIpFromHeaders(request.headers);
+  const ipCheck = checkRateLimit(`login:ip:${ip}`, RATE_LIMITS.loginPerIp);
+  if (!ipCheck.allowed) return tooManyRequests(requestId, ipCheck.retryAfterSeconds);
+
   let body: unknown;
   try {
     body = await request.json();
@@ -38,6 +57,13 @@ export async function POST(request: NextRequest) {
       { status: 400 }
     );
   }
+  // Secondo livello mirato: stessa coppia IP+email, finestra più stretta.
+  const emailCheck = checkRateLimit(
+    `login:ip-email:${ip}:${parsed.data.email}`,
+    RATE_LIMITS.loginPerIpEmail
+  );
+  if (!emailCheck.allowed) return tooManyRequests(requestId, emailCheck.retryAfterSeconds);
+
   try {
     const result = await loginService(parsed.data);
     if ("twoFactorRequired" in result && result.twoFactorRequired) {

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { jsonSuccess, jsonErrorStructured, jsonError } from "@/lib/api-response";
 import { getOrCreateRequestId } from "@/lib/request-id";
+import { checkRateLimit, clientIpFromHeaders, RATE_LIMITS } from "@/lib/rate-limit";
 import { register as registerService, AuthError, AuthErrorCode } from "@/services/auth.service";
 
 export const runtime = "nodejs";
@@ -16,6 +17,23 @@ const bodySchema = z.object({
 
 export async function POST(request: NextRequest) {
   const requestId = getOrCreateRequestId(request.headers);
+
+  // Anti-spam: ogni registrazione crea pending_user + invia email di verifica.
+  const rl = checkRateLimit(
+    `signup:ip:${clientIpFromHeaders(request.headers)}`,
+    RATE_LIMITS.signupPerIp
+  );
+  if (!rl.allowed) {
+    return NextResponse.json(
+      jsonErrorStructured(
+        "RATE_LIMITED",
+        `Troppe registrazioni da questo indirizzo. Riprova tra ${rl.retryAfterSeconds} secondi.`,
+        requestId
+      ),
+      { status: 429, headers: { "Retry-After": String(rl.retryAfterSeconds) } }
+    );
+  }
+
   let body: unknown;
   try {
     body = await request.json();

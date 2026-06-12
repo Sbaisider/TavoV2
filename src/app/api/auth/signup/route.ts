@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { jsonSuccess, jsonError } from "@/lib/api-response";
 import { getOrCreateRequestId } from "@/lib/request-id";
+import { checkRateLimit, clientIpFromHeaders, RATE_LIMITS } from "@/lib/rate-limit";
 import { register as registerService, AuthError, AuthErrorCode } from "@/services/auth.service";
 
 /**
@@ -9,6 +10,19 @@ import { register as registerService, AuthError, AuthErrorCode } from "@/service
  */
 export async function POST(request: NextRequest) {
   const requestId = getOrCreateRequestId(request.headers);
+
+  // Stessa chiave del register: i due endpoint condividono il budget anti-spam.
+  const rl = checkRateLimit(
+    `signup:ip:${clientIpFromHeaders(request.headers)}`,
+    RATE_LIMITS.signupPerIp
+  );
+  if (!rl.allowed) {
+    return NextResponse.json(jsonError("Troppe registrazioni, riprova più tardi", requestId), {
+      status: 429,
+      headers: { "Retry-After": String(rl.retryAfterSeconds) },
+    });
+  }
+
   let body: unknown;
   try {
     body = await request.json();

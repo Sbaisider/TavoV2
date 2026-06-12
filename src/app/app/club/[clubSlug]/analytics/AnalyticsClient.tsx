@@ -148,6 +148,15 @@ export function AnalyticsClient({
             </option>
           ))}
         </select>
+        {selectedEventId ? (
+          <a
+            href={`/api/club/${clubSlug}/event-analytics?eventId=${encodeURIComponent(selectedEventId)}&format=csv`}
+            className={styles.btnSecondary}
+            download
+          >
+            Esporta CSV
+          </a>
+        ) : null}
       </div>
 
       {!a ? (

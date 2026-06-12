@@ -2,6 +2,7 @@ import { randomUUID } from "crypto";
 import { db } from "@/db";
 import { auditLog } from "@/db/schema";
 import * as eventsRepo from "@/repos/events.repo";
+import * as eventOrdersRepo from "@/repos/event-orders.repo";
 import * as formatsRepo from "@/repos/formats.repo";
 import type { InsertEvent } from "@/repos/events.repo";
 import { EVENT_RULES, dayKeyRome } from "@/lib/events/rules";
@@ -193,5 +194,26 @@ export async function transitionEventStatus(
     }
   }
   await eventsRepo.updateStatus(eventId, newStatus as eventsRepo.EventStatus);
+
+  if (newStatus === "closed") {
+    // Spec amendment 2026-05-18 W2: le bozze walk-in non inviate sono volatili,
+    // pulite alla chiusura. Le bozze TABLE restano in storico con status BOZZA
+    // (spec §10 nota). Dopo l'update di status sopra, gli ordini superstiti sono
+    // read-only (guard EVENT_NOT_OPEN su tutte le mutazioni).
+    const deleted = eventOrdersRepo.deleteWalkinDraftsByEventSync(eventId);
+    if (deleted > 0) {
+      await db.insert(auditLog).values({
+        id: randomUUID(),
+        tenantId: event.tenantId,
+        actorUserId: _actorUserId,
+        action: "event.closed.walkin_drafts_cleanup",
+        entityType: "event",
+        entityId: eventId,
+        metaJson: JSON.stringify({ deletedWalkinDrafts: deleted }),
+        createdAt: new Date().toISOString(),
+      });
+    }
+  }
+
   return { ok: true };
 }

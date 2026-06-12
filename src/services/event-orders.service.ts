@@ -220,6 +220,10 @@ export async function setOrderZone(input: {
       message: "La zona può essere cambiata solo in stato BOZZA",
     };
   }
+  // Spec §10: ordini di serata chiusa sono read-only. Le bozze TABLE
+  // sopravvivono alla chiusura, quindi BOZZA da sola non basta come guard.
+  const eventCheck = await ensureEventIsOpen(input.tenantId, order.eventId);
+  if (!eventCheck.ok) return eventCheck;
 
   const zone = await warehouseZonesRepo.getByIdAndTenant(input.zoneId, input.tenantId);
   if (!zone) {
@@ -296,6 +300,9 @@ export async function addOrderItem(input: {
       message: "Le righe possono essere aggiunte solo in stato BOZZA",
     };
   }
+  // Spec §10: niente mutazioni su ordini di serata chiusa (bozze TABLE residue).
+  const eventCheck = await ensureEventIsOpen(input.tenantId, order.eventId);
+  if (!eventCheck.ok) return eventCheck;
 
   const product = await productsRepo.getByIdAndTenant(input.productId, input.tenantId);
   if (!product) {
@@ -402,6 +409,9 @@ export async function updateOrderItem(input: {
       message: "Le righe possono essere modificate solo in stato BOZZA",
     };
   }
+  // Spec §10: niente mutazioni su ordini di serata chiusa (bozze TABLE residue).
+  const eventCheckUpd = await ensureEventIsOpen(input.tenantId, order.eventId);
+  if (!eventCheckUpd.ok) return eventCheckUpd;
 
   const now = new Date().toISOString();
   let newTotalCents = 0;
@@ -466,6 +476,9 @@ export async function removeOrderItem(input: {
       message: "Le righe possono essere rimosse solo in stato BOZZA",
     };
   }
+  // Spec §10: niente mutazioni su ordini di serata chiusa (bozze TABLE residue).
+  const eventCheckDel = await ensureEventIsOpen(input.tenantId, order.eventId);
+  if (!eventCheckDel.ok) return eventCheckDel;
 
   const now = new Date().toISOString();
   let newTotalCents = 0;

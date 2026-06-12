@@ -54,7 +54,7 @@ const STATUS_STYLE: Record<
   },
 };
 
-function OrderStatusBadge({ status }: { status: string }) {
+export function OrderStatusBadge({ status }: { status: string }) {
   const s = STATUS_STYLE[status] ?? {
     label: status,
     color: "var(--muted)",

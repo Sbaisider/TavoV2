@@ -181,6 +181,23 @@ export function updateTotalAndBumpVersionSync(args: {
 }
 
 /**
+ * Cleanup a chiusura serata (spec amendment 2026-05-18 W2): le bozze walk-in
+ * non inviate sono volatili e vengono eliminate quando la serata chiude.
+ * Le bozze TABLE invece restano (spec §10: lo snapshot storico conserva lo
+ * status effettivo alla chiusura, BOZZA inclusa). Ritorna il numero di bozze
+ * eliminate. event_order_items ha ON DELETE CASCADE su order_id.
+ */
+export function deleteWalkinDraftsByEventSync(eventId: string): number {
+  const result = sqliteDb
+    .prepare(
+      `DELETE FROM event_orders
+       WHERE event_id = ? AND order_type = 'WALKIN' AND status = 'BOZZA'`
+    )
+    .run(eventId);
+  return result.changes;
+}
+
+/**
  * Transizione di stato con audit. Optimistic concurrency.
  * `cancelledReason` viene scritto solo se newStatus === 'ANNULLATO'.
  */

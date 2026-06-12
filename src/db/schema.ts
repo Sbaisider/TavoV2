@@ -1114,6 +1114,18 @@ export const auditLog = sqliteTable(
   })
 );
 
+/**
+ * Preferenze notifiche per utente (migration 0055). prefs_json = matrice
+ * categoria × canale {email, push}; merge coi default lato codice.
+ */
+export const userNotificationPrefs = sqliteTable("user_notification_prefs", {
+  userId: text("user_id")
+    .primaryKey()
+    .references(() => users.id, { onDelete: "cascade" }),
+  prefsJson: text("prefs_json").notNull(),
+  updatedAt: text("updated_at").notNull(),
+});
+
 // --- In-app notifications ---
 
 export const notifications = sqliteTable("notifications", {

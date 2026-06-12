@@ -344,6 +344,13 @@
       "when": 1781280100000,
       "tag": "0054_audit_log_tenant_created_idx",
       "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1781280200000,
+      "tag": "0055_user_notification_prefs",
+      "breakpoints": true
     }
   ]
 }

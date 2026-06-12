@@ -51,31 +51,56 @@ const CATEGORIES: { id: Category; label: string; desc: string }[] = [
   },
 ];
 
-function readPrefs(): Prefs {
-  if (typeof window === "undefined") return DEFAULT_PREFS;
+function mergeWithDefaults(parsed: Partial<Prefs> | null | undefined): Prefs {
+  const merged: Prefs = { ...DEFAULT_PREFS };
+  for (const cat of Object.keys(DEFAULT_PREFS) as Category[]) {
+    merged[cat] = {
+      email: parsed?.[cat]?.email ?? DEFAULT_PREFS[cat].email,
+      push: parsed?.[cat]?.push ?? DEFAULT_PREFS[cat].push,
+    };
+  }
+  return merged;
+}
+
+/** Lettura legacy localStorage: usata solo come migrazione one-shot verso il server. */
+function readLocalPrefs(): Prefs | null {
+  if (typeof window === "undefined") return null;
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return DEFAULT_PREFS;
-    const parsed = JSON.parse(raw) as Partial<Prefs>;
-    // Merge per nuovi categorie/canali futuri
-    const merged: Prefs = { ...DEFAULT_PREFS };
-    for (const cat of Object.keys(DEFAULT_PREFS) as Category[]) {
-      merged[cat] = {
-        email: parsed[cat]?.email ?? DEFAULT_PREFS[cat].email,
-        push: parsed[cat]?.push ?? DEFAULT_PREFS[cat].push,
-      };
-    }
-    return merged;
+    if (!raw) return null;
+    return mergeWithDefaults(JSON.parse(raw) as Partial<Prefs>);
   } catch {
-    return DEFAULT_PREFS;
+    return null;
   }
 }
 
-function writePrefs(p: Prefs) {
+async function fetchServerPrefs(): Promise<Prefs | null> {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(p));
+    const res = await fetch("/api/me/notification-prefs", {
+      credentials: "include",
+      cache: "no-store",
+    });
+    const json = await res.json().catch(() => null);
+    if (!res.ok || !json?.ok) return null;
+    if (!json.data?.prefs) return null;
+    return mergeWithDefaults(json.data.prefs as Partial<Prefs>);
   } catch {
-    /* no-op */
+    return null;
+  }
+}
+
+async function pushServerPrefs(p: Prefs): Promise<boolean> {
+  try {
+    const res = await fetch("/api/me/notification-prefs", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify(p),
+    });
+    const json = await res.json().catch(() => null);
+    return Boolean(res.ok && json?.ok);
+  } catch {
+    return false;
   }
 }
 
@@ -83,17 +108,45 @@ export default function NotificheClient() {
   const [prefs, setPrefs] = useState<Prefs>(DEFAULT_PREFS);
   const [mounted, setMounted] = useState(false);
   const [savedAt, setSavedAt] = useState<number | null>(null);
+  const [saveError, setSaveError] = useState(false);
 
   useEffect(() => {
-    setPrefs(readPrefs());
-    setMounted(true);
+    let cancelled = false;
+    void (async () => {
+      // Fonte: server. Se il server non ha nulla, migro le pref localStorage
+      // legacy (one-shot) così le scelte fatte prima della persistenza backend
+      // non vanno perse.
+      const server = await fetchServerPrefs();
+      if (cancelled) return;
+      if (server) {
+        setPrefs(server);
+      } else {
+        const local = readLocalPrefs();
+        if (local) {
+          setPrefs(local);
+          void pushServerPrefs(local);
+        }
+      }
+      setMounted(true);
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   function toggle(cat: Category, ch: Channel) {
     setPrefs((p) => {
       const next = { ...p, [cat]: { ...p[cat], [ch]: !p[cat][ch] } };
-      writePrefs(next);
-      setSavedAt(Date.now());
+      // Cache locale come fallback offline; la verità sta sul server.
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        /* no-op */
+      }
+      void pushServerPrefs(next).then((ok) => {
+        setSaveError(!ok);
+        if (ok) setSavedAt(Date.now());
+      });
       return next;
     });
   }
@@ -104,8 +157,8 @@ export default function NotificheClient() {
         <span className={styles.contentEyebrow}>Notifiche</span>
         <h1 className={styles.contentTitle}>Preferenze notifiche</h1>
         <p className={styles.contentLead}>
-          Decidi cosa vuoi ricevere via email e via push (in app). Le scelte sono salvate sul dispositivo;
-          la sincronizzazione lato server arriva con il sistema notifiche completo.
+          Decidi cosa vuoi ricevere via email e via push (in app). Le scelte sono salvate sul tuo
+          account e valgono su tutti i dispositivi.
         </p>
       </header>
 
@@ -115,7 +168,12 @@ export default function NotificheClient() {
             <h2 className={styles.cardTitle}>Categorie</h2>
             <p className={styles.cardDesc}>Le notifiche di sicurezza non possono essere completamente disattivate.</p>
           </div>
-          {savedAt && mounted ? (
+          {saveError ? (
+            <span className={styles.profileBadge} role="alert" style={{ color: "#f87171" }}>
+              <span className={styles.profileBadgeDot} />
+              Errore di salvataggio
+            </span>
+          ) : savedAt && mounted ? (
             <span className={`${styles.profileBadge} ${styles.profileBadgeOk}`}>
               <span className={styles.profileBadgeDot} />
               Salvato

@@ -3,11 +3,12 @@
  * in-progress da INVIATO/LETTO, top prodotti e zone coerenti col consumato.
  */
 import { describe, it, expect, beforeAll } from "vitest";
+import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import * as schema from "@/db/schema";
 import * as eventOrdersService from "@/services/event-orders.service";
 import * as reservationsService from "@/services/reservations.service";
-import { getEventAnalytics } from "@/services/event-analytics.service";
+import { compareClosedEvents, getEventAnalytics } from "@/services/event-analytics.service";
 import { seedTenantLocationsOpenEventAndVenueTables } from "./reservations-domain.fixtures";
 
 const now = () => new Date().toISOString();
@@ -242,5 +243,65 @@ describe("event analytics (integration)", () => {
       ordersCount: 1,
       revenueCents: 16000,
     });
+  });
+
+  it("compareClosedEvents: solo serate chiuse del tenant, più recente prima, KPI corretti", async () => {
+    const fx = await seedTenantLocationsOpenEventAndVenueTables();
+    const userId = await seedUser();
+    const { productId, zoneId } = await seedProductZoneStock(fx.tenantId, fx.locationAId, 10000);
+
+    // Serata 1 (la fixture, aperta): ordine terminato 2×10000, poi chiusa.
+    const r1 = await reservationsService.createReservation(fx.tenantId, {
+      venueTableId: fx.venueTableAId,
+      eventId: fx.eventOpenId,
+      guestName: "Compare A",
+      pax: 6,
+    });
+    expect(r1.ok).toBe(true);
+    if (!r1.ok) return;
+    const d1 = await eventOrdersService.createOrGetDraftOrder({
+      tenantId: fx.tenantId,
+      userId,
+      eventId: fx.eventOpenId,
+      reservationId: r1.reservation.id,
+      sourceUi: "CAMBUSA_ORDINI_SERATA",
+    });
+    expect(d1.ok).toBe(true);
+    if (!d1.ok) return;
+    expect((await eventOrdersService.setOrderZone({ tenantId: fx.tenantId, orderId: d1.orderId, zoneId, expectedVersion: 1 })).ok).toBe(true);
+    expect((await eventOrdersService.addOrderItem({ tenantId: fx.tenantId, orderId: d1.orderId, productId, quantity: 2, notes: null, expectedVersion: 2 })).ok).toBe(true);
+    expect((await eventOrdersService.sendOrder({ tenantId: fx.tenantId, orderId: d1.orderId, expectedVersion: 3, actorUserId: userId })).ok).toBe(true);
+    expect((await eventOrdersService.markOrderDone({ tenantId: fx.tenantId, orderId: d1.orderId, expectedVersion: 4, actorUserId: userId })).ok).toBe(true);
+    await db.update(schema.events).set({ status: "closed" }).where(eq(schema.events.id, fx.eventOpenId));
+
+    // Serata 2: chiusa, più recente, senza ordini.
+    const newerId = crypto.randomUUID();
+    await db.insert(schema.events).values({
+      id: newerId,
+      tenantId: fx.tenantId,
+      formatId: null,
+      locationId: fx.locationAId,
+      name: "Serata più recente",
+      dateStart: "2099-01-01T22:00:00.000Z",
+      dateEnd: "2099-01-02T04:00:00.000Z",
+      status: "closed",
+      visibility: "PRIVATE",
+      currency: "EUR",
+      createdAt: now(),
+    });
+
+    const rows = await compareClosedEvents(fx.tenantId, 10);
+    expect(rows.length).toBe(2);
+    // Più recente prima.
+    expect(rows[0]?.eventId).toBe(newerId);
+    expect(rows[0]?.ordersDone).toBe(0);
+    expect(rows[0]?.revenueCentsDone).toBe(0);
+    // KPI serata con dati.
+    expect(rows[1]?.eventId).toBe(fx.eventOpenId);
+    expect(rows[1]?.reservationsActive).toBe(1);
+    expect(rows[1]?.paxActive).toBe(6);
+    expect(rows[1]?.ordersDone).toBe(1);
+    expect(rows[1]?.revenueCentsDone).toBe(20000);
+    expect(rows[1]?.avgOrderCentsDone).toBe(20000);
   });
 });

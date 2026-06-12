@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import styles from "../../club.module.css";
-import type { EventAnalytics } from "@/services/event-analytics.service";
+import type { EventAnalytics, EventComparisonRow } from "@/services/event-analytics.service";
 
 /**
  * Analytics serata v1 (F7): KPI + top prodotti + breakdown zone, tutto
@@ -88,16 +88,39 @@ function DataTable({
   );
 }
 
+/** Delta % vs serata precedente: chip verde/rosso, "—" se base zero. */
+function DeltaChip({ current, previous }: { current: number; previous: number | null }) {
+  if (previous === null || previous === 0) return null;
+  const pct = Math.round(((current - previous) / previous) * 100);
+  if (pct === 0) return null;
+  const up = pct > 0;
+  return (
+    <span
+      style={{
+        marginLeft: 6,
+        fontSize: 11,
+        fontWeight: 700,
+        color: up ? "#5ee08b" : "#f87171",
+        fontVariantNumeric: "tabular-nums",
+      }}
+    >
+      {up ? "▲" : "▼"} {Math.abs(pct)}%
+    </span>
+  );
+}
+
 export function AnalyticsClient({
   clubSlug,
   events,
   selectedEventId,
   analytics,
+  comparison,
 }: {
   clubSlug: string;
   events: AnalyticsEventOption[];
   selectedEventId: string | null;
   analytics: EventAnalytics | null;
+  comparison: EventComparisonRow[];
 }) {
   const router = useRouter();
 
@@ -252,6 +275,77 @@ export function AnalyticsClient({
           />
         </>
       )}
+
+      {comparison.length > 0 ? (
+        <section style={{ marginTop: "var(--space-7)" }}>
+          <h2 className={styles.cardTitle} style={{ fontSize: "1.05rem", marginBottom: "var(--space-1)" }}>
+            Confronto serate
+          </h2>
+          <p className={styles.pageDesc} style={{ marginBottom: "var(--space-3)" }}>
+            Ultime {comparison.length} serate chiuse, delta rispetto alla serata precedente.
+          </p>
+          <div style={{ border: "1px solid var(--line)", borderRadius: "var(--r-m)", overflow: "hidden" }}>
+            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 14 }}>
+              <thead>
+                <tr style={{ background: "var(--bg-elev)", textAlign: "left" }}>
+                  <th style={{ ...cellStyle, fontWeight: 600 }}>Serata</th>
+                  <th style={{ ...cellStyle, fontWeight: 600, textAlign: "right" }}>Prenotazioni</th>
+                  <th style={{ ...cellStyle, fontWeight: 600, textAlign: "right" }}>Pax</th>
+                  <th style={{ ...cellStyle, fontWeight: 600, textAlign: "right" }}>Ordini</th>
+                  <th style={{ ...cellStyle, fontWeight: 600, textAlign: "right" }}>Incasso</th>
+                  <th style={{ ...cellStyle, fontWeight: 600, textAlign: "right" }}>Scontrino medio</th>
+                </tr>
+              </thead>
+              <tbody>
+                {comparison.map((row, i) => {
+                  // Delta vs la serata precedente in ordine cronologico = riga successiva (lista desc).
+                  const prev = comparison[i + 1] ?? null;
+                  return (
+                    <tr
+                      key={row.eventId}
+                      style={{ borderTop: "1px solid var(--line)", cursor: "pointer" }}
+                      onClick={() =>
+                        router.push(
+                          `/app/club/${clubSlug}/analytics?serata=${encodeURIComponent(row.eventId)}`
+                        )
+                      }
+                    >
+                      <td style={cellStyle}>
+                        {row.name}
+                        <span style={{ color: "var(--muted)", fontSize: 12 }}>
+                          {" "}
+                          ·{" "}
+                          {new Date(row.dateStart).toLocaleDateString("it-IT", {
+                            day: "2-digit",
+                            month: "short",
+                          })}
+                        </span>
+                      </td>
+                      <td style={{ ...cellStyle, textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
+                        {row.reservationsActive}
+                      </td>
+                      <td style={{ ...cellStyle, textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
+                        {row.paxActive}
+                        <DeltaChip current={row.paxActive} previous={prev?.paxActive ?? null} />
+                      </td>
+                      <td style={{ ...cellStyle, textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
+                        {row.ordersDone}
+                      </td>
+                      <td style={{ ...cellStyle, textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
+                        {formatEuro(row.revenueCentsDone)}
+                        <DeltaChip current={row.revenueCentsDone} previous={prev?.revenueCentsDone ?? null} />
+                      </td>
+                      <td style={{ ...cellStyle, textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
+                        {formatEuro(row.avgOrderCentsDone)}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      ) : null}
     </div>
   );
 }

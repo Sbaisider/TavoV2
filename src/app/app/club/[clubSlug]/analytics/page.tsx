@@ -4,7 +4,7 @@ import { requireSession } from "@/lib/auth";
 import { requireMembership } from "@/lib/rbac";
 import * as tenantsRepo from "@/repos/tenants.repo";
 import * as eventsRepo from "@/repos/events.repo";
-import { getEventAnalytics } from "@/services/event-analytics.service";
+import { compareClosedEvents, getEventAnalytics } from "@/services/event-analytics.service";
 import { AnalyticsClient, type AnalyticsEventOption } from "./AnalyticsClient";
 
 type Props = {
@@ -46,7 +46,10 @@ export default async function ClubAnalyticsPage({ params, searchParams }: Props)
   }));
 
   const selectedEvent = sorted.find((e) => e.id === serata) ?? sorted[0] ?? null;
-  const analytics = selectedEvent ? await getEventAnalytics(tenant.id, selectedEvent.id) : null;
+  const [analytics, comparison] = await Promise.all([
+    selectedEvent ? getEventAnalytics(tenant.id, selectedEvent.id) : Promise.resolve(null),
+    compareClosedEvents(tenant.id, 10),
+  ]);
 
   return (
     <main className={styles.main}>
@@ -59,6 +62,7 @@ export default async function ClubAnalyticsPage({ params, searchParams }: Props)
         events={eventOptions}
         selectedEventId={selectedEvent?.id ?? null}
         analytics={analytics}
+        comparison={comparison}
       />
     </main>
   );

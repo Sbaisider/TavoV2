@@ -1,8 +1,9 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
 import {
   eventOrderItems,
   eventOrders,
+  events,
   tableReservations,
   warehouseZones,
 } from "@/db/schema";
@@ -172,4 +173,89 @@ export async function getEventAnalytics(
       revenueCents: Number(z.revenueCents) || 0,
     })),
   };
+}
+
+// --- Confronto multi-serata (H.2 ridotta, 2026-06-12) ---
+
+export type EventComparisonRow = {
+  eventId: string;
+  name: string;
+  dateStart: string;
+  reservationsActive: number;
+  paxActive: number;
+  ordersDone: number;
+  revenueCentsDone: number;
+  avgOrderCentsDone: number;
+};
+
+/**
+ * Ultime N serate chiuse con i KPI principali, più recente prima.
+ * Stessa semantica ricavi di getEventAnalytics: solo ordini TERMINATO.
+ */
+export async function compareClosedEvents(
+  tenantId: string,
+  limit = 10
+): Promise<EventComparisonRow[]> {
+  const closed = await db
+    .select({ id: events.id, name: events.name, dateStart: events.dateStart })
+    .from(events)
+    .where(and(eq(events.tenantId, tenantId), eq(events.status, "closed")))
+    .orderBy(desc(events.dateStart))
+    .limit(Math.min(50, Math.max(1, limit)));
+
+  if (closed.length === 0) return [];
+  const ids = closed.map((e) => e.id);
+
+  const [orderAgg, resAgg] = await Promise.all([
+    db
+      .select({
+        eventId: eventOrders.eventId,
+        ordersDone: sql<number>`COUNT(*)`,
+        revenue: sql<number>`SUM(${eventOrders.totalCents})`,
+      })
+      .from(eventOrders)
+      .where(
+        and(
+          eq(eventOrders.tenantId, tenantId),
+          eq(eventOrders.status, "TERMINATO"),
+          inArray(eventOrders.eventId, ids)
+        )
+      )
+      .groupBy(eventOrders.eventId),
+    db
+      .select({
+        eventId: tableReservations.eventId,
+        cnt: sql<number>`COUNT(*)`,
+        pax: sql<number>`SUM(${tableReservations.pax})`,
+      })
+      .from(tableReservations)
+      .where(
+        and(
+          eq(tableReservations.tenantId, tenantId),
+          sql`${tableReservations.status} != 'CANCELLED'`,
+          inArray(tableReservations.eventId, ids)
+        )
+      )
+      .groupBy(tableReservations.eventId),
+  ]);
+
+  const ordersByEvent = new Map(orderAgg.map((r) => [r.eventId, r]));
+  const resByEvent = new Map(resAgg.map((r) => [r.eventId, r]));
+
+  return closed.map((e) => {
+    const o = ordersByEvent.get(e.id);
+    const r = resByEvent.get(e.id);
+    const ordersDone = Number(o?.ordersDone) || 0;
+    const revenue = Number(o?.revenue) || 0;
+    return {
+      eventId: e.id,
+      name: e.name,
+      dateStart: e.dateStart,
+      reservationsActive: Number(r?.cnt) || 0,
+      paxActive: Number(r?.pax) || 0,
+      ordersDone,
+      revenueCentsDone: revenue,
+      avgOrderCentsDone: ordersDone > 0 ? Math.round(revenue / ordersDone) : 0,
+    };
+  });
 }

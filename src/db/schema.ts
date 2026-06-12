@@ -1096,16 +1096,23 @@ export const loginHistory = sqliteTable(
 
 // --- Audit log ---
 
-export const auditLog = sqliteTable("audit_log", {
-  id: text("id").primaryKey(),
-  tenantId: text("tenant_id").references(() => tenants.id),
-  actorUserId: text("actor_user_id").references(() => users.id),
-  action: text("action").notNull(),
-  entityType: text("entity_type").notNull(),
-  entityId: text("entity_id"),
-  metaJson: text("meta_json"),
-  createdAt: text("created_at").notNull(),
-});
+export const auditLog = sqliteTable(
+  "audit_log",
+  {
+    id: text("id").primaryKey(),
+    tenantId: text("tenant_id").references(() => tenants.id),
+    actorUserId: text("actor_user_id").references(() => users.id),
+    action: text("action").notNull(),
+    entityType: text("entity_type").notNull(),
+    entityId: text("entity_id"),
+    metaJson: text("meta_json"),
+    createdAt: text("created_at").notNull(),
+  },
+  (table) => ({
+    /** Viewer audit (migration 0054): lista per tenant ordinata per data. */
+    tenantCreatedIdx: index("audit_log_tenant_created_idx").on(table.tenantId, table.createdAt),
+  })
+);
 
 // --- In-app notifications ---
 

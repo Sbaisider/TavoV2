@@ -16,6 +16,7 @@ import {
   IconAnalytics,
   IconMenu,
   IconPR,
+  IconRoles,
 } from "./NavIcons";
 
 function IconLogout() {
@@ -103,9 +104,13 @@ export function ClubNav() {
     { href: tavoliHref, label: "Tavoli", icon: <IconTables /> },
   ] as const;
 
+  // Audit (F8 I.4): cronologia operazioni, gate approver lato pagina.
+  const auditHref = clubSlug ? `/app/club/${clubSlug}/audit` : "/app/club";
+
   const struttura = [
     { href: sediHref, label: "Sedi", icon: <IconLocations /> },
     { href: piantineHref, label: "Piantine", icon: <IconFloorplan /> },
+    { href: auditHref, label: "Audit", icon: <IconRoles /> },
   ] as const;
 
   const isActive = (href: string) =>

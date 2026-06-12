@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import styles from "../../club.module.css";
 import dash from "./SerateList.module.css";
+import { SerateCalendar } from "./SerateCalendar";
 
 type EventRow = {
   id: string;
@@ -95,6 +96,8 @@ export function SerateListClient({ clubSlug, tenantId, initialEvents, initialFor
   const [filterDateFrom, setFilterDateFrom] = useState("");
   const [filterDateTo, setFilterDateTo] = useState("");
   const [filterStatus, setFilterStatus] = useState("");
+  // B.12: vista lista (default) o calendario mensile. I filtri valgono per entrambe.
+  const [viewMode, setViewMode] = useState<"list" | "calendar">("list");
 
   const statusOptions = useMemo(() => {
     const set = new Set<string>();
@@ -354,6 +357,39 @@ export function SerateListClient({ clubSlug, tenantId, initialEvents, initialFor
         </div>
       ) : null}
 
+      <div
+        style={{
+          display: "flex",
+          justifyContent: "flex-end",
+          gap: "var(--space-1)",
+          marginBottom: "var(--space-2)",
+        }}
+      >
+        {(["list", "calendar"] as const).map((mode) => (
+          <button
+            key={mode}
+            type="button"
+            onClick={() => setViewMode(mode)}
+            aria-pressed={viewMode === mode}
+            style={{
+              background: viewMode === mode ? "color-mix(in srgb, var(--accent) 14%, transparent)" : "var(--bg-elev)",
+              color: viewMode === mode ? "var(--accent)" : "var(--muted)",
+              border: `1px solid ${viewMode === mode ? "color-mix(in srgb, var(--accent) 40%, var(--line))" : "var(--line)"}`,
+              borderRadius: "var(--r-s)",
+              padding: "var(--space-1) var(--space-3)",
+              fontSize: 13,
+              fontWeight: 600,
+              cursor: "pointer",
+            }}
+          >
+            {mode === "list" ? "Lista" : "Calendario"}
+          </button>
+        ))}
+      </div>
+
+      {viewMode === "calendar" ? (
+        <SerateCalendar clubSlug={clubSlug} events={filteredEvents} />
+      ) : (
       <div className={dash.tableSection}>
         {events.length === 0 ? (
           <div className={dash.tableFrame}>
@@ -460,6 +496,7 @@ export function SerateListClient({ clubSlug, tenantId, initialEvents, initialFor
           </>
         )}
       </div>
+      )}
     </>
   );
 }

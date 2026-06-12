@@ -330,6 +330,13 @@
       "when": 1780704100000,
       "tag": "0052_menus_and_menu_items",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1781280000000,
+      "tag": "0053_pr_entries_checkin_code",
+      "breakpoints": true
     }
   ]
 }

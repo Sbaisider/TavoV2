@@ -2,12 +2,14 @@ import Link from "next/link";
 import { requireSession } from "@/lib/auth";
 import { sqliteDb } from "@/db";
 import styles from "../personal.module.css";
+import { EntryQrButton } from "./EntryQrButton";
 
 /** Dati freschi: la lista delle liste deve riflettere lo stato corrente. */
 export const dynamic = "force-dynamic";
 
 type UserListRow = {
   prListId: string;
+  entryId: string;
   listName: string;
   eventName: string;
   eventDateStart: string;
@@ -21,6 +23,7 @@ function fetchUserLists(userId: string): UserListRow[] {
     const stmt = sqliteDb.prepare(`
       SELECT
         pl.id            AS prListId,
+        ple.id           AS entryId,
         pl.name          AS listName,
         e.name           AS eventName,
         e.date_start     AS eventDateStart,
@@ -101,6 +104,11 @@ export default async function PersonalListePage() {
                 <span aria-hidden> · </span>
                 <span>Lista &quot;{it.listName}&quot;</span>
               </p>
+              {it.entryStatus === "APPROVED" || it.entryStatus === "CHECKED_IN" ? (
+                <div style={{ marginTop: 10 }}>
+                  <EntryQrButton entryId={it.entryId} />
+                </div>
+              ) : null}
             </li>
           ))}
         </ul>

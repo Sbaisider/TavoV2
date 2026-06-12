@@ -269,31 +269,53 @@ export const events = sqliteTable("events", {
   createdAt: text("created_at").notNull(),
 });
 
-export const prLists = sqliteTable("pr_lists", {
-  id: text("id").primaryKey(),
-  tenantId: text("tenant_id").notNull().references(() => tenants.id),
-  locationId: text("location_id").notNull().references(() => locations.id),
-  eventId: text("event_id").notNull().references(() => events.id),
-  name: text("name").notNull(),
-  visibility: text("visibility", {
-    enum: ["PUBLIC", "LINK_ONLY", "STAFF_ONLY"],
-  }).notNull(),
-  createdAt: text("created_at").notNull(),
-});
+export const prLists = sqliteTable(
+  "pr_lists",
+  {
+    id: text("id").primaryKey(),
+    tenantId: text("tenant_id").notNull().references(() => tenants.id),
+    locationId: text("location_id").notNull().references(() => locations.id),
+    eventId: text("event_id").notNull().references(() => events.id),
+    name: text("name").notNull(),
+    visibility: text("visibility", {
+      enum: ["PUBLIC", "LINK_ONLY", "STAFF_ONLY"],
+    }).notNull(),
+    createdAt: text("created_at").notNull(),
+  },
+  (table) => ({
+    tenantEventIdx: index("pr_lists_tenant_event_idx").on(table.tenantId, table.eventId),
+  })
+);
 
-export const prListEntries = sqliteTable("pr_list_entries", {
-  id: text("id").primaryKey(),
-  tenantId: text("tenant_id").notNull().references(() => tenants.id),
-  eventId: text("event_id").notNull().references(() => events.id),
-  prListId: text("pr_list_id").notNull().references(() => prLists.id),
-  userId: text("user_id").references(() => users.id),
-  guestName: text("guest_name"),
-  pax: integer("pax").notNull(),
-  status: text("status", {
-    enum: ["REQUESTED", "APPROVED", "REJECTED", "CHECKED_IN", "CANCELLED"],
-  }).notNull(),
-  createdAt: text("created_at").notNull(),
-});
+export const prListEntries = sqliteTable(
+  "pr_list_entries",
+  {
+    id: text("id").primaryKey(),
+    tenantId: text("tenant_id").notNull().references(() => tenants.id),
+    eventId: text("event_id").notNull().references(() => events.id),
+    prListId: text("pr_list_id").notNull().references(() => prLists.id),
+    userId: text("user_id").references(() => users.id),
+    guestName: text("guest_name"),
+    pax: integer("pax").notNull(),
+    status: text("status", {
+      enum: ["REQUESTED", "APPROVED", "REJECTED", "CHECKED_IN", "CANCELLED"],
+    }).notNull(),
+    /**
+     * Codice ingresso (migration 0053): 8 char Crockford base32, univoco globale.
+     * Generato all'approvazione (o lazy alla prima richiesta QR del cliente).
+     * La cassa fa check-in cercando per codice. NULL = mai generato.
+     */
+    checkinCode: text("checkin_code"),
+    createdAt: text("created_at").notNull(),
+  },
+  (table) => ({
+    checkinCodeUdx: uniqueIndex("pr_list_entries_checkin_code_uidx")
+      .on(table.checkinCode)
+      .where(sql`${table.checkinCode} IS NOT NULL`),
+    listStatusIdx: index("pr_list_entries_list_status_idx").on(table.prListId, table.status),
+    tenantEventIdx: index("pr_list_entries_tenant_event_idx").on(table.tenantId, table.eventId),
+  })
+);
 
 // --- Event operational: table reservations (per event, not club config) ---
 

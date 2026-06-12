@@ -15,6 +15,7 @@ import {
   IconWarehouse,
   IconAnalytics,
   IconMenu,
+  IconPR,
 } from "./NavIcons";
 
 function IconLogout() {
@@ -67,6 +68,11 @@ export function ClubNav() {
   const sediHref = clubSlug ? `/app/club/${clubSlug}/sedi` : "/app/club";
   const piantineHref = clubSlug ? `/app/club/${clubSlug}/piantine` : "/app/club";
   const tavoliHref = clubSlug ? `/app/club/${clubSlug}/tavoli` : "/app/club";
+  // Liste PR (F6): gestione liste serata + check-in ingresso.
+  const listeHref = clubSlug ? `/app/club/${clubSlug}/liste` : "/app/club";
+  const listePrefix = clubSlug ? `/app/club/${clubSlug}/liste` : "";
+  const listeActive = Boolean(listePrefix && pathname.startsWith(listePrefix));
+
   // Ordini è una sola voce di navigazione: la pagina interna usa tab (Ordini serata / Storico)
   // come Piantine. La voce sidebar punta a Ordini serata (default).
   const cambusaOrdiniHref = clubSlug ? `/app/club/${clubSlug}/cambusa/ordini-serata` : "/app/club";
@@ -85,6 +91,11 @@ export function ClubNav() {
   const magazzinoHref = clubSlug ? `/app/club/${clubSlug}/magazzino` : "/app/club";
   const magazzinoPrefix = clubSlug ? `/app/club/${clubSlug}/magazzino` : "";
   const magazzinoActive = Boolean(magazzinoPrefix && pathname.startsWith(magazzinoPrefix));
+
+  // Analytics (F7 v1): KPI serata, top prodotti, breakdown zone.
+  const analyticsHref = clubSlug ? `/app/club/${clubSlug}/analytics` : "/app/club";
+  const analyticsPrefix = clubSlug ? `/app/club/${clubSlug}/analytics` : "";
+  const analyticsActive = Boolean(analyticsPrefix && pathname.startsWith(analyticsPrefix));
 
   const operativi = [
     { href: dashboardHref, label: "Dashboard", icon: <IconDashboard /> },
@@ -120,6 +131,23 @@ export function ClubNav() {
             </Link>
           </li>
         ))}
+
+        {clubSlug ? (
+          <li className={styles.navItem}>
+            <Link
+              href={listeHref}
+              className={`${styles.navLink} ${listeActive ? styles.navLinkActive : ""}`}
+              aria-current={listeActive ? "page" : undefined}
+              onMouseEnter={prefetchOnHover(listeHref)}
+              onFocus={prefetchOnHover(listeHref)}
+            >
+              <span className={styles.navIcon}>
+                <IconPR />
+              </span>
+              <span>Liste</span>
+            </Link>
+          </li>
+        ) : null}
 
         {clubSlug ? (
           <li className={styles.navItem}>
@@ -172,15 +200,22 @@ export function ClubNav() {
           </li>
         ) : null}
 
-        <li className={styles.navItem} aria-disabled="true">
-          <span className={`${styles.navLink} ${styles.navLinkDisabled}`}>
-            <span className={styles.navIcon}>
-              <IconAnalytics />
-            </span>
-            <span>Analytics</span>
-            <span className={styles.navBadgeSoon}>presto</span>
-          </span>
-        </li>
+        {clubSlug ? (
+          <li className={styles.navItem}>
+            <Link
+              href={analyticsHref}
+              className={`${styles.navLink} ${analyticsActive ? styles.navLinkActive : ""}`}
+              aria-current={analyticsActive ? "page" : undefined}
+              onMouseEnter={prefetchOnHover(analyticsHref)}
+              onFocus={prefetchOnHover(analyticsHref)}
+            >
+              <span className={styles.navIcon}>
+                <IconAnalytics />
+              </span>
+              <span>Analytics</span>
+            </Link>
+          </li>
+        ) : null}
 
         <li className={styles.navSectionLabel}>Struttura</li>
 

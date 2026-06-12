@@ -51,6 +51,26 @@ try {
   if (!hasColumn("floorplan_assignments", "materialized_floorplan_id")) {
     bootstrapDb.exec("ALTER TABLE floorplan_assignments ADD COLUMN materialized_floorplan_id TEXT");
   }
+
+  // Diversi test fanno `db.select().from(users).limit(1)` assumendo che il DB
+  // template contenga almeno un utente. Su un checkout fresco (db:migrate da zero)
+  // la tabella è vuota: seed di un utente di fallback per rendere la suite
+  // indipendente dai dati locali di sviluppo.
+  const userCount = bootstrapDb.prepare("SELECT COUNT(*) AS n FROM users").get() as { n: number };
+  if (userCount.n === 0) {
+    bootstrapDb
+      .prepare(
+        `INSERT INTO users (id, email, password_hash, display_name, created_at)
+         VALUES (?, ?, ?, ?, ?)`
+      )
+      .run(
+        "integration-fallback-user",
+        "integration-fallback@test.local",
+        "not-a-real-hash",
+        "Integration Fallback",
+        new Date().toISOString()
+      );
+  }
 } finally {
   bootstrapDb.close();
 }

@@ -466,7 +466,6 @@ function ItemRow({
     <tr style={{ borderTop: "1px solid var(--line)" }}>
       <td style={{ ...tdStyle, width: 56 }}>
         {item.productImageUrl ? (
-          // eslint-disable-next-line @next/next/no-img-element
           <img
             src={item.productImageUrl}
             alt=""
@@ -720,7 +719,6 @@ function AddItemModal({
     if (p && p.defaultPriceCents > 0 && priceEur === "") {
       setPriceEur((p.defaultPriceCents / 100).toFixed(2).replace(".", ","));
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [productId]);
 
   async function handleSubmit(e: React.FormEvent) {

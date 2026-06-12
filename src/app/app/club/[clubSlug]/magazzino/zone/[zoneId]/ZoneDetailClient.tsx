@@ -146,6 +146,7 @@ export function ZoneDetailClient({
         quantity: qty,
         qtyReserved: 0,
         defaultQuantity: null,
+        lowThreshold: null,
         updatedAt: now,
         productName: mainRow.productName,
         productCategory: mainRow.productCategory,
@@ -153,6 +154,7 @@ export function ZoneDetailClient({
         productVolumeLabel: mainRow.productVolumeLabel,
         productActive: mainRow.productActive,
         productDefaultPriceCents: mainRow.productDefaultPriceCents,
+        productMenuVisible: mainRow.productMenuVisible,
       };
       return [...prev, newRow];
     });

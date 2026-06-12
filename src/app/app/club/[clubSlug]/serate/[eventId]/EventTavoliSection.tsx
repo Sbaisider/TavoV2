@@ -686,7 +686,7 @@ export function EventTavoliSection({
                     onClick={() => {
                       setActionError(null);
                       const guest = r.guestName?.trim();
-                      const tableLabel = `Tavolo ${r.venueTableCode ?? "—"}${guest ? ` · ${guest}` : ""}`;
+                      const tableLabel = `Tavolo ${tableCode}${guest ? ` · ${guest}` : ""}`;
                       setTableOrdersModal({ reservationId: r.id, tableLabel });
                     }}
                   >

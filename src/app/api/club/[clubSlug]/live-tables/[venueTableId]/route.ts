@@ -15,6 +15,7 @@ import {
   LIVE_TABLE_EXPECTED_UPDATED_AT_REQUIRED_CODE,
   LIVE_TABLE_STALE_WRITE_CODE,
 } from "@/lib/optimistic-write-codes";
+import { publishSerataSync } from "@/lib/serata-sync-bus";
 import type { LiveRow } from "@/lib/live-row";
 
 const bodySchema = z.object({
@@ -125,8 +126,12 @@ export async function PATCH(
 
   if (result.ok) {
     const evId = data.eventId ?? result.eventId;
-    if (evId && livePatchRequestBodyTriggersReservationSync(body)) {
+    const triggersReservationSync = livePatchRequestBodyTriggersReservationSync(body);
+    if (evId && triggersReservationSync) {
       await reservationsService.syncOperationalReservationFromVenueLive(tenant.id, evId, venueTableId);
+    }
+    if (evId && result.noOp !== true) {
+      publishSerataSync(tenant.id, evId, triggersReservationSync ? ["live", "reservations"] : ["live"]);
     }
     const rowPayload: LiveRow = result.noOp === true ? { ...result.row, noOp: true } : result.row;
     return NextResponse.json(jsonSuccess(rowPayload, requestId));

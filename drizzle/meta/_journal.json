@@ -351,6 +351,13 @@
       "when": 1781280200000,
       "tag": "0055_user_notification_prefs",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1781280300000,
+      "tag": "0056_recreate_table_requests",
+      "breakpoints": true
     }
   ]
 }

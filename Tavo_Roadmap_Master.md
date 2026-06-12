@@ -239,7 +239,7 @@ Ogni sotto-roadmap include: stato corrente, deliverable per uscire dalla fase, t
 | B.6 | Live event row (event_table_live) come SoT operativa | ✅ |
 | B.7 | Patch semantics live (geometrica vs operativa, sync gate, no-op) | ✅ |
 | B.8 | Live → Reservation sync policy (ADR scritto) | ✅ documentata, 🟡 implementata in parte |
-| B.9 | Multi-client sync strategy (analisi fatta) | 🟡 analisi fatta, implementazione mancante (websocket o SSE) |
+| B.9 | Multi-client sync realtime — SSE su `/api/club/[slug]/serata-stream`, bus in-memory `serata-sync-bus`, bridge client che riusa i CustomEvent di sync, polling 12s come watchdog (vedi docs/realtime-sse.md) | ✅ (12 giu 2026) |
 | B.10 | Tavoli extra serata-specifici (`event_extra_tables`) — **schema in casa**, l'utente li può aggiungere "dentro la serata" senza sporcare il catalogo | 🟡 schema OK, gestione UI da completare |
 | B.10b | Campo PR (`prName`) sulla prenotazione, sulla live row e sull'extra table — **già implementato** (POST/PATCH lo accettano e il live lo propaga) | ✅ |
 | B.11 | UI dettaglio serata con 5 sezioni (panoramica, tavoli, ordini, liste, analytics) | 🟡 panoramica + tavoli OK, le altre da costruire dopo F3/F6/F7 |

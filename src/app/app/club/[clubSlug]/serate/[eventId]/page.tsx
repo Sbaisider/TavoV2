@@ -28,6 +28,7 @@ import { eq } from "drizzle-orm";
 import { EventDetailClient } from "./EventDetailClient";
 import { EventTavoliSection } from "./EventTavoliSection";
 import { SerataLiveMap } from "./SerataLiveMap";
+import { SerataRealtimeBridge } from "./SerataRealtimeBridge";
 import { SerataTavoliPiantinaLayout } from "./SerataTavoliPiantinaLayout";
 import { FloorplanCapabilityBanner } from "../../tavoli/FloorplanCapabilityBanner";
 import type { LiveMapReservation } from "@/components/floor-plan/liveReservationOverlays";
@@ -160,6 +161,7 @@ export default async function SerateDetailPage({ params }: Props) {
 
   return (
     <>
+      <SerataRealtimeBridge clubSlug={clubSlug} eventId={event.id} />
       <p style={{ marginBottom: "var(--space-4)" }}>
         <Link href={`/app/club/${clubSlug}/serate`} className="nav-link" style={{ fontSize: 14 }}>
           ← Torna alle Serate

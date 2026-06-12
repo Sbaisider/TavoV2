@@ -8,6 +8,7 @@ import { LIVE_TABLE_EDIT_ROLES } from "@/lib/session";
 import * as tenantsRepo from "@/repos/tenants.repo";
 import * as liveTableService from "@/services/live-table.service";
 import { LIVE_CONTEXT_CODES } from "@/services/events/live-context.service";
+import { publishSerataSync } from "@/lib/serata-sync-bus";
 
 const postBodySchema = z.object({
   eventId: z.string().min(1),
@@ -158,6 +159,7 @@ export async function POST(
   });
 
   if (result.ok) {
+    publishSerataSync(tenant.id, parsed.data.eventId, ["live", "tables"]);
     return NextResponse.json(jsonSuccess({ venueTable: result.venueTable }, requestId));
   }
 

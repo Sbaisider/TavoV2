@@ -9,6 +9,7 @@ import type { LiveMapReservation } from "@/components/floor-plan/liveReservation
 import type { UnifiedVenueReservationPayload } from "@/components/floor-plan/UnifiedVenueTableModal";
 import type { LiveRow } from "@/lib/live-row";
 import { SERATA_LIVE_SYNC, SERATA_RESERVATIONS_SYNC, type SerataSyncDetail } from "@/lib/serata-sync-events";
+import { isSerataStreamFresh } from "@/lib/serata-stream-status";
 import type { FloorplanObject } from "@/db/schema";
 import type { VenueTable } from "@/db/schema";
 
@@ -199,6 +200,8 @@ export function SerataLiveMap({
 
   useEffect(() => {
     const t = setInterval(async () => {
+      // Watchdog: con lo stream SSE vivo (B.9) gli aggiornamenti arrivano push, niente polling.
+      if (isSerataStreamFresh(eventId)) return;
       try {
         const res = await fetch(
           `/api/club/${encodeURIComponent(clubSlug)}/live-tables?eventId=${encodeURIComponent(eventId)}`,

@@ -22,6 +22,7 @@ import {
   nextResponseForAppErrorCode,
   nextResponseForServiceError,
 } from "@/lib/cambusa/api-error-response";
+import { publishSerataSync } from "@/lib/serata-sync-bus";
 
 const patchStatusSchema = z
   .object({
@@ -105,6 +106,7 @@ export async function PATCH(
     );
 
     if (result.ok) {
+      publishSerataSync(tenant.id, result.reservation.eventId, ["reservations", "live"]);
       return NextResponse.json(jsonSuccess(result.reservation, requestId));
     }
 
@@ -156,6 +158,7 @@ export async function PATCH(
   });
 
   if (result.ok) {
+    publishSerataSync(tenant.id, result.reservation.eventId, ["reservations", "live"]);
     return NextResponse.json(jsonSuccess(result.reservation, requestId));
   }
 
@@ -204,6 +207,7 @@ export async function DELETE(
 
   const result = await reservationsService.deleteReservation(tenant.id, reservationId);
   if (result.ok) {
+    publishSerataSync(tenant.id, result.eventId, ["reservations", "live"]);
     return NextResponse.json(jsonSuccess({ deleted: true }, requestId));
   }
 

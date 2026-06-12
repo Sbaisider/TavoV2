@@ -66,19 +66,25 @@ export const tenants = sqliteTable("tenants", {
   createdAt: text("created_at").notNull(),
 });
 
-export const locations = sqliteTable("locations", {
-  id: text("id").primaryKey(),
-  tenantId: text("tenant_id").notNull().references(() => tenants.id),
-  name: text("name").notNull(),
-  slug: text("slug").notNull(),
-  kind: text("kind"),
-  timezone: text("timezone"),
-  address: text("address"),
-  settingsJson: text("settings_json"),
-  isActive: integer("is_active", { mode: "boolean" }).notNull().default(true),
-  createdAt: text("created_at").notNull(),
-  updatedAt: text("updated_at").notNull(),
-});
+export const locations = sqliteTable(
+  "locations",
+  {
+    id: text("id").primaryKey(),
+    tenantId: text("tenant_id").notNull().references(() => tenants.id),
+    name: text("name").notNull(),
+    slug: text("slug").notNull().default(""),
+    kind: text("kind"),
+    timezone: text("timezone").notNull(),
+    address: text("address"),
+    settingsJson: text("settings_json"),
+    isActive: integer("is_active", { mode: "boolean" }).notNull().default(true),
+    createdAt: text("created_at").notNull(),
+    updatedAt: text("updated_at").notNull().default(""),
+  },
+  (table) => ({
+    tenantNameUdx: uniqueIndex("locations_tenant_name_unique").on(table.tenantId, table.name),
+  })
+);
 
 /** Zone operative configurabili per sede (prenotazioni tavoli sede). */
 export const locationZones = sqliteTable(

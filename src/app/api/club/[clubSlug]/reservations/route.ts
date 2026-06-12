@@ -12,6 +12,7 @@ import {
   VENUE_TABLE_LOCATION_MISMATCH_CODE,
   VENUE_TABLE_ALREADY_HELD_CODE,
 } from "@/services/club-tables-audit.service";
+import { publishSerataSync } from "@/lib/serata-sync-bus";
 
 /**
  * GET /api/club/[clubSlug]/reservations?eventId=...
@@ -208,6 +209,7 @@ export async function POST(
   });
 
   if (result.ok) {
+    publishSerataSync(tenant.id, result.reservation.eventId, ["reservations", "live"]);
     return NextResponse.json(
       jsonSuccess(result.reservation, requestId),
       { status: 201 }

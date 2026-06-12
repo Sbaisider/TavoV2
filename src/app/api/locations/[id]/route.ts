@@ -129,8 +129,10 @@ export async function PATCH(request: NextRequest, { params }: Params) {
   }
 
   if (body.timezone !== undefined) {
-    updates.timezone =
-      body.timezone === null || body.timezone === "" ? null : typeof body.timezone === "string" ? body.timezone : null;
+    // locations.timezone is NOT NULL in the DB: ignore null/empty instead of attempting to clear it.
+    if (typeof body.timezone === "string" && body.timezone.trim() !== "") {
+      updates.timezone = body.timezone.trim();
+    }
   }
 
   if (body.address !== undefined) {

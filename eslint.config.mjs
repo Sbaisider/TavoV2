@@ -145,6 +145,7 @@ export default [
       'dist/**',
       'coverage/**',
       'apps/mobile/**',
+      'KEWOS/**',
       'drizzle/**',
       '*.config.mjs',
     ],

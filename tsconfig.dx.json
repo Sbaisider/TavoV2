@@ -3,6 +3,7 @@
   "exclude": [
     "node_modules",
     "apps/mobile",
+    "KEWOS",
     "src/components/floor-plan/**",
     "src/app/app/admin/floorplans/**"
   ]

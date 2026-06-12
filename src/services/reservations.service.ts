@@ -880,7 +880,7 @@ export async function updateReservation(
 }
 
 export type DeleteReservationResult =
-  | { ok: true }
+  | { ok: true; eventId: string; venueTableId: string }
   | { ok: false; code: string; message: string };
 
 export async function deleteReservation(
@@ -906,7 +906,7 @@ export async function deleteReservation(
   }
 
   await reconcileLiveForVenueTableInEvent(tenantId, eventId, venueTableId);
-  return { ok: true };
+  return { ok: true, eventId, venueTableId };
 }
 
 /**

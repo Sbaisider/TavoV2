@@ -1,7 +1,8 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Inter, Space_Grotesk } from "next/font/google";
 import "./globals.css";
 import { DensityScript } from "./components/DensityScript";
+import { ServiceWorkerRegistration } from "./components/ServiceWorkerRegistration";
 
 const inter = Inter({
   variable: "--font-sans",
@@ -16,6 +17,20 @@ const spaceGrotesk = Space_Grotesk({
 export const metadata: Metadata = {
   title: "Tavò — Sistema operativo per la nightlife",
   description: "Tavò è il sistema operativo per locali e club: eventi, liste PR, accessi e prenotazioni in un’unica piattaforma.",
+  manifest: "/manifest.webmanifest",
+  icons: {
+    icon: "/brand/icon-192.png",
+    apple: "/brand/icon-192.png",
+  },
+  appleWebApp: {
+    capable: true,
+    title: "Tavò",
+    statusBarStyle: "black-translucent",
+  },
+};
+
+export const viewport: Viewport = {
+  themeColor: "#0b0a08",
 };
 
 export default function RootLayout({
@@ -28,7 +43,10 @@ export default function RootLayout({
       <head>
         <DensityScript />
       </head>
-      <body>{children}</body>
+      <body>
+        {children}
+        <ServiceWorkerRegistration />
+      </body>
     </html>
   );
 }

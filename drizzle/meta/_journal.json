@@ -358,6 +358,13 @@
       "when": 1781280300000,
       "tag": "0056_recreate_table_requests",
       "breakpoints": true
+    },
+    {
+      "idx": 51,
+      "version": "7",
+      "when": 1781308800000,
+      "tag": "0057_stock_load_items_uom",
+      "breakpoints": true
     }
   ]
 }

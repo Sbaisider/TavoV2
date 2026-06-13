@@ -69,6 +69,24 @@ const BollaLineSchema = z.object({
    * default. Esempio: "RED BULL CL.25 X 24 LAT" qty=10 unit=CT packSize=24 → 240.
    */
   packSize: z.number().int().positive().max(10000).nullable().optional().default(null),
+  /**
+   * Volume della SINGOLA unità normalizzato in millilitri, parsato dal nome:
+   * "LT.1"→1000, "CL.70"→700, "CL.25"→250, "CL.100"→1000, "33CL"→330, "75CL"→750.
+   * Null se la riga non indica un volume. Serve a popolare il litraggio del
+   * prodotto e a stabilizzare il match (CL.70 ↔ 0,7L).
+   */
+  volumeMl: z.number().int().positive().max(100000).nullable().optional().default(null),
+  /**
+   * Prezzo UNITARIO in centesimi (per unità della colonna U.M.: per bottiglia se
+   * BT, per cartone se CT). Es. "9,90"→990. Null se non leggibile.
+   */
+  unitPriceCents: z.number().int().nonnegative().max(100000000).nullable().optional().default(null),
+  /**
+   * Importo TOTALE della riga in centesimi (colonna IMPORTO). Es. "297,00"→29700.
+   * Usato come cross-check: dovrebbe valere ~ unitPriceCents × quantity. Null se
+   * non leggibile.
+   */
+  lineTotalCents: z.number().int().nonnegative().max(1000000000).nullable().optional().default(null),
   notes: z.string().trim().max(300).nullable().optional().default(null),
 });
 
@@ -101,9 +119,12 @@ Ricevi un'immagine di una bolla e devi restituire SOLO un JSON valido (niente te
   "lines": [
     {
       "rawName": "<descrizione esatta del prodotto come scritta sulla bolla>",
-      "quantity": <numero unità: intero o decimale, mai stringa>,
+      "quantity": <numero unità della colonna Q.tà: intero o decimale, mai stringa>,
       "unit": "<BT|CT|KG|L|PZ|CONF|SC oppure null se non chiaramente indicato>",
       "packSize": <intero positivo se la descrizione esplicita pezzi/cassa, altrimenti null>,
+      "volumeMl": <volume della SINGOLA unità in millilitri o null>,
+      "unitPriceCents": <prezzo unitario in centesimi o null>,
+      "lineTotalCents": <importo totale riga in centesimi o null>,
       "notes": "<eventuale lotto/scadenza/note dalla riga o null>"
     }
   ],
@@ -112,21 +133,31 @@ Ricevi un'immagine di una bolla e devi restituire SOLO un JSON valido (niente te
 
 Regole importanti:
 - "rawName" deve essere il testo della DESCRIZIONE COSÌ COM'È sulla bolla, senza riformattazioni, senza tradurre, senza espandere abbreviazioni (es. "GREYGOOSE VODKA 70CL" resta "GREYGOOSE VODKA 70CL").
-- "quantity" è la quantità nell'unità indicata sulla bolla. Se la riga dice "2 casse da 6 bottiglie", metti quantity=2 e unit="CT" (NON moltiplicare). Se non è chiaro, prendi il numero della colonna principale "Q.tà" / "Quantità" / "PZ" / "QT".
-- Le unità riconosciute: BT (bottiglie), CT (cassa/cartone), KG (peso), L (litri), PZ (pezzi singoli), CONF (confezione), SC (scatola). Se l'unità sulla bolla è diversa o assente, metti null.
-- "packSize" è il numero di pezzi/lattine/bottiglie SOLO se la descrizione del prodotto lo specifica esplicitamente con uno dei pattern:
-    "X 24" / "X24" / "x 24" / "x24"        → packSize=24
-    "DA 6" / "DA6" / "da 12"               → packSize=6, 12
-    "PER 12" / "CONF. 6" / "CT 24"         → packSize=12, 6, 24
-  Esempi:
-    "RED BULL CL.25 X 24 LAT"   → quantity=10, unit="CT", packSize=24
-    "BIRRA 33CL DA 6 BT"        → quantity=5,  unit="CT", packSize=6
-    "VODKA GREY GOOSE CL.70"    → quantity=6,  unit="BT", packSize=null  (singolo, no moltiplicatore)
-    "ERISTOFF LT.1"             → quantity=30, unit="BT", packSize=null
-  Se la riga NON contiene un moltiplicatore esplicito, packSize=null (verrà gestito dal catalogo o dall'utente).
-  NON inventare il packSize: meglio null che un numero sbagliato.
-- IGNORA: totali, subtotali, sconti, IVA, condizioni di pagamento, dati anagrafici del cliente, indirizzi, contatti, firme, scadenze fattura, dati trasporto/vettore.
-- ESTRAI: solo le righe della tabella prodotti.
+- "quantity" è il numero nella colonna "Q.tà" / "Quantità" / "Q.TA'". È il numero di UNITÀ DELLA COLONNA U.M. (NON moltiplicare mai per il contenuto del cartone). Es: "30 BT" → quantity=30; "10 CT" → quantity=10.
+- "unit" è il valore ESATTO della colonna "U.M." (Unità di Misura), spesso una colonna separata accanto alla quantità. Mappa: BT (bottiglie), CT (cassa/cartone/collo), KG (peso), L o LT (litri), PZ (pezzi singoli), CONF (confezione), SC (scatola). Se la colonna U.M. esiste, USALA; non dedurre dal nome. Se assente o diversa, null.
+  IMPORTANTE: BT = prezzo per bottiglia, CT = prezzo per cartone. Questa distinzione è centrale.
+- "packSize" è quante unità singole (bottiglie/lattine) ci sono in UN cartone/collo, SOLO se la descrizione lo esplicita:
+    "X 24" / "X24" / "x 24"        → packSize=24
+    "DA 6" / "DA6" / "da 12"       → packSize=6, 12
+    "PER 12" / "CONF. 6" / "CT 24" → packSize=12, 6, 24
+  Regola: se unit="CT" ma il pack NON è scritto, lascia packSize=null (lo completerà il catalogo/utente). Se unit="BT"/"PZ", packSize=null (è già il singolo). NON inventare: meglio null che sbagliato.
+- "volumeMl" è il volume della SINGOLA unità in millilitri, parsato dal nome:
+    "LT.1" / "LT 1" / "1L" / "1 LT"  → 1000
+    "CL.70" / "70CL" / "70 CL"       → 700      (1 CL = 10 ml)
+    "CL.25" / "25CL"                 → 250
+    "CL.100" / "100CL"               → 1000
+    "CL.33" / "33CL"                 → 330
+    "750ML" / "ML 750"               → 750
+  Se il nome non indica volume, null. Attenzione: "CL." moltiplica ×10, "LT"/"L" ×1000, "ML" ×1.
+- "unitPriceCents" è il PREZZO unitario (colonna "PREZZO" / "Prezzo unit."), in centesimi interi gestendo la virgola decimale italiana: "9,90"→990, "25,55"→2555, "30,90"→3090. È il prezzo per unità della colonna U.M. (per bottiglia se BT, per cartone se CT). Null se non leggibile.
+- "lineTotalCents" è l'IMPORTO totale della riga (colonna "IMPORTO" / "Totale"), in centesimi: "297,00"→29700, "255,50"→25550. Null se non leggibile. Deve valere circa unitPriceCents × quantity.
+  Esempi completi (bolla reale):
+    "ERISTOFF LT.1"                         → quantity=30, unit="BT", packSize=null, volumeMl=1000, unitPriceCents=990, lineTotalCents=29700
+    "RED BULL ENERGY DRINK CL.25 X 24 LATTINA" → quantity=10, unit="CT", packSize=24, volumeMl=250, unitPriceCents=2555, lineTotalCents=25550
+    "VODKA GREY GOOSE CL.70"                → quantity=6,  unit="BT", packSize=null, volumeMl=700, unitPriceCents=3090, lineTotalCents=18540
+    "MIXER SWEET & SOUR CL.100"             → quantity=6,  unit="BT", packSize=null, volumeMl=1000, unitPriceCents=485, lineTotalCents=2910
+- IGNORA: righe che NON sono prodotti (note tipo "*consegna entro giovedì", "*avvisare ...", recapiti), totali generali, subtotali, sconti, IVA, condizioni di pagamento, dati anagrafici cliente, indirizzi, firme, dati vettore.
+- ESTRAI: solo le righe della tabella prodotti (quelle con codice/descrizione/quantità).
 - Se l'immagine non è una bolla DDT o è completamente illeggibile, ritorna lines: [] con confidence: "low" e gli altri campi null.
 - Niente testo libero, niente preamboli, niente spiegazioni. SOLO JSON.`;
 

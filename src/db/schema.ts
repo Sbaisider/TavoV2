@@ -691,7 +691,16 @@ export const stockLoadItems = sqliteTable(
     loadId: text("load_id").notNull().references(() => stockLoads.id, { onDelete: "cascade" }),
     productId: text("product_id").notNull().references(() => products.id, { onDelete: "restrict" }),
     productNameSnapshot: text("product_name_snapshot").notNull(),
+    /** PEZZI SINGOLI caricati (es. 10 CT × 24 = 240). Fonte per scalo stock. */
     quantity: integer("quantity").notNull(),
+    /** U.M. della bolla (BT/CT/PZ/…), migration 0057. Null per carichi pre-0057. */
+    unitReceived: text("unit_received"),
+    /** Quantità in unità-bolla (es. 10 cartoni), prima del × pack. */
+    quantityUnits: integer("quantity_units"),
+    /** Pezzi per cartone applicati al carico (snapshot). Null = singolo (×1). */
+    packSize: integer("pack_size"),
+    /** Prezzo unitario di acquisto in centesimi (per unità U.M.), opzionale. */
+    unitPriceCents: integer("unit_price_cents"),
     createdAt: text("created_at").notNull(),
   },
   (table) => ({

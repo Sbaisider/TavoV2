@@ -54,6 +54,16 @@ type LineForm = {
    */
   packSize: string;
   /**
+   * U.M. della bolla (BT bottiglia, CT cartone/collo, PZ, KG, L, …). Pre-popolata
+   * dall'OCR, editabile. BT/PZ = prezzo per pezzo; CT = prezzo per cartone, e il
+   * pack moltiplica per ottenere i pezzi. "" = non specificata.
+   */
+  unit: string;
+  /** Volume singola unità in ml, dall'OCR. Usato per litraggio nuovo prodotto + display. */
+  volumeMl?: number | null;
+  /** Prezzo unitario d'acquisto in centesimi, dall'OCR. Mostrato + salvato come riferimento. */
+  unitPriceCents?: number | null;
+  /**
    * Score 0-100 del fuzzy match OCR quando la riga è stata pre-popolata da una
    * bolla con un match probabile ma SOTTO la soglia di auto-select (80). Usato
    * per mostrare il badge "Match probabile · X%" accanto al dropdown e
@@ -62,6 +72,21 @@ type LineForm = {
    */
   matchScore?: number | null;
 };
+
+const UNIT_OPTIONS = ["", "BT", "CT", "PZ", "KG", "L", "CONF", "SC"] as const;
+
+/** Litraggio leggibile da ml: 1000→"1L", 700→"70cl", 250→"25cl", 330→"33cl". */
+function volumeLabelFromMl(ml: number | null | undefined): string {
+  if (ml == null || ml <= 0) return "";
+  if (ml % 1000 === 0) return `${ml / 1000}L`;
+  return `${ml / 10}cl`;
+}
+
+/** Prezzo centesimi → "9,90 €" per display read-only. */
+function formatCentsLabel(cents: number | null | undefined): string {
+  if (cents == null) return "";
+  return new Intl.NumberFormat("it-IT", { style: "currency", currency: "EUR" }).format(cents / 100);
+}
 
 type LoadForm = {
   supplierName: string;
@@ -82,6 +107,9 @@ function newLine(initial?: Partial<LineForm>): LineForm {
     newProduct: initial?.newProduct ?? emptyNewProduct(),
     quantity: initial?.quantity ?? "1",
     packSize: initial?.packSize ?? "",
+    unit: initial?.unit ?? "",
+    volumeMl: initial?.volumeMl ?? null,
+    unitPriceCents: initial?.unitPriceCents ?? null,
   };
 }
 
@@ -382,9 +410,16 @@ export function StockListClient({
       // (es. una promo "X 12" anziché "X 24" standard). Se OCR non ha estratto,
       // ricadiamo sul packSize del prodotto in catalogo.
       const ocrPackSize = line.packSize ?? null;
+      const ocrUnit = line.unit ?? "";
+      const ocrVolumeMl = line.volumeMl ?? null;
+      const ocrPrice = line.unitPriceCents ?? null;
       if (match?.suggested) {
+        // packSize: priorità OCR > catalogo (anche dal match, robusto se il prodotto
+        // non è nell'array client) > vuoto.
         const catalogPack =
-          products.find((p) => p.id === match.suggested!.productId)?.packSize ?? null;
+          match.suggested.productPackSize ??
+          products.find((p) => p.id === match.suggested!.productId)?.packSize ??
+          null;
         const effectivePack = ocrPackSize ?? catalogPack;
         return {
           uid: crypto.randomUUID(),
@@ -393,11 +428,14 @@ export function StockListClient({
           newProduct: emptyNewProduct(),
           quantity: baseQty,
           packSize: effectivePack != null ? String(effectivePack) : "",
+          unit: ocrUnit,
+          volumeMl: ocrVolumeMl,
+          unitPriceCents: ocrPrice,
           matchScore: match.shouldAutoSelect ? null : match.suggested.score,
         } satisfies LineForm;
       }
       // Nessun match utile → riga in modalità "nuovo prodotto" con nome pre-compilato
-      // dal rawName dell'OCR. L'utente sceglierà categoria/litraggio prima del save.
+      // dal rawName dell'OCR + litraggio derivato dal volume OCR.
       return {
         uid: crypto.randomUUID(),
         kind: "new",
@@ -405,10 +443,13 @@ export function StockListClient({
         newProduct: {
           name: line.rawName,
           category: "",
-          volumeLabel: "",
+          volumeLabel: volumeLabelFromMl(ocrVolumeMl),
         },
         quantity: baseQty,
         packSize: ocrPackSize != null ? String(ocrPackSize) : "",
+        unit: ocrUnit,
+        volumeMl: ocrVolumeMl,
+        unitPriceCents: ocrPrice,
         matchScore: null,
       } satisfies LineForm;
     });
@@ -455,17 +496,24 @@ export function StockListClient({
     }
 
     // Validazione client + costruzione payload
+    type LoadMeta = {
+      unitReceived: string | null;
+      quantityUnits: number;
+      packSize: number | null;
+      unitPriceCents: number | null;
+    };
     const payloadLines: Array<
-      | { kind: "existing"; productId: string; quantity: number }
-      | {
+      | ({ kind: "existing"; productId: string; quantity: number } & LoadMeta)
+      | ({
           kind: "new";
           newProduct: {
             name: string;
             category: string;
             volumeLabel: string | null;
+            packSize: number | null;
           };
           quantity: number;
-        }
+        } & LoadMeta)
     > = [];
 
     for (let i = 0; i < form.lines.length; i++) {
@@ -496,12 +544,20 @@ export function StockListClient({
         setFormError(`${lineLabel}: totale pezzi (${totalPieces}) supera il limite di sanità`);
         return;
       }
+      // Metadati bolla comuni: U.M., quantità in unità-bolla (grezza), pack
+      // applicato (solo se >1), prezzo unitario OCR. `quantity` = pezzi singoli.
+      const meta = {
+        unitReceived: line.unit.trim() || null,
+        quantityUnits: qty,
+        packSize: packMultiplier > 1 ? packMultiplier : null,
+        unitPriceCents: line.unitPriceCents ?? null,
+      };
       if (line.kind === "existing") {
         if (!line.productId) {
           setFormError(`${lineLabel}: seleziona un prodotto`);
           return;
         }
-        payloadLines.push({ kind: "existing", productId: line.productId, quantity: totalPieces });
+        payloadLines.push({ kind: "existing", productId: line.productId, quantity: totalPieces, ...meta });
       } else {
         const np = line.newProduct;
         const name = np.name.trim();
@@ -519,8 +575,11 @@ export function StockListClient({
             name,
             category: np.category,
             volumeLabel: np.volumeLabel.trim() || null,
+            // Pack sul prodotto = moltiplicatore CT, così il prossimo carico lo eredita.
+            packSize: packMultiplier > 1 ? packMultiplier : null,
           },
           quantity: totalPieces,
+          ...meta,
         });
       }
     }
@@ -914,6 +973,25 @@ export function StockListClient({
                           <label className={styles.stockLineQty}>
                             <span
                               className={styles.stockLineLabel}
+                              title="Unità di misura della bolla: BT bottiglia (prezzo a pezzo), CT cartone (prezzo a collo, moltiplica per i pezzi)."
+                            >
+                              U.M.
+                            </span>
+                            <select
+                              className={styles.modalFieldSelect}
+                              value={line.unit}
+                              onChange={(e) => updateLine(line.uid, { unit: e.target.value })}
+                            >
+                              {UNIT_OPTIONS.map((u) => (
+                                <option key={u || "none"} value={u}>
+                                  {u || "—"}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                          <label className={styles.stockLineQty}>
+                            <span
+                              className={styles.stockLineLabel}
                               title="Pezzi per cassa/cartone. Vuoto = prodotto singolo."
                             >
                               × Pezzi
@@ -944,14 +1022,25 @@ export function StockListClient({
                             </button>
                           ) : null}
                           {(() => {
-                            // Hint riepilogo solo se pack > 1: 10 × 24 = 240 pezzi totali in magazzino.
+                            // Hint riepilogo: pezzi totali (qty × pack) e prezzo OCR di riferimento.
+                            // Mostrato se pack>1 OPPURE U.M.=CT (cartone → chiarisci sempre i pezzi).
                             const qN = Number.parseInt(line.quantity, 10);
                             const pN = Number.parseInt(line.packSize, 10);
-                            if (!Number.isFinite(qN) || qN < 1) return null;
-                            if (!Number.isFinite(pN) || pN <= 1) return null;
+                            const hasQ = Number.isFinite(qN) && qN >= 1;
+                            const mult = Number.isFinite(pN) && pN > 1 ? pN : 1;
+                            const showPieces = hasQ && (mult > 1 || line.unit === "CT");
+                            const priceLabel = formatCentsLabel(line.unitPriceCents);
+                            if (!showPieces && !priceLabel) return null;
                             return (
                               <div className={styles.stockLineTotalHint}>
-                                {qN} × {pN} = <strong>{qN * pN} pezzi</strong> in magazzino
+                                {showPieces ? (
+                                  <>
+                                    {qN} {line.unit || "×"}{mult > 1 ? ` × ${mult}` : ""} ={" "}
+                                    <strong>{qN * mult} pezzi</strong> in magazzino
+                                  </>
+                                ) : null}
+                                {showPieces && priceLabel ? " · " : null}
+                                {priceLabel ? <span>prezzo OCR {priceLabel}</span> : null}
                               </div>
                             );
                           })()}

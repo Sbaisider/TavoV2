@@ -24,6 +24,8 @@ export type ProductMatch = {
   productId: string;
   productName: string;
   productVolumeLabel: string | null;
+  /** packSize del prodotto in catalogo (pezzi per cartone), null se singolo. */
+  productPackSize: number | null;
   score: number; // 0-100
 };
 
@@ -90,8 +92,31 @@ function toProductMatch(p: Product, score: number): ProductMatch {
     productId: p.id,
     productName: p.name,
     productVolumeLabel: p.volumeLabel,
+    productPackSize: p.packSize ?? null,
     score: Math.round(score),
   };
+}
+
+/**
+ * Volume della prima quantità riconosciuta in `s`, normalizzato in millilitri.
+ * Gestisce entrambi gli ordini italiani: "CL.70"/"LT.1" (unità-numero) e
+ * "70CL"/"0,7L"/"750ML" (numero-unità). 1 CL = 10 ml, 1 L/LT = 1000 ml.
+ * Serve a generare un token canonico così che "CL.70" e "0.7L" combacino.
+ */
+export function parseVolumeMl(s: string): number | null {
+  const t = s.toLowerCase().replace(/,/g, ".");
+  const toMl = (unit: string, v: number): number => {
+    if (unit === "ml") return Math.round(v);
+    if (unit === "cl") return Math.round(v * 10);
+    return Math.round(v * 1000); // l, lt
+  };
+  // Unità-poi-numero: "cl.70", "lt.1", "cl 100"
+  let m = t.match(/\b(cl|lt|ml|l)\.?\s*(\d+(?:\.\d+)?)\b/);
+  if (m) return toMl(m[1]!, parseFloat(m[2]!));
+  // Numero-poi-unità: "70cl", "1lt", "0.7l", "750ml"
+  m = t.match(/\b(\d+(?:\.\d+)?)\s*(cl|lt|ml|l)\b/);
+  if (m) return toMl(m[2]!, parseFloat(m[1]!));
+  return null;
 }
 
 /**
@@ -169,9 +194,14 @@ const STOPWORDS = new Set([
 ]);
 
 function tokenize(s: string): Set<string> {
-  return new Set(
+  const tokens = new Set(
     normalize(s)
       .split(" ")
       .filter((t) => t.length >= 2 && !STOPWORDS.has(t))
   );
+  // Token volume canonico: "CL.70" e "0,7L" generano entrambi "v700", così il
+  // match non crolla sui formati diversi (additivo: può solo aiutare).
+  const ml = parseVolumeMl(s);
+  if (ml != null) tokens.add(`v${ml}`);
+  return tokens;
 }

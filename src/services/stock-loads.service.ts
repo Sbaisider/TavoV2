@@ -38,15 +38,30 @@ export function getHttpStatusForStockLoadErrorCode(code: StockLoadErrorCode): nu
 
 // --- Types payload riga carico ---
 
+/**
+ * Tracciabilità U.M./pack/prezzo dal carico (migration 0057). Tutti opzionali:
+ * `quantity` resta i PEZZI SINGOLI (già moltiplicati × pack dal client). Questi
+ * campi descrivono COSA c'era sulla bolla, per storico e audit.
+ */
+type LoadLineMeta = {
+  unitReceived?: string | null;
+  /** Quantità in unità-bolla (es. 10 cartoni) prima del × pack. */
+  quantityUnits?: number | null;
+  /** Pezzi per cartone applicati (snapshot). */
+  packSize?: number | null;
+  /** Prezzo unitario d'acquisto in centesimi (per unità U.M.). */
+  unitPriceCents?: number | null;
+};
+
 /** Riga che usa un prodotto esistente in catalogo. */
-export type ExistingProductLine = {
+export type ExistingProductLine = LoadLineMeta & {
   kind: "existing";
   productId: string;
   quantity: number;
 };
 
 /** Riga che crea un prodotto nuovo "inline" durante il carico. */
-export type NewProductLine = {
+export type NewProductLine = LoadLineMeta & {
   kind: "new";
   newProduct: {
     name: string;
@@ -54,6 +69,8 @@ export type NewProductLine = {
     /** Opzionale: prezzo si imposta dalla pagina Menù futura. Default 0. */
     defaultPriceCents?: number;
     volumeLabel?: string | null;
+    /** Pezzi per cartone del prodotto (es. 24). Persistito su products.pack_size. */
+    packSize?: number | null;
     description?: string | null;
     notes?: string | null;
   };
@@ -228,15 +245,15 @@ export async function createLoad(
         `SELECT id FROM products WHERE tenant_id = ? AND active = 1 AND lower(name) = lower(?) LIMIT 1`
       );
       const insertProductStmt = sqliteDb.prepare(
-        `INSERT INTO products (id, tenant_id, name, category, default_price_cents, description, volume_label, notes, image_url, active, sort_order, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, 1, 0, ?, ?)`
+        `INSERT INTO products (id, tenant_id, name, category, default_price_cents, description, volume_label, pack_size, notes, image_url, active, sort_order, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 1, 0, ?, ?)`
       );
       const findProductStmt = sqliteDb.prepare(
         `SELECT id, name FROM products WHERE id = ? AND tenant_id = ?`
       );
       const insertLoadItemStmt = sqliteDb.prepare(
-        `INSERT INTO stock_load_items (id, load_id, product_id, product_name_snapshot, quantity, created_at)
-         VALUES (?, ?, ?, ?, ?, ?)`
+        `INSERT INTO stock_load_items (id, load_id, product_id, product_name_snapshot, quantity, unit_received, quantity_units, pack_size, unit_price_cents, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       );
       const findStockRowStmt = sqliteDb.prepare(
         `SELECT id, quantity FROM warehouse_stock WHERE zone_id = ? AND product_id = ?`
@@ -264,6 +281,10 @@ export async function createLoad(
           }
           productId = crypto.randomUUID();
           productName = trimmedName;
+          const newPack =
+            typeof np.packSize === "number" && Number.isInteger(np.packSize) && np.packSize > 1
+              ? np.packSize
+              : null;
           insertProductStmt.run(
             productId,
             tenantId,
@@ -272,6 +293,7 @@ export async function createLoad(
             np.defaultPriceCents ?? 0,
             trimOrNull(np.description),
             trimOrNull(np.volumeLabel),
+            newPack,
             trimOrNull(np.notes),
             now,
             now
@@ -287,12 +309,25 @@ export async function createLoad(
           productName = existing.name;
         }
 
+        // Metadati bolla (migration 0057): unit/quantità-unità/pack/prezzo.
+        // Sanitizzati e nullable; `quantity` resta i pezzi singoli.
+        const intOrNull = (v: unknown): number | null =>
+          typeof v === "number" && Number.isInteger(v) && v >= 0 ? v : null;
+        const unitReceived =
+          typeof line.unitReceived === "string" && line.unitReceived.trim().length > 0
+            ? line.unitReceived.trim().slice(0, 10)
+            : null;
+
         insertLoadItemStmt.run(
           crypto.randomUUID(),
           loadId,
           productId,
           productName,
           line.quantity,
+          unitReceived,
+          intOrNull(line.quantityUnits),
+          intOrNull(line.packSize),
+          intOrNull(line.unitPriceCents),
           now
         );
 

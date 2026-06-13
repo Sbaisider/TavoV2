@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import styles from "../../club.module.css";
+import { QrScanButton } from "./QrScanButton";
 
 /**
  * Liste PR della serata (F6): gestione liste + entries con approvazione e
@@ -169,38 +170,48 @@ export function ListePrClient({
     }
   }
 
-  async function handleCheckinSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    const code = checkinCode.trim();
-    if (!code || checkinBusy) return;
-    setCheckinBusy(true);
-    setCheckinFeedback(null);
-    try {
-      const res = await fetch(`/api/club/${clubSlug}/pr-checkin`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify({ code }),
-      });
-      const json = await res.json().catch(() => null);
-      if (res.ok && json?.ok && json.data?.entry) {
-        const entry = json.data.entry as { guestLabel: string; pax: number; listName: string };
-        setCheckinFeedback({ kind: "ok", ...entry });
-        setCheckinCode("");
-        await Promise.all([refreshEntries(), refreshLists()]);
-      } else {
-        setCheckinFeedback({
-          kind: "error",
-          message: json?.error?.message ?? "Codice non valido",
+  const submitCheckin = useCallback(
+    async (rawCode: string) => {
+      const code = rawCode.trim();
+      if (!code || checkinBusy) return;
+      setCheckinBusy(true);
+      setCheckinFeedback(null);
+      try {
+        const res = await fetch(`/api/club/${clubSlug}/pr-checkin`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "include",
+          body: JSON.stringify({ code }),
         });
+        const json = await res.json().catch(() => null);
+        if (res.ok && json?.ok && json.data?.entry) {
+          const entry = json.data.entry as { guestLabel: string; pax: number; listName: string };
+          setCheckinFeedback({ kind: "ok", ...entry });
+          setCheckinCode("");
+          await Promise.all([refreshEntries(), refreshLists()]);
+        } else {
+          setCheckinFeedback({
+            kind: "error",
+            message: json?.error?.message ?? "Codice non valido",
+          });
+        }
+      } catch {
+        setCheckinFeedback({ kind: "error", message: "Errore di rete" });
+      } finally {
+        setCheckinBusy(false);
+        checkinInputRef.current?.focus();
       }
-    } catch {
-      setCheckinFeedback({ kind: "error", message: "Errore di rete" });
-    } finally {
-      setCheckinBusy(false);
-      checkinInputRef.current?.focus();
-    }
+    },
+    [checkinBusy, clubSlug, refreshEntries, refreshLists]
+  );
+
+  function handleCheckinSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    void submitCheckin(checkinCode);
   }
+
+  // QR letto dalla fotocamera → stesso flusso del codice digitato.
+  const handleScan = useCallback((code: string) => void submitCheckin(code), [submitCheckin]);
 
   if (events.length === 0) {
     return (
@@ -268,9 +279,13 @@ export function ListePrClient({
             Cassa — check-in ingresso
           </h2>
           <p className={styles.pageDesc} style={{ marginBottom: "var(--space-3)" }}>
-            Digita il codice o usa un lettore QR (scrive il codice e invia).
+            Scansiona il QR del cliente con la fotocamera, usa un lettore QR
+            (scrive il codice e invia) oppure digita il codice a mano.
           </p>
-          <form onSubmit={handleCheckinSubmit} style={{ display: "flex", gap: "var(--space-3)", flexWrap: "wrap" }}>
+          <form
+            onSubmit={handleCheckinSubmit}
+            style={{ display: "flex", gap: "var(--space-3)", flexWrap: "wrap", alignItems: "center" }}
+          >
             <input
               ref={checkinInputRef}
               value={checkinCode}
@@ -299,6 +314,7 @@ export function ListePrClient({
             >
               {checkinBusy ? "Verifica…" : "Check-in"}
             </button>
+            <QrScanButton onDetect={handleScan} disabled={checkinBusy} />
           </form>
           {checkinFeedback ? (
             checkinFeedback.kind === "ok" ? (

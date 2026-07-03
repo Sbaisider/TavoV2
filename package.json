@@ -23,6 +23,7 @@
     "db:verify": "tsx scripts/verify-db.ts",
     "db:backup": "tsx scripts/backup-db.ts",
     "db:prune:idempotency": "tsx scripts/prune-idempotency-keys.ts",
+    "reconcile:order": "tsx scripts/reconcile-closed-order.ts",
     "db:studio": "drizzle-kit studio",
     "wipe:discoteche": "tsx scripts/wipe-discoteche.ts",
     "test:integration": "vitest run --config vitest.config.mjs",

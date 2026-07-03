@@ -1004,6 +1004,289 @@ export async function markOrderDone(input: {
 }
 
 /**
+ * RICONCILIAZIONE — termina un ordine rimasto INVIATO|LETTO su una serata GIÀ CHIUSA.
+ *
+ * Fuori dal flusso operativo normale (`markOrderDone` esige serata aperta, e una
+ * serata chiusa non è riapribile) per sanare il caso "ho chiuso la serata
+ * dimenticando di terminare un ordine": senza questa via l'ordine resterebbe per
+ * sempre "in lavorazione", non entrerebbe mai nell'incasso e lo stock riservato
+ * non verrebbe mai consumato.
+ *
+ * Replica ESATTAMENTE gli effetti di `markOrderDone` (scarico stock + movimento
+ * ORDER_CONSUMED + stato TERMINATO + bump versione), riusando le stesse primitive
+ * (`updateStatusSync`, `stockMovementsRepo.insertSync`, `insertAuditSync`), ma:
+ *   - pretende che la serata sia `closed` (NON è una scorciatoia per serate aperte:
+ *     lì si usa il flusso normale);
+ *   - legge la versione corrente dell'ordine (nessun expectedVersion dal client);
+ *   - traccia l'azione con audit dedicato `event_order.done.reconcile`.
+ *
+ * Pensata per uno script/comando amministrativo (vedi scripts/reconcile-closed-order.ts),
+ * non per la UI operativa.
+ */
+export async function reconcileTerminateClosedOrder(input: {
+  tenantId: string;
+  orderId: string;
+  actorUserId: string;
+}): Promise<{ ok: true; newVersion: number; eventId: string } | ServiceFailure> {
+  const order = await eventOrdersRepo.getById(input.orderId);
+  if (!order) return { ok: false, code: EVENT_ORDER_ERROR_CODES.ORDER_NOT_FOUND, message: "Ordine non trovato" };
+  if (order.tenantId !== input.tenantId) {
+    return { ok: false, code: EVENT_ORDER_ERROR_CODES.TENANT_MISMATCH, message: "Ordine non appartiene a questo club" };
+  }
+  if (order.status !== "INVIATO" && order.status !== "LETTO") {
+    return {
+      ok: false,
+      code: EVENT_ORDER_ERROR_CODES.ORDER_NOT_IN_STATE,
+      message: "Solo gli ordini INVIATI o LETTI possono essere terminati",
+    };
+  }
+  if (!order.zoneId) {
+    return {
+      ok: false,
+      code: EVENT_ORDER_ERROR_CODES.ZONE_NOT_SET,
+      message: "Zona ordine non impostata (anomalia, contattare supporto)",
+    };
+  }
+  // Safety: consentito SOLO su serate chiuse. Sulle aperte si usa markOrderDone.
+  const eventRow = await eventsRepo.getById(order.eventId);
+  if (!eventRow || eventRow.tenantId !== input.tenantId) {
+    return { ok: false, code: EVENT_ORDER_ERROR_CODES.ORDER_NOT_FOUND, message: "Serata non trovata" };
+  }
+  if (eventRow.status !== "closed") {
+    return {
+      ok: false,
+      code: EVENT_ORDER_ERROR_CODES.EVENT_NOT_OPEN,
+      message: "Riconciliazione consentita solo su serate chiuse; se la serata è aperta usa il flusso normale.",
+    };
+  }
+
+  const items = await eventOrderItemsRepo.listByOrderId(input.orderId);
+  const now = new Date().toISOString();
+  const zoneId = order.zoneId;
+  const expectedVersion = order.version;
+
+  const runTx = sqliteDb.transaction(() => {
+    for (const item of items) {
+      sqliteDb
+        .prepare(
+          `UPDATE warehouse_stock
+             SET quantity = quantity - ?,
+                 qty_reserved = qty_reserved - ?,
+                 updated_at = ?
+           WHERE zone_id = ? AND product_id = ?`
+        )
+        .run(item.quantity, item.quantity, now, zoneId, item.productId);
+
+      stockMovementsRepo.insertSync({
+        tenantId: input.tenantId,
+        type: "ORDER_CONSUMED",
+        productId: item.productId,
+        fromZoneId: zoneId,
+        toZoneId: null,
+        quantity: item.quantity,
+        reason: null,
+        note: "riconciliazione post-chiusura serata",
+        sourceType: "event_order",
+        sourceId: input.orderId,
+        actorUserId: input.actorUserId,
+        createdAt: now,
+      });
+    }
+
+    const ok = eventOrdersRepo.updateStatusSync({
+      id: input.orderId,
+      newStatus: "TERMINATO",
+      expectedVersion,
+      actorUserId: input.actorUserId,
+      updatedAt: now,
+    });
+    if (!ok) throw new VersionConflictError();
+
+    insertAuditSync({
+      tenantId: input.tenantId,
+      actorUserId: input.actorUserId,
+      action: "event_order.done.reconcile",
+      entityType: "event_order",
+      entityId: input.orderId,
+      meta: {
+        eventId: order.eventId,
+        zoneId: order.zoneId,
+        fromStatus: order.status,
+        toStatus: "TERMINATO",
+        itemCount: items.length,
+        reconciledAfterClose: true,
+      },
+      createdAt: now,
+    });
+  });
+
+  try {
+    runTx();
+  } catch (e) {
+    if (e instanceof VersionConflictError) {
+      return { ok: false, code: EVENT_ORDER_ERROR_CODES.VERSION_CONFLICT, message: "Versione obsoleta — riprova" };
+    }
+    throw e;
+  }
+
+  return { ok: true, newVersion: expectedVersion + 1, eventId: order.eventId };
+}
+
+/**
+ * RICONCILIAZIONE — annulla un ordine rimasto INVIATO|LETTO su una serata GIÀ CHIUSA.
+ *
+ * Gemello di {@link reconcileTerminateClosedOrder} per il caso "l'ordine NON è stato
+ * servito": rilascia la riserva stock (`qty_reserved -= N`, la giacenza fisica non
+ * era stata scalata) e porta l'ordine ad ANNULLATO con motivo, così non conta più
+ * come "in lavorazione". Consentito SOLO su serate chiuse; motivo obbligatorio.
+ * Audit dedicato `event_order.cancelled.reconcile`.
+ */
+export async function reconcileCancelClosedOrder(input: {
+  tenantId: string;
+  orderId: string;
+  actorUserId: string;
+  reason: string;
+}): Promise<{ ok: true; newVersion: number; eventId: string } | ServiceFailure> {
+  const trimmedReason = input.reason?.trim() ?? "";
+  const order = await eventOrdersRepo.getById(input.orderId);
+  if (!order) return { ok: false, code: EVENT_ORDER_ERROR_CODES.ORDER_NOT_FOUND, message: "Ordine non trovato" };
+  if (order.tenantId !== input.tenantId) {
+    return { ok: false, code: EVENT_ORDER_ERROR_CODES.TENANT_MISMATCH, message: "Ordine non appartiene a questo club" };
+  }
+  if (order.status !== "INVIATO" && order.status !== "LETTO") {
+    return {
+      ok: false,
+      code: EVENT_ORDER_ERROR_CODES.ORDER_NOT_IN_STATE,
+      message: "Solo gli ordini INVIATI o LETTI possono essere annullati",
+    };
+  }
+  const eventRow = await eventsRepo.getById(order.eventId);
+  if (!eventRow || eventRow.tenantId !== input.tenantId) {
+    return { ok: false, code: EVENT_ORDER_ERROR_CODES.ORDER_NOT_FOUND, message: "Serata non trovata" };
+  }
+  if (eventRow.status !== "closed") {
+    return {
+      ok: false,
+      code: EVENT_ORDER_ERROR_CODES.EVENT_NOT_OPEN,
+      message: "Riconciliazione consentita solo su serate chiuse; se la serata è aperta usa il flusso normale.",
+    };
+  }
+  if (trimmedReason.length === 0) {
+    return { ok: false, code: EVENT_ORDER_ERROR_CODES.CANCEL_REASON_REQUIRED, message: "Motivo annullamento obbligatorio" };
+  }
+  if (trimmedReason.length > 500) {
+    return { ok: false, code: EVENT_ORDER_ERROR_CODES.BAD_REQUEST, message: "Motivo annullamento troppo lungo (max 500 caratteri)" };
+  }
+
+  const items = await eventOrderItemsRepo.listByOrderId(input.orderId);
+  const now = new Date().toISOString();
+  const zoneId = order.zoneId;
+  const expectedVersion = order.version;
+
+  const runTx = sqliteDb.transaction(() => {
+    if (zoneId) {
+      // Rilascio riserva: la giacenza fisica NON era stata scalata (solo riservata da sendOrder).
+      for (const item of items) {
+        sqliteDb
+          .prepare(
+            `UPDATE warehouse_stock
+               SET qty_reserved = qty_reserved - ?, updated_at = ?
+             WHERE zone_id = ? AND product_id = ?`
+          )
+          .run(item.quantity, now, zoneId, item.productId);
+      }
+    }
+
+    const ok = eventOrdersRepo.updateStatusSync({
+      id: input.orderId,
+      newStatus: "ANNULLATO",
+      expectedVersion,
+      actorUserId: input.actorUserId,
+      updatedAt: now,
+      cancelledReason: trimmedReason,
+    });
+    if (!ok) throw new VersionConflictError();
+
+    insertAuditSync({
+      tenantId: input.tenantId,
+      actorUserId: input.actorUserId,
+      action: "event_order.cancelled.reconcile",
+      entityType: "event_order",
+      entityId: input.orderId,
+      meta: {
+        eventId: order.eventId,
+        fromStatus: order.status,
+        toStatus: "ANNULLATO",
+        reason: trimmedReason,
+        reconciledAfterClose: true,
+      },
+      createdAt: now,
+    });
+  });
+
+  try {
+    runTx();
+  } catch (e) {
+    if (e instanceof VersionConflictError) {
+      return { ok: false, code: EVENT_ORDER_ERROR_CODES.VERSION_CONFLICT, message: "Versione obsoleta — riprova" };
+    }
+    throw e;
+  }
+
+  return { ok: true, newVersion: expectedVersion + 1, eventId: order.eventId };
+}
+
+/** Riga per la UI di riconciliazione: un ordine INVIATO|LETTO su serata chiusa. */
+export type ReconcilableOrder = {
+  id: string;
+  status: "INVIATO" | "LETTO";
+  totalCents: number;
+  zoneName: string | null;
+  itemsSummary: string;
+};
+
+/**
+ * Ordini rimasti "in lavorazione" (INVIATO|LETTO) su una serata GIÀ CHIUSA — quelli
+ * che alimentano il modale di riconciliazione in Analytics. Vuoto se la serata è
+ * aperta o non ha ordini appesi.
+ */
+export async function listReconcilableOrdersForClosedEvent(
+  tenantId: string,
+  eventId: string
+): Promise<ReconcilableOrder[]> {
+  const rows = sqliteDb
+    .prepare(
+      `SELECT o.id AS id, o.status AS status, o.total_cents AS totalCents, z.name AS zoneName
+         FROM event_orders o
+         JOIN events e ON e.id = o.event_id
+         LEFT JOIN warehouse_zones z ON z.id = o.zone_id
+        WHERE o.tenant_id = ? AND o.event_id = ?
+          AND e.status = 'closed'
+          AND o.status IN ('INVIATO', 'LETTO')
+        ORDER BY o.created_at ASC`
+    )
+    .all(tenantId, eventId) as Array<{
+    id: string;
+    status: "INVIATO" | "LETTO";
+    totalCents: number;
+    zoneName: string | null;
+  }>;
+
+  return rows.map((r) => {
+    const items = sqliteDb
+      .prepare(
+        `SELECT name_snapshot AS name, quantity
+           FROM event_order_items
+          WHERE order_id = ?
+          ORDER BY created_at ASC`
+      )
+      .all(r.id) as Array<{ name: string | null; quantity: number }>;
+    const itemsSummary = items.map((it) => `${it.name ?? "Prodotto"} × ${it.quantity}`).join(", ");
+    return { id: r.id, status: r.status, totalCents: r.totalCents, zoneName: r.zoneName, itemsSummary };
+  });
+}
+
+/**
  * → ANNULLATO. Comportamento dipende dallo stato sorgente:
  *   BOZZA → solo cambio stato (lo stock non era impegnato).
  *   INVIATO|LETTO → ripristino reserved: qty_reserved -= N per ogni riga.

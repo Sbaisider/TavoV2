@@ -1,5 +1,6 @@
 import { and, desc, eq, gte, inArray, lte, sql } from "drizzle-orm";
 import { db } from "@/db";
+import { hourKeyRome } from "@/lib/events/rules";
 import {
   eventOrderItems,
   eventOrders,
@@ -789,7 +790,7 @@ export async function getEventOrdersStats(
   const byHour = new Map<string, OrdersHourBucket>();
 
   for (const o of rows) {
-    const hour = typeof o.createdAt === "string" ? o.createdAt.slice(11, 13) : "??";
+    const hour = typeof o.createdAt === "string" ? hourKeyRome(o.createdAt) : "??";
     const bucket =
       byHour.get(hour) ?? { hour, orders: 0, ordersDone: 0, revenueCentsDone: 0 };
     bucket.orders += 1;

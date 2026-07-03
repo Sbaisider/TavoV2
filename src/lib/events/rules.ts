@@ -68,3 +68,23 @@ export function dayKeyRome(iso: string): string {
     return "";
   }
 }
+
+/**
+ * Ora del giorno (00–23) in fuso Europe/Rome, come stringa a 2 cifre.
+ * Usata per raggruppare gli ordini per fascia oraria: il timestamp è salvato in
+ * UTC, quindi uno slice della stringa ISO darebbe l'ora UTC (sfalsata di 1-2h in
+ * discoteca, dove gli ordini cadono spesso dopo mezzanotte locale).
+ */
+export function hourKeyRome(iso: string): string {
+  try {
+    return new Intl.DateTimeFormat("en-GB", {
+      timeZone: "Europe/Rome",
+      hour: "2-digit",
+      hourCycle: "h23",
+    })
+      .format(new Date(iso))
+      .padStart(2, "0");
+  } catch {
+    return "??";
+  }
+}

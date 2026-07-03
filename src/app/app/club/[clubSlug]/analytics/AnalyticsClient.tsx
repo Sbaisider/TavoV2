@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 import styles from "../../club.module.css";
 import type {
@@ -11,6 +12,7 @@ import type {
   EventTablePerformance,
   PrPerformanceRow,
 } from "@/services/event-analytics.service";
+import type { ReconcilableOrder } from "@/services/event-orders.service";
 import { AnalyticsLiveBridge } from "./AnalyticsLiveBridge";
 
 /**
@@ -146,20 +148,146 @@ function MiniCard({ title, value, hint }: { title: string; value: string; hint?:
   );
 }
 
+/**
+ * Grafico a barre orizzontali leggero: SVG/CSS inline tematizzato con le variabili
+ * della palette (accent amber su warm-dark), nessuna dipendenza esterna. Barre
+ * proporzionali al valore massimo della serie; label a sinistra, valore a destra.
+ */
+function BarChart({
+  title,
+  items,
+  emptyText = "Nessun dato.",
+  marginTop = "var(--space-6)",
+}: {
+  title: string;
+  items: Array<{ label: string; value: number; valueLabel: string }>;
+  emptyText?: string;
+  marginTop?: string;
+}) {
+  const max = Math.max(...items.map((i) => i.value), 1);
+  return (
+    <section style={{ marginTop }}>
+      <h2 className={styles.cardTitle} style={{ fontSize: "1.05rem", marginBottom: "var(--space-3)" }}>
+        {title}
+      </h2>
+      {items.length === 0 ? (
+        <p className={styles.pageDesc}>{emptyText}</p>
+      ) : (
+        <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-2)" }}>
+          {items.map((it, i) => {
+            const pct = it.value > 0 ? Math.max(3, Math.round((it.value / max) * 100)) : 0;
+            return (
+              <div
+                key={i}
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "minmax(72px, 120px) 1fr auto",
+                  alignItems: "center",
+                  gap: "var(--space-3)",
+                }}
+              >
+                <span
+                  title={it.label}
+                  style={{
+                    fontSize: 12,
+                    color: "var(--muted)",
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  {it.label}
+                </span>
+                <span
+                  aria-hidden
+                  style={{
+                    position: "relative",
+                    height: 18,
+                    background: "var(--bg-elev)",
+                    borderRadius: 999,
+                    overflow: "hidden",
+                  }}
+                >
+                  <span
+                    style={{
+                      position: "absolute",
+                      insetBlock: 0,
+                      insetInlineStart: 0,
+                      width: `${pct}%`,
+                      background: "var(--accent)",
+                      opacity: 0.85,
+                      borderRadius: 999,
+                    }}
+                  />
+                </span>
+                <span
+                  style={{
+                    fontSize: 12,
+                    fontWeight: 700,
+                    fontVariantNumeric: "tabular-nums",
+                    minWidth: 72,
+                    textAlign: "right",
+                  }}
+                >
+                  {it.valueLabel}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </section>
+  );
+}
+
 /** Core KPI + ordini per stato + top prodotti + zone (riusato da serata e intervallo). */
-function AnalyticsCore({ a }: { a: EventAnalytics }) {
+function AnalyticsCore({
+  a,
+  onIncassoClick,
+  reconcilableCount = 0,
+}: {
+  a: EventAnalytics;
+  onIncassoClick?: () => void;
+  reconcilableCount?: number;
+}) {
+  const incassoClickable = Boolean(onIncassoClick) && reconcilableCount > 0;
   return (
     <>
       <div className={styles.kpiGrid}>
-        <div className={styles.kpiCard}>
-          <div className={styles.kpiCardTitle}>Incasso ordini</div>
-          <div className={styles.kpiCardValue}>{formatEuro(a.orders.revenueCentsDone)}</div>
-          <div className={styles.kpiCardHint}>
-            {a.orders.revenueCentsInProgress > 0
-              ? `+ ${formatEuro(a.orders.revenueCentsInProgress)} in lavorazione`
-              : "solo ordini terminati"}
+        {incassoClickable ? (
+          <button
+            type="button"
+            onClick={onIncassoClick}
+            className={styles.kpiCard}
+            style={{
+              textAlign: "left",
+              font: "inherit",
+              color: "inherit",
+              width: "100%",
+              cursor: "pointer",
+              border: "1px solid var(--accent)",
+              background: "color-mix(in srgb, var(--accent) 8%, transparent)",
+            }}
+            title="Ci sono ordini rimasti in lavorazione: clicca per terminarli o annullarli"
+          >
+            <div className={styles.kpiCardTitle}>Incasso ordini</div>
+            <div className={styles.kpiCardValue}>{formatEuro(a.orders.revenueCentsDone)}</div>
+            <div className={styles.kpiCardHint} style={{ color: "var(--accent)", fontWeight: 600 }}>
+              + {formatEuro(a.orders.revenueCentsInProgress)} in lavorazione · {reconcilableCount}{" "}
+              {reconcilableCount === 1 ? "ordine da sistemare" : "ordini da sistemare"} →
+            </div>
+          </button>
+        ) : (
+          <div className={styles.kpiCard}>
+            <div className={styles.kpiCardTitle}>Incasso ordini</div>
+            <div className={styles.kpiCardValue}>{formatEuro(a.orders.revenueCentsDone)}</div>
+            <div className={styles.kpiCardHint}>
+              {a.orders.revenueCentsInProgress > 0
+                ? `+ ${formatEuro(a.orders.revenueCentsInProgress)} in lavorazione`
+                : "solo ordini terminati"}
+            </div>
           </div>
-        </div>
+        )}
         <div className={styles.kpiCard}>
           <div className={styles.kpiCardTitle}>Ordini</div>
           <div className={styles.kpiCardValue}>{a.orders.total}</div>
@@ -194,8 +322,18 @@ function AnalyticsCore({ a }: { a: EventAnalytics }) {
         </div>
       </section>
 
-      <DataTable
+      <BarChart
         title="Top prodotti (ordini terminati)"
+        emptyText="Nessun prodotto consumato."
+        items={a.topProducts.slice(0, 10).map((p) => ({
+          label: p.name,
+          value: p.quantity,
+          valueLabel: `${p.quantity} · ${formatEuro(p.revenueCents)}`,
+        }))}
+      />
+
+      <DataTable
+        title="Dettaglio prodotti"
         emptyText="Nessun prodotto consumato."
         head={[
           { label: "Prodotto" },
@@ -290,11 +428,22 @@ function OrdersStatsSection({ stats }: { stats: EventOrdersStats }) {
         <MiniCard title="Cancellazioni" value={`${stats.cancellationPct}%`} hint={`${stats.cancelled} su ${stats.total}`} />
         <MiniCard title="Terminati" value={String(stats.done)} />
       </div>
-      <DataTable
+      <BarChart
         title="Volumi per ora"
         emptyText="Nessun ordine."
+        marginTop="var(--space-2)"
+        items={stats.byHour.map((b) => ({
+          label: `${b.hour}:00`,
+          value: b.orders,
+          valueLabel: `${b.orders}${b.ordersDone ? ` · ${b.ordersDone} ok` : ""}`,
+        }))}
+      />
+
+      <DataTable
+        title="Dettaglio per ora"
+        emptyText="Nessun ordine."
         head={[
-          { label: "Ora (UTC)" },
+          { label: "Ora" },
           { label: "Ordini", align: "right" },
           { label: "Terminati", align: "right" },
           { label: "Incasso", align: "right" },
@@ -310,6 +459,217 @@ function OrdersStatsSection({ stats }: { stats: EventOrdersStats }) {
   );
 }
 
+/**
+ * Modale di riconciliazione: elenca gli ordini rimasti "in lavorazione" su una
+ * serata chiusa e per ciascuno permette di Terminare (servito → scarico stock,
+ * entra nell'incasso) o Annullare (non servito → rilascia la riserva). Chiama
+ * POST /event-orders/[orderId]/reconcile e ricarica i dati SSR.
+ */
+function ReconcileModal({
+  clubSlug,
+  orders,
+  onClose,
+}: {
+  clubSlug: string;
+  orders: ReconcilableOrder[];
+  onClose: () => void;
+}) {
+  const router = useRouter();
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [cancelFor, setCancelFor] = useState<string | null>(null);
+  const [reason, setReason] = useState("");
+
+  async function act(orderId: string, action: "terminate" | "cancel", reasonText?: string) {
+    setBusyId(orderId);
+    setError(null);
+    try {
+      const res = await fetch(`/api/club/${clubSlug}/event-orders/${orderId}/reconcile`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(action === "cancel" ? { action, reason: reasonText } : { action }),
+      });
+      const json = (await res.json()) as { ok?: boolean; error?: { message?: string } };
+      if (!res.ok || !json.ok) {
+        setError(json?.error?.message ?? "Operazione non riuscita.");
+        setBusyId(null);
+        return;
+      }
+      setCancelFor(null);
+      setReason("");
+      setBusyId(null);
+      router.refresh();
+      // Se era l'ultimo ordine da sistemare, chiudo il modale.
+      if (orders.length <= 1) onClose();
+    } catch {
+      setError("Errore di rete.");
+      setBusyId(null);
+    }
+  }
+
+  const btnBase = {
+    font: "inherit",
+    padding: "var(--space-1) var(--space-3)",
+    borderRadius: "var(--r-s)",
+    cursor: "pointer",
+    fontSize: 13,
+    fontWeight: 600,
+  } as const;
+
+  return (
+    <div
+      role="dialog"
+      aria-modal
+      onClick={onClose}
+      style={{
+        position: "fixed",
+        inset: 0,
+        background: "rgba(0,0,0,0.55)",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        zIndex: 1000,
+        padding: "var(--space-4)",
+      }}
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        style={{
+          background: "var(--bg)",
+          border: "1px solid var(--line)",
+          borderRadius: "var(--r-l)",
+          padding: "var(--space-5)",
+          width: "min(560px, 100%)",
+          maxHeight: "85vh",
+          overflowY: "auto",
+        }}
+      >
+        <h2 className={styles.cardTitle} style={{ fontSize: "1.1rem", marginBottom: "var(--space-2)" }}>
+          Ordini da sistemare
+        </h2>
+        <p className={styles.pageDesc} style={{ marginBottom: "var(--space-4)" }}>
+          La serata è chiusa. Per ogni ordine rimasto in lavorazione scegli: <strong>Termina</strong> se
+          è stato servito (scala il magazzino ed entra nell&apos;incasso), <strong>Annulla</strong> se
+          non è stato servito (libera i prodotti riservati).
+        </p>
+
+        {error ? (
+          <p style={{ color: "#f87171", fontSize: 13, marginBottom: "var(--space-3)" }}>{error}</p>
+        ) : null}
+
+        {orders.length === 0 ? (
+          <p className={styles.pageDesc}>Nessun ordine da sistemare.</p>
+        ) : (
+          <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-3)" }}>
+            {orders.map((o) => (
+              <div
+                key={o.id}
+                style={{
+                  border: "1px solid var(--line)",
+                  borderRadius: "var(--r-m)",
+                  padding: "var(--space-3)",
+                }}
+              >
+                <div style={{ fontWeight: 600 }}>
+                  {formatEuro(o.totalCents)} · {o.zoneName ?? "Zona —"}{" "}
+                  <span style={{ color: "var(--muted)", fontWeight: 400, fontSize: 12 }}>({o.status})</span>
+                </div>
+                <div style={{ fontSize: 12, color: "var(--muted)", marginBottom: "var(--space-2)" }}>
+                  {o.itemsSummary || "Nessuna riga"}
+                </div>
+
+                {cancelFor === o.id ? (
+                  <div style={{ display: "flex", gap: "var(--space-2)", flexWrap: "wrap", alignItems: "center" }}>
+                    <input
+                      autoFocus
+                      value={reason}
+                      onChange={(e) => setReason(e.target.value)}
+                      placeholder="Motivo annullamento (obbligatorio)"
+                      maxLength={500}
+                      style={{
+                        flex: "1 1 200px",
+                        background: "var(--bg-elev)",
+                        color: "var(--text)",
+                        border: "1px solid var(--line)",
+                        borderRadius: "var(--r-s)",
+                        padding: "var(--space-1) var(--space-2)",
+                        fontSize: 13,
+                      }}
+                    />
+                    <button
+                      type="button"
+                      disabled={busyId === o.id || reason.trim().length === 0}
+                      onClick={() => act(o.id, "cancel", reason)}
+                      style={{
+                        ...btnBase,
+                        color: "#f87171",
+                        border: "1px solid #f87171",
+                        background: "color-mix(in srgb, #f87171 8%, transparent)",
+                        opacity: busyId === o.id || reason.trim().length === 0 ? 0.5 : 1,
+                      }}
+                    >
+                      Conferma annullamento
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCancelFor(null);
+                        setReason("");
+                      }}
+                      style={{ ...btnBase, color: "var(--muted)", border: "1px solid var(--line)", background: "transparent" }}
+                    >
+                      Indietro
+                    </button>
+                  </div>
+                ) : (
+                  <div style={{ display: "flex", gap: "var(--space-2)" }}>
+                    <button
+                      type="button"
+                      disabled={busyId === o.id}
+                      onClick={() => act(o.id, "terminate")}
+                      style={{
+                        ...btnBase,
+                        color: "var(--accent)",
+                        border: "1px solid var(--accent)",
+                        background: "color-mix(in srgb, var(--accent) 10%, transparent)",
+                        opacity: busyId === o.id ? 0.5 : 1,
+                      }}
+                    >
+                      {busyId === o.id ? "…" : "Termina"}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busyId === o.id}
+                      onClick={() => {
+                        setCancelFor(o.id);
+                        setReason("");
+                        setError(null);
+                      }}
+                      style={{ ...btnBase, color: "var(--muted)", border: "1px solid var(--line)", background: "transparent" }}
+                    >
+                      Annulla
+                    </button>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+
+        <div style={{ marginTop: "var(--space-4)", textAlign: "right" }}>
+          <button
+            type="button"
+            onClick={onClose}
+            style={{ ...btnBase, color: "var(--text)", border: "1px solid var(--line)", background: "transparent" }}
+          >
+            Chiudi
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function AnalyticsClient({
   clubSlug,
   events,
@@ -321,6 +681,7 @@ export function AnalyticsClient({
   ordersStats,
   consumption,
   comparison,
+  reconcilableOrders,
   range,
   rangeFrom,
   rangeTo,
@@ -335,11 +696,13 @@ export function AnalyticsClient({
   ordersStats: EventOrdersStats | null;
   consumption: EventConsumptionStats | null;
   comparison: EventComparisonRow[];
+  reconcilableOrders: ReconcilableOrder[];
   range: RangeResult | null;
   rangeFrom: string;
   rangeTo: string;
 }) {
   const router = useRouter();
+  const [reconcileOpen, setReconcileOpen] = useState(false);
 
   if (events.length === 0) {
     return (
@@ -456,7 +819,19 @@ export function AnalyticsClient({
             <LiveDashboard clubSlug={clubSlug} eventId={selectedEventId} live={live} />
           ) : null}
 
-          <AnalyticsCore a={a} />
+          <AnalyticsCore
+            a={a}
+            onIncassoClick={reconcilableOrders.length > 0 ? () => setReconcileOpen(true) : undefined}
+            reconcilableCount={reconcilableOrders.length}
+          />
+
+          {reconcileOpen ? (
+            <ReconcileModal
+              clubSlug={clubSlug}
+              orders={reconcilableOrders}
+              onClose={() => setReconcileOpen(false)}
+            />
+          ) : null}
 
           <DataTable
             title="Performance PR"
@@ -555,7 +930,26 @@ export function AnalyticsClient({
           <p className={styles.pageDesc} style={{ marginBottom: "var(--space-3)" }}>
             Ultime {comparison.length} serate chiuse, delta rispetto alla serata precedente.
           </p>
-          <div style={{ border: "1px solid var(--line)", borderRadius: "var(--r-m)", overflow: "hidden" }}>
+          <BarChart
+            title="Incasso per serata"
+            marginTop="var(--space-3)"
+            items={[...comparison].reverse().map((row) => ({
+              label: new Date(row.dateStart).toLocaleDateString("it-IT", {
+                day: "2-digit",
+                month: "short",
+              }),
+              value: row.revenueCentsDone,
+              valueLabel: formatEuro(row.revenueCentsDone),
+            }))}
+          />
+          <div
+            style={{
+              border: "1px solid var(--line)",
+              borderRadius: "var(--r-m)",
+              overflow: "hidden",
+              marginTop: "var(--space-4)",
+            }}
+          >
             <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 14 }}>
               <thead>
                 <tr style={{ background: "var(--bg-elev)", textAlign: "left" }}>

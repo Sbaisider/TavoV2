@@ -14,6 +14,8 @@ import {
   getEventTablePerformance,
   getRangeAnalytics,
 } from "@/services/event-analytics.service";
+import { listReconcilableOrdersForClosedEvent } from "@/services/event-orders.service";
+import { SERATA_OPERATIONAL_ROLES } from "@/lib/session";
 import { AnalyticsClient, type AnalyticsEventOption } from "./AnalyticsClient";
 
 type Props = {
@@ -62,6 +64,14 @@ export default async function ClubAnalyticsPage({ params, searchParams }: Props)
 
   const selectedEvent = sorted.find((e) => e.id === serata) ?? sorted[0] ?? null;
   const isOpen = selectedEvent?.status === "open";
+  const isClosed = selectedEvent?.status === "closed";
+
+  // Riconciliazione: solo owner/manager, solo su serata chiusa con ordini appesi.
+  const canReconcile = (SERATA_OPERATIONAL_ROLES as readonly string[]).includes(ctx.membership.role);
+  const reconcilableOrders =
+    !rangeMode && selectedEvent && isClosed && canReconcile
+      ? await listReconcilableOrdersForClosedEvent(tenant.id, selectedEvent.id)
+      : [];
 
   const comparison = await compareClosedEvents(tenant.id, 10);
 
@@ -95,6 +105,7 @@ export default async function ClubAnalyticsPage({ params, searchParams }: Props)
         ordersStats={ordersStats}
         consumption={consumption}
         comparison={comparison}
+        reconcilableOrders={reconcilableOrders}
         range={range}
         rangeFrom={from ?? ""}
         rangeTo={to ?? ""}

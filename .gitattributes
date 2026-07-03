@@ -1,0 +1,28 @@
+# Normalizza i fine-riga: nel repo sempre LF, git converte in automatico.
+# Risolve il rumore CRLF/LF su Windows (diff giganti tutti-uguali).
+* text=auto eol=lf
+
+# Script specifici Windows: mantieni CRLF
+*.ps1 text eol=crlf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# File binari: git non deve mai toccarli
+*.png  binary
+*.jpg  binary
+*.jpeg binary
+*.gif  binary
+*.ico  binary
+*.webp binary
+*.svg  text
+*.woff  binary
+*.woff2 binary
+*.ttf  binary
+*.otf  binary
+*.pdf  binary
+*.docx binary
+*.xlsx binary
+*.pptx binary
+*.db   binary
+*.mp4  binary
+*.zip  binary

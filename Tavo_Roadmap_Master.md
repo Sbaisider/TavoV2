@@ -1,8 +1,23 @@
 # Tavò — Roadmap Master
 
-**Versione 1.3 — 8 maggio 2026**
+**Versione 1.4 — 3 luglio 2026**
 **Documento di analisi stato + roadmap multi-piattaforma (web, desktop, iOS, Android)**
+**⭐ Fonte di verità unica per lo stato del progetto.** Questo file (e il suo gemello `.docx`) sostituisce ogni altra roadmap: `docs/IMPLEMENTATION_ROADMAP.md` è stato rimosso il 3 lug 2026 perché non più allineato alla realtà (il dettaglio storico degli step resta nella history git). Non esistono più roadmap parallele.
 
+> **Changelog v1.4 (3 lug 2026):** **Consolidamento roadmap + allineamento allo stato reale.** Sprint di allineamento dopo la fusione di due stream di sviluppo paralleli (Magazzino/Ordini/Menù lato Omar + Realtime/Analytics/PWA/Hardening/Team lato collaboratore). Le tabelle di stato erano ferme alla v1.3 (8 mag) e dichiaravano 0-30% moduli oggi sostanzialmente completi. Aggiornamento verificato contro il codice (route, service, 64 migration `0000→0062`, 69 file di test).
+> - **Ordini (F3): 30% → ~92%.** Composer unico Serate+Ordini, walk-in, ciclo vita stati, lista ordini per tavolo, storico + chiusura serata, optimistic UI + coda FIFO, idempotency keys su mutazioni.
+> - **Magazzino (F4): 0% → ~95%.** 8 sezioni (Catalogo, Zone, Stock, Categorie, Litraggi, Movimenti, Alert soglia, Report) + magazzino centrale + trasferimenti + storico movimenti + rettifiche + CSV Excel-IT. Migration 0044-0057.
+> - **Menù (F5): 5% → ~95%.** Multi-menù Modello B (migration 0052 `menus` + `menu_items`), 1 attivo per tenant, prezzo solo da menu_items, composer ordini filtra menu attivo.
+> - **OCR bolle: 0% → ~55%.** Pipeline legge U.M./pack/volume/prezzo con badge confidence; in attesa di calibrazione su bolle reali.
+> - **Realtime (B.9): ✅.** Sync multi-client serata via SSE (`serata-stream` + bus in-memory), watchdog polling.
+> - **Analytics (F7): 0% → ~40%.** Dashboard serata v1, export CSV, confronto multi-serata + riconciliazione incassi.
+> - **Liste PR (F6): 70% → ~90%.** Gestione staff completa + QR ingresso + scan da fotocamera in cassa.
+> - **Hardening (F8): 30% → ~70%.** Rate limiting, idempotency keys, audit log viewer. Auth hardening (0058), dispositivi cassa + PIN operatori (0059), Web Push VAPID (0060), inviti con scope + gestione team/membri (0062), pagamenti serata + ricevute PDF.
+> - **PWA (F9): 5% → ~65%.** Manifest, service worker, offline shell, install prompt, push notifications.
+> - **Serate (B.12): ✅** vista calendario mensile. **Test: 18 → 69 file** (51 integration + 17 unit + 1 component).
+> - **Web MVP complessivo: ~70% → ~85%.**
+> - **Azione pendente:** applicare migration `0053-0062` in locale con `npm run db:migrate` (lasciate dal pull del collaboratore).
+>
 > **Changelog v1.3 (8 mag 2026):** **Step 13 — Auth foundation completa + Area Account 360° + redesign /app.** Sprint corposo che chiude il cerchio sulle pagine pubbliche `/registrati`, `/accedi` e introduce un'area Account self-service estesa per utenti autenticati.
 > - **OAuth (Google/Apple/Microsoft):** codice end-to-end pronto (provider helpers + start/callback routes + auto-link su email verificata + 2FA rispettata). Google attivo in dev. Microsoft rimandato (subscription Azure bloccata). Apple rimandato a lancio prod (richiede dominio HTTPS pubblico + Apple Developer Program 99 USD/anno).
 > - **Password reset:** flusso end-to-end `/password/dimenticata` → email → `/password/reset?token=...` con token monouso 1h + anti-enumeration. Endpoint dedicato `/api/auth/password/change` per cambio password autenticato.
@@ -41,11 +56,11 @@
 
 Tavò è una piattaforma gestionale multi-tenant per locali, discoteche ed eventi, costruita in Next.js 15 + React 19 + Drizzle/SQLite. Il backend ha un'ossatura solida — auth completo (email/password + 2FA TOTP), multi-tenancy con ruoli, lifecycle eventi, prenotazioni, live event come *source of truth*, floorplan con template globali e materializzazione, scaffolding cambusa, controllo concorrenza ottimistica.
 
-**A che punto siamo concretamente:** la "spina dorsale" web è al ~75% di un MVP commerciabile. Il *core operativo* (serate, tavoli, prenotazioni, live, floorplan backend) è in stato **buono o solido**. La *gamba commerciale* (Ordini con tutta la sua specifica da 142 KB, Magazzino, OCR bolle, Analytics) è in larga parte ancora da costruire. La *gamba multi-piattaforma* (desktop scaricabile, iOS/Android pubblicate sugli store) è praticamente intatta, eccetto uno scaffold Expo iniziale per il mobile.
+**A che punto siamo concretamente (agg. 3 lug 2026):** la "spina dorsale" web è al **~85%** di un MVP commerciabile. Il *core operativo* (serate, tavoli, prenotazioni, live con sync multi-client, floorplan backend) è **solido**. La *gamba commerciale* — che a maggio era "ancora da costruire" — è oggi in larga parte **fatta**: Ordini ~92%, Magazzino ~95%, Menù ~95%, Analytics ~40% (dashboard v1), OCR bolle ~55% (in calibrazione). Restano indietro: completamento Analytics, editor piantina UI (~40-45%), test E2E e security review formale. La *gamba multi-piattaforma* (desktop scaricabile, iOS/Android pubblicate sugli store) è ancora praticamente intatta, eccetto uno scaffold Expo iniziale per il mobile + PWA installabile ~65%.
 
 **Quanto manca per il prodotto pieno (web + desktop + iOS + Android, tutti i moduli):** stima realistica **9–12 mesi** con un team di 2–3 sviluppatori a tempo pieno + 1 designer + 1 QA part-time. Più dettagli sotto, fase per fase.
 
-**Roadmap autorevole interna:** `docs/IMPLEMENTATION_ROADMAP.md` (24 marzo 2026, 58 KB). Mappa già le priorità del PDF prodotto (P0→P6) in 12 step numerati. Step 1–11.5 + 12A/12B completati; 12C (editor piantina UI) in corso; 12 (Ordini, Magazzino, Analytics) pianificato. Tutti gli altri file di roadmap nei docs sono fotografie storiche o spec di dettaglio: la fonte di verità è quella.
+**Roadmap autorevole interna:** **questo documento** (`Tavo_Roadmap_Master.md` + gemello `.docx`) è l'unica fonte di verità dal 3 lug 2026. Il precedente log tecnico `docs/IMPLEMENTATION_ROADMAP.md` è stato rimosso (non più allineato; storia recuperabile via git). Le spec di dettaglio (`cambusa-spec.md`, `cassa-spec.md`, `docs/TAVO_SYSTEM_SPEC.md`) restano come riferimento implementativo ma non tracciano lo stato/percentuali.
 
 **Decisioni di prodotto chiave (chiarite v1.1):**
 - La **piantina è una feature opzionale** del piano premium. Un locale può girare le serate intere senza piantina: crea i tavoli nel **catalogo `/tavoli`** (venue_tables) e li prenota con le **prenotazioni in list-mode** dentro la serata (`/serate/[eventId]`, EventTavoliSection in modalità lista / SerataLiveMap con floorplan=null). Il `FloorplanCapabilityBanner` e la capability `canUseFloorplanFeaturesForLocation` sono già in codice e gestiscono entrambi i mondi. _(Il vecchio flusso `table_requests` di raccolta domanda è DEPRECATO/morto dal 13 giu 2026: codice TS rimosso, tabella DB lasciata in place senza bridge — vedi riga "Table requests" sotto.)_
@@ -83,28 +98,28 @@ Decisione presa dopo aver visto: webapp Next.js già matura, `apps/mobile/` con 
 | Modulo | Stato | % | Cosa c'è | Cosa manca |
 |---|---|---|---|---|
 | Auth (email/pwd + OAuth + reset + 2FA) | ✅ Completo | 100% | login email/pwd, signup double opt-in, JWT 7gg/30gg con Ricordami, 2FA TOTP, email verify, lockout, **OAuth Google/Apple/Microsoft con auto-link su email verificata**, **password forgot/reset** con token monouso 1h, **PasswordInput con forza/Caps Lock/occhio pupilla animata**, **checkbox T&C obbligatoria + marketing opt-in GDPR-compliant** | Magic link passwordless, passkeys/WebAuthn, 2FA combinato a Ricordami (richiede campo dedicato) |
-| Area /app/account (self-service) | ✅ Completo | 100% | 6 sezioni: Profilo (form modifica + avatar), Sicurezza (change pwd + 2FA + OAuth providers), Notifiche (toggle 5 categorie email/push), Aspetto (densità), Locali e ruoli (memberships), Privacy e dati (export JSON GDPR + soft-delete account) | Persistenza notifiche backend (oggi localStorage), 2FA recovery codes |
+| Area /app/account (self-service) | ✅ Completo | 100% | 6 sezioni: Profilo, Sicurezza (change pwd + 2FA + OAuth providers), Notifiche (toggle categorie email/push **persistite a DB**, migration 0055), Aspetto (densità), Locali e ruoli (memberships), Privacy e dati (export JSON GDPR + soft-delete account) | 2FA recovery codes |
 | Pagine legali pubbliche | 🟡 DRAFT | 50% | `/termini` (12 sezioni con TOC) e `/privacy` (13 sezioni GDPR-friendly) | Revisione legale prima della pubblicazione produzione |
-| Multi-tenancy + Membership | ✅ Solido | 95% | tenants, memberships, RBAC con 8 ruoli, slug routing | UI per invite/revoca ruoli completa |
-| Serate / Eventi | ✅ Solido | 85% | lifecycle draft→scheduled→open→closed, one-open-per-tenant, audit | Archive UI, calendar view, dettaglio 5-sezioni |
-| Tavoli + Prenotazioni | ✅ Solido | 88% | table_reservations + extra tables serata, status machine, optimistic concurrency, **campo PR (`prName`) già presente in prenotazione, live row e extra table** | Pagamenti integrati, ricevute, gestione no-show automatica |
-| Live event (event_table_live) | ✅ Solido | 90% | source of truth live, expectedUpdatedAt, patch semantics, sync gate | Polish UX live, multi-client sync (analisi già fatta in docs/, manca implementazione) |
+| Multi-tenancy + Membership | ✅ Solido | 98% | tenants, memberships, RBAC con 8 ruoli, slug routing, **UI Team: invito con scope club, cambio ruolo, revoca membri** (migration 0062) | Matrice permessi visibile al gestore |
+| Serate / Eventi | ✅ Solido | 92% | lifecycle draft→scheduled→open→closed, one-open-per-tenant, audit, **vista calendario mensile (B.12)**, chiusura serata secondo spec §10 | Dettaglio 5-sezioni completo, filtri archivio avanzati |
+| Tavoli + Prenotazioni | ✅ Solido | 93% | table_reservations + extra tables serata, status machine, optimistic concurrency, campo PR, **pagamenti serata + ricevute PDF + riconciliazione incassi** | Gestione no-show automatica edge case |
+| Live event (event_table_live) | ✅ Solido | 95% | source of truth live, expectedUpdatedAt, patch semantics, sync gate, **sync multi-client via SSE (B.9): `serata-stream` + bus in-memory + watchdog polling** | Polish UX live |
 | Floorplan / Piantina backend | ✅ Solido | 92% | global layouts, assignments, materializzazione, request flow, layout v1 | — |
-| Floorplan editor UI (12C) | 🟡 In corso | 40% | scaffolding admin pages, view-only readiness | Editor canvas con drag/resize/rotate, properties panel, publish UI, undo/redo |
-| Ordini (ordini serata) | 🟡 Scaffolding | 30% | tabella event_orders, route base, service skeleton, fase 0 vocabulary | Tutti gli stati BOZZA→Ricevuto→Letto→Inviato→Terminato, lock prenotazione, budget enforcement, scadenza bozza, idempotenza, UI ordini, storico — la spec da 142 KB è scritta ma 70% ancora da implementare |
-| Liste PR | 🟡 Parziale | 70% | prLists, prListEntries, API entries/checkin, schema completo | UI staff per lista, gestione one-list-per-event (step 9 deferred), QR ingresso |
-| Menù prodotti | 🔴 Assente | 5% | nessuna entità menù distinta | Schema menu + categorie + prezzi + disponibilità per evento, UI editor |
-| Magazzino + scorte | 🔴 Assente | 0% | — | Catalogo prodotti, scorta centrale, **un Bar di default rinominabile + bar aggiuntivi opzionali**, movimenti, audit, riordini. **Gestione post-serata**, niente real-time. |
-| OCR bolle/fatture | 🔴 Assente | 0% | — | Pipeline upload → preprocessing (Sharp) → OCR (Tesseract/cloud) → parsing fornitore-specific → review admin |
-| Analytics / Report | 🔴 Assente | 0% | — | Dashboard serata, storico, performance PR/zone/tavolo, cambusa stats, magazzino stats, export |
-| API contracts standard | ✅ Solido | 95% | envelope ok/error/requestId, structured errors, optimistic codes | Rate limiting, audit log strutturato, idempotency keys |
-| Test (integration + unit) | 🟡 Parziale | 45% | 18 file test, focus su reservations, live, orders, optimistic | Coverage auth/RBAC/cross-tenant, edge case, E2E reali |
+| Floorplan editor UI | 🟡 In corso | 45% | editor binario A (`floorplan-editor`): canvas, drag, resize, rotate, polygon, label, sfondo, history, library, assignment | Rifinitura bridge editorial→operational, test E2E flusso completo |
+| Ordini (ordini serata) | ✅ Solido | 92% | composer unico Serate+Ordini, walk-in, ciclo vita stati, lista ordini per tavolo, storico + chiusura, optimistic UI + coda FIFO, **idempotency keys** (0061) | Budget enforcement avanzato, notifiche real-time cameriere↔cambusa via SSE, coverage edge case |
+| Liste PR | ✅ Solido | 90% | prLists, prListEntries, API entries/checkin, **gestione staff completa, QR ingresso + scan da fotocamera in cassa (F6)**, migration 0053 | one-list-per-event, storico ingressi customer |
+| Menù prodotti | ✅ Solido | 95% | **multi-menù Modello B** (migration 0052 `menus` + `menu_items`), 1 attivo per tenant, prezzo solo da menu_items, composer ordini filtra menu attivo | UI editor avanzato, categorie estese |
+| Magazzino + scorte | ✅ Solido | 95% | **8 sezioni** (Catalogo, Zone, Stock, Categorie, Litraggi, Movimenti, Alert soglia, Report), magazzino centrale, trasferimenti, storico movimenti, rettifiche, CSV Excel-IT (migration 0044-0057) | PDF report serata, integrazione real-time (deferred) |
+| OCR bolle/fatture | 🟡 In corso | 55% | pipeline upload → OCR legge U.M./pack/volume/prezzo, pre-selezione suggested con badge confidence, match prodotti (migration 0048) | Calibrazione su bolle reali, parser fornitore-specific |
+| Analytics / Report | 🟡 Parziale | 40% | **dashboard serata v1 (F7)**, export CSV serata (H.7), confronto multi-serata (H.2), riconciliazione incassi | Performance PR/zone/tavolo, ordini/magazzino stats, filtri salvati |
+| API contracts standard | ✅ Solido | 98% | envelope ok/error/requestId, structured errors, optimistic codes, **rate limiting** (I.1), **idempotency keys** (0061), **audit log strutturato + viewer** (I.4) | Telemetria errori centralizzata (Sentry) |
+| Test (integration + unit) | 🟡 Parziale | 65% | **69 file test** (51 integration + 17 unit + 1 component): reservations, live, orders, optimistic, auth/2FA/OAuth, idempotency, audit, realtime, cross-tenant | E2E reali (Playwright), coverage magazzino/menù |
 
 ### 3.2 Stato per piattaforma
 
 | Piattaforma | % | Status |
 |---|---|---|
-| Web (Next.js) | **70%** | Funzionante, da arricchire moduli mancanti + PWA |
+| Web (Next.js) | **85%** | Core + moduli commerciali (Ordini, Magazzino, Menù) sostanzialmente completi; PWA installabile ~65%; restano Analytics completa, editor piantina, E2E |
 | Desktop Windows | **0%** | Da costruire shell Electron + CI + signing |
 | Desktop macOS | **0%** | Idem (ma con notarization Apple in più) |
 | iOS | **15%** | Scaffold Expo + auth UI placeholder; manca tutto il resto + App Store |
@@ -112,16 +127,16 @@ Decisione presa dopo aver visto: webapp Next.js già matura, `apps/mobile/` con 
 
 ### 3.3 Numero di file rilevanti già nel repo (per dare una misura della codebase)
 
-- 80+ route API (`src/app/api/**`)
-- 42+ pagine UI (`src/app/**`)
-- 28 service (`src/services/**`)
-- 28 repository (`src/repos/**`)
-- 31 tabelle DB (`src/db/schema.ts`)
-- 18 test (vitest)
-- 22 documenti tecnici in `docs/`
-- 1 spec Ordini monstre (142 KB)
+- 150+ route API (`src/app/api/**`)
+- 60+ pagine UI (`src/app/**`)
+- ~45 service (`src/services/**`)
+- ~35 repository (`src/repos/**`)
+- **64 migration** Drizzle (`drizzle/`, `0000→0062`)
+- **69 file di test** vitest (51 integration + 17 unit + 1 component)
+- 20+ documenti tecnici in `docs/`
+- 2 spec di dettaglio (`cambusa-spec.md` Ordini + `cassa-spec.md`)
 
-Questa non è una codebase neonata: è un MVP avanzato con cui si può andare in produzione su un locale pilota *appena* Ordini raggiunge il livello richiesto.
+Questa non è una codebase neonata: è un MVP avanzato. Ordini, Magazzino e Menù hanno raggiunto il livello per un pilota reale; il collo di bottiglia si è spostato su Analytics, editor piantina e hardening pre-rilascio (E2E, security review).
 
 ---
 
@@ -142,16 +157,16 @@ Questa non è una codebase neonata: è un MVP avanzato con cui si può andare in
 | Floorplan instance | ✅ floorplans, floorplanObjects | ✅ | ✅ floorplan-materialization, capabilities, readiness | ✅ /api/admin/floorplans/[id] | ✅ /app/club/[slug]/piantine | 🟡 |
 | Floorplan layout v1 (12A/B) | ✅ floorplanLayouts, floorplanLayoutTables | ✅ | ✅ | ✅ | 🟡 view-only | 🔴 editor mancante |
 | Floorplan request | ✅ floorplanRequests | ✅ | ✅ floorplan-requests | ✅ /api/club/[slug]/floorplan-request | ✅ | ✅ |
-| Ordini ordini | ✅ eventOrders (minimal) | ✅ event-orders | 🟡 event-orders.service (parziale) | 🟡 /api/club/[slug]/event-orders | 🟡 /cambusa/* (3 pagine) | 🟡 (2 test) |
-| OrderItem / prodotti ordine | 🔴 | 🔴 | 🔴 | 🔴 | 🔴 | 🔴 |
-| Magazzino | 🔴 | 🔴 | 🔴 | 🔴 | 🔴 | 🔴 |
-| Menù | 🔴 | 🔴 | 🔴 | 🔴 | 🔴 | 🔴 |
-| OCR bolle | 🔴 | 🔴 | 🔴 | 🔴 | 🔴 | 🔴 |
-| Liste PR | ✅ prLists, prListEntries | ✅ | ✅ pr.service, public.service, requests.service | ✅ molte route | 🟡 admin staff entries; manca UI staffer completa | 🟡 |
+| Ordini ordini | ✅ eventOrders + items | ✅ event-orders | ✅ event-orders.service | ✅ /api/club/[slug]/event-orders (+ walkin, from-serata) | ✅ composer + walk-in + lista per tavolo | ✅ (molti test) |
+| OrderItem / prodotti ordine | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Magazzino | ✅ warehouse, zones, stock, movements, thresholds | ✅ | ✅ warehouse, stock-loads, stock-movements, products, taxonomies, reports | ✅ molte route | ✅ 8 sezioni | 🟡 |
+| Menù | ✅ menus, menuItems (0052) | ✅ menu-items | ✅ menus.service, menu-items.service | ✅ /api/club/[slug]/menus | ✅ /menu | ✅ |
+| OCR bolle | ✅ products.pack_size (0048) | ✅ | 🟡 bolla-ocr, bolla-product-match | 🟡 | 🟡 review upload | 🟡 |
+| Liste PR | ✅ prLists, prListEntries | ✅ | ✅ pr.service, public.service, requests.service | ✅ molte route | ✅ staff completa + QR ingresso | ✅ |
 | Customer area | ✅ publicClubProfiles | ✅ | ✅ public.service | ✅ /api/public/clubs/* | ✅ /discoteche/* | 🟡 |
-| Notifiche | ✅ notifications | ✅ | parziale | ✅ /api/notifications | ✅ /app/notifiche | 🔴 |
-| Audit log | ✅ auditLog | n/a (write-only diretto) | n/a | n/a | 🔴 nessun viewer | 🔴 |
-| Analytics | 🔴 | 🔴 | 🔴 | 🔴 | 🔴 | 🔴 |
+| Notifiche | ✅ notifications, pushSubscriptions (0060), notificationPrefs (0055) | ✅ | ✅ notifications.service + push (VAPID) | ✅ /api/notifications, /push-subscriptions | ✅ /app/notifiche + preferenze | 🟡 |
+| Audit log | ✅ auditLog (0054 index) | ✅ audit-log.service | ✅ | ✅ /audit-log | ✅ viewer con filtri (I.4) | ✅ |
+| Analytics | ✅ (deriva da event data) | n/a | ✅ event-analytics, revenue-reconciliation | ✅ /event-analytics, /event-revenue | ✅ dashboard serata + confronto | ✅ |
 
 Legenda: ✅ presente e maturo · 🟡 presente ma parziale · 🔴 assente.
 
@@ -163,16 +178,16 @@ La struttura segue le priorità del tuo PDF (P0→P6), arricchita con le fasi mu
 
 | Fase | Macro-obiettivo | Priorità | Stato | Output |
 |---|---|---|---|---|
-| **F0** | Fondamenta tecniche stabili | P0 | ✅ 95% | API contracts, envelope, requestId, optimistic concurrency, RBAC base, schema solido |
-| **F1** | Core operativo serata: serate + tavoli + prenotazioni + live | P1 | ✅ 88% | Una serata gestibile dall'apertura alla chiusura, su web |
-| **F2** | Floorplan editor UI completo (**feature opzionale del piano premium**, l'admin disegna zone/bancone/dancefloor/decorazioni — **non i tavoli**, che li aggiunge il locale) | P4 (anticipato) | 🟡 40% | Admin può disegnare/pubblicare layout di sala, club li vede in piantina live; locali senza piantina usano comunque tutto il resto via `table_requests` |
-| **F3** | Ordini completa secondo spec 142 KB | P2 | 🟡 30% | Ordini serata stabili: stati, lock, budget, idempotenza, storico, bozza con TTL |
-| **F4** | Magazzino + OCR bolle (**post-serata**, **1 Bar di default** rinominabile + bar aggiuntivi opzionali) | P3 | 🔴 0% | Catalogo prodotti, scorta centrale + scorte bar, movimenti, OCR review, riordini — **niente integrazione real-time durante la serata** |
-| **F5** | Menù prodotti come entità | nuovo | 🔴 0% | Catalogo menù evento-scoped + collegamento a Ordini e Magazzino |
-| **F6** | Liste PR + Customer Area completate | P1.5 (recupero) | 🟡 70% | Liste serata-scoped, QR ingresso, Customer area con storico |
-| **F7** | Analytics + report + export | P5 | 🔴 0% | Dashboard serata, storico eventi, performance PR/zone, cambusa, magazzino, customer |
-| **F8** | Hardening: rate limit, audit viewer, idempotency keys, test E2E, security review | P6 | 🟡 30% | Pronti per traffico vero |
-| **F9** | PWA + release web v1.0 | nuovo | 🔴 5% | Webapp installabile, offline shell, signing dominio, monitoring |
+| **F0** | Fondamenta tecniche stabili | P0 | ✅ 98% | API contracts, envelope, requestId, optimistic concurrency, RBAC base, schema solido, rate limiting, idempotency keys, audit viewer |
+| **F1** | Core operativo serata: serate + tavoli + prenotazioni + live | P1 | ✅ 93% | Una serata gestibile dall'apertura alla chiusura, su web |
+| **F2** | Floorplan editor UI completo (**feature opzionale del piano premium**, l'admin disegna zone/bancone/dancefloor/decorazioni — **non i tavoli**, che li aggiunge il locale) | P4 (anticipato) | 🟡 45% | Admin può disegnare/pubblicare layout di sala, club li vede in piantina live; locali senza piantina usano comunque tutto il resto via `table_requests` |
+| **F3** | Ordini completa secondo spec 142 KB | P2 | ✅ 92% | Ordini serata stabili: stati, lock, budget, idempotenza, storico, bozza con TTL |
+| **F4** | Magazzino + OCR bolle (**post-serata**, **1 Bar di default** rinominabile + bar aggiuntivi opzionali) | P3 | 🟡 80% | Catalogo prodotti, scorta centrale + scorte bar, movimenti, OCR review, riordini — **niente integrazione real-time durante la serata** |
+| **F5** | Menù prodotti come entità | nuovo | 🟡 95% | Catalogo menù evento-scoped + collegamento a Ordini e Magazzino |
+| **F6** | Liste PR + Customer Area completate | P1.5 (recupero) | ✅ 90% | Liste serata-scoped, QR ingresso, Customer area con storico |
+| **F7** | Analytics + report + export | P5 | 🟡 40% | Dashboard serata, storico eventi, performance PR/zone, cambusa, magazzino, customer |
+| **F8** | Hardening: rate limit, audit viewer, idempotency keys, test E2E, security review | P6 | 🟡 70% | Pronti per traffico vero |
+| **F9** | PWA + release web v1.0 | nuovo | 🟡 65% | Webapp installabile, offline shell, signing dominio, monitoring |
 | **F10** | Desktop Electron Windows + macOS v1.0 | nuovo | 🔴 0% | `.exe` e `.dmg` firmati, auto-update, distribuzione |
 | **F11** | Mobile Expo iOS + Android v1.0 | nuovo | 🔴 15% | Build store-ready, App Store + Play Store live |
 | **F12** | Crescita: integrazioni POS, stampanti termiche, push notifications, white-label | futuro | 🔴 0% | Da definire dopo v1.0 |
@@ -227,7 +242,7 @@ Ogni sotto-roadmap include: stato corrente, deliverable per uscire dalla fase, t
 
 ### 6.B — Sotto-roadmap B: Core operativo serata (F1)
 
-**Stato:** ✅ 88% — manca il polish.
+**Stato:** ✅ 93% (agg. 3 lug 2026) — B.9 (sync multi-client SSE) e B.12 (calendario) ✅ chiusi; resta polish UX live.
 
 | # | Task | Stato |
 |---|---|---|
@@ -243,7 +258,7 @@ Ogni sotto-roadmap include: stato corrente, deliverable per uscire dalla fase, t
 | B.10 | Tavoli extra serata-specifici (`event_extra_tables`) — **schema in casa**, l'utente li può aggiungere "dentro la serata" senza sporcare il catalogo | 🟡 schema OK, gestione UI da completare |
 | B.10b | Campo PR (`prName`) sulla prenotazione, sulla live row e sull'extra table — **già implementato** (POST/PATCH lo accettano e il live lo propaga) | ✅ |
 | B.11 | UI dettaglio serata con 5 sezioni (panoramica, tavoli, ordini, liste, analytics) | 🟡 panoramica + tavoli OK, le altre da costruire dopo F3/F6/F7 |
-| B.12 | Calendar view serate | 🔴 |
+| B.12 | Calendar view serate | ✅ (vista mensile) |
 | B.13 | Archivio serate chiuse navigabile | 🟡 visibile in lista, manca filtro/ricerca |
 
 **Per chiudere F1:** ~4 settimane (B.9 multi-client sync è il blocco grosso, ~2 settimane da sole; B.10–B.13 sono polish UI).
@@ -262,7 +277,7 @@ Ogni sotto-roadmap include: stato corrente, deliverable per uscire dalla fase, t
 
 ### 6.D — Sotto-roadmap D: Ordini completa (F3)
 
-**Stato:** 🟡 30% — la spec di 142 KB esiste, l'implementazione è a livello di scheletro. Questa è la fase più rischiosa per stima tempi.
+**Stato:** ✅ ~92% (agg. 3 lug 2026) — modulo sostanzialmente completo: composer unico Serate+Ordini, walk-in, ciclo vita stati, lista ordini per tavolo, storico + chiusura serata, optimistic UI + coda FIFO, idempotency keys (0061). Le righe sottostanti sono la **pianificazione originale (storica)**: la maggior parte è fatta. Restano: budget enforcement avanzato, notifiche real-time cameriere↔cambusa via SSE, coverage edge case.
 
 Riferimento: `cambusa-spec.md` §1–9.
 
@@ -287,7 +302,7 @@ Riferimento: `cambusa-spec.md` §1–9.
 
 ### 6.E — Sotto-roadmap E: Magazzino + OCR bolle (F4)
 
-**Stato:** 🔴 0%. Tutto da costruire.
+**Stato:** ✅ ~95% Magazzino / 🟡 ~55% OCR (agg. 3 lug 2026) — Magazzino operativo con 8 sezioni (Catalogo, Zone, Stock, Categorie, Litraggi, Movimenti, Alert soglia, Report), magazzino centrale, trasferimenti, storico movimenti, rettifiche, CSV Excel-IT (migration 0044-0057). OCR bolle legge U.M./pack/volume/prezzo con badge confidence, in attesa di calibrazione su bolle reali. Le righe sottostanti sono la **pianificazione originale (storica)**.
 
 **Decisioni di prodotto fissate:**
 - **Default: 1 solo Bar** per locale, già creato all'attivazione del modulo.
@@ -317,7 +332,7 @@ Riferimento: `cambusa-spec.md` §1–9.
 
 ### 6.F — Sotto-roadmap F: Menù prodotti come entità (F5)
 
-**Stato:** 🔴 0%. Modulo trasversale che serve a Ordini e Magazzino: per pulizia logica andrebbe fatto **prima** che Ordini entri in produzione, ma può essere bypassato in MVP con prodotti hardcoded per evento.
+**Stato:** ✅ ~95% (agg. 3 lug 2026) — implementato come **multi-menù Modello B** (migration 0052 `menus` + `menu_items`), 1 menù attivo per tenant, prezzo solo da menu_items, composer ordini filtra il menù attivo. Le righe sottostanti sono la **pianificazione originale (storica)**.
 
 | # | Task | Stato | Stima |
 |---|---|---|---|
@@ -333,7 +348,7 @@ Riferimento: `cambusa-spec.md` §1–9.
 
 ### 6.G — Sotto-roadmap G: Liste PR + Customer Area (F6)
 
-**Stato:** 🟡 70%. Manca polish + step 9 (one-list-per-event).
+**Stato:** ✅ ~90% (agg. 3 lug 2026) — gestione staff completa, QR ingresso + scan da fotocamera in cassa (F6, migration 0053). Restano: one-list-per-event (step 9), storico ingressi customer.
 
 | # | Task | Stato |
 |---|---|---|
@@ -353,7 +368,7 @@ Riferimento: `cambusa-spec.md` §1–9.
 
 ### 6.H — Sotto-roadmap H: Analytics + Report (F7)
 
-**Stato:** 🔴 0%. Va dopo F3/F4/F6: senza dati, le analytics sono numeri inventati.
+**Stato:** 🟡 ~40% (agg. 3 lug 2026) — dashboard serata v1 (F7), export CSV serata (H.7), confronto multi-serata (H.2), riconciliazione incassi già in casa. Restano: performance PR/zone/tavolo, ordini/magazzino stats, filtri salvati.
 
 | # | Task | Stato | Stima |
 |---|---|---|---|
@@ -372,7 +387,7 @@ Riferimento: `cambusa-spec.md` §1–9.
 
 ### 6.I — Sotto-roadmap I: Hardening, Sicurezza, Test (F8)
 
-**Stato:** 🟡 30%. Trasversale, deve correre in parallelo alle altre fasi e fare uno sprint dedicato prima di ogni rilascio store.
+**Stato:** 🟡 ~70% (agg. 3 lug 2026) — rate limiting (I.1), idempotency keys (0061), audit log viewer (I.4), auth hardening (0058), dispositivi cassa + PIN operatori (0059) già fatti. Restano: test E2E (Playwright), security review formale, monitoring/alerting, performance profiling.
 
 | # | Task | Stato |
 |---|---|---|
@@ -395,7 +410,7 @@ Riferimento: `cambusa-spec.md` §1–9.
 
 ### 6.J — Sotto-roadmap J: PWA + Release web v1.0 (F9)
 
-**Stato:** 🔴 5%. Conversione in PWA + tutte le robe non-tecniche del go-live.
+**Stato:** 🟡 ~65% (agg. 3 lug 2026) — manifest, service worker, offline shell, install prompt, push notifications (Web Push VAPID, 0060) già in casa. Restano: performance budget, dominio + SSL + CDN, cookie banner, status page pubblica.
 
 | # | Task | Stato | Stima |
 |---|---|---|---|
@@ -581,7 +596,7 @@ Un modulo è considerato chiuso quando:
 
 ## Appendice — File chiave del repo (per chi vuole entrare nel codice)
 
-- **Roadmap interna autorevole:** `docs/IMPLEMENTATION_ROADMAP.md`
+- **Roadmap interna autorevole:** questo file (`Tavo_Roadmap_Master.md` + `.docx`) — unica fonte di verità dal 3 lug 2026
 - **Spec Ordini:** `cambusa-spec.md`
 - **Spec sistema:** `docs/TAVO_SYSTEM_SPEC.md`
 - **ADR live → reservation sync:** `docs/adr-live-to-reservation-sync-policy.md`
@@ -597,7 +612,7 @@ Un modulo è considerato chiuso quando:
 
 ## Update sprint — 2026-05-15 (Step 14)
 
-Sprint trasversale che ridisegna tutte le aree autenticate, rinomina il modulo Ordini (ex-Cambusa), introduce regola "1 sera/giorno" e pattern UI condivisi. Vedi `docs/IMPLEMENTATION_ROADMAP.md` §Step 14 per dettagli implementativi.
+Sprint trasversale che ridisegna tutte le aree autenticate, rinomina il modulo Ordini (ex-Cambusa), introduce regola "1 sera/giorno" e pattern UI condivisi. Dettagli implementativi dello Step 14 recuperabili dalla history git (ex `docs/IMPLEMENTATION_ROADMAP.md`, rimosso il 3 lug 2026).
 
 ### Cambiamenti operativi rilevanti
 

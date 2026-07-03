@@ -5,8 +5,10 @@ import type { TableReservation } from "@/db/schema";
  *
  * - **HISTORICAL**: `integrityState === INVALID` — row stays in DB for audit; must not affect
  *   availability, live sync, or operational counts.
- * - **CANCELLED**: structurally valid reservation with business status cancelled.
- * - **ACTIVE**: valid + not cancelled — the only bucket allowed to block tables or sync to live.
+ * - **CANCELLED**: structurally valid reservation that is no longer operative — business status
+ *   `CANCELLED` (annullata) or `NO_SHOW` (mancata presentazione). Entrambe rilasciano il tavolo e
+ *   non bloccano nulla; la distinzione no-show vs annullata resta su `status` (display/analytics).
+ * - **ACTIVE**: valid + RESERVED/SEATED — the only bucket allowed to block tables or sync to live.
  */
 export type ReservationOperationalMatter = "ACTIVE" | "CANCELLED" | "HISTORICAL";
 
@@ -19,7 +21,7 @@ export function deriveReservationOperationalMatter(
   reservationStatus: TableReservation["status"]
 ): ReservationOperationalMatter {
   if (integrityState === "INVALID") return "HISTORICAL";
-  if (reservationStatus === "CANCELLED") return "CANCELLED";
+  if (reservationStatus === "CANCELLED" || reservationStatus === "NO_SHOW") return "CANCELLED";
   return "ACTIVE";
 }
 

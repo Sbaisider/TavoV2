@@ -1,6 +1,7 @@
 import { db } from "@/db";
-import { eventOrderItems, stockLoadItems } from "@/db/schema";
+import { auditLog, eventOrderItems, stockLoadItems } from "@/db/schema";
 import { eq } from "drizzle-orm";
+import { randomUUID } from "crypto";
 import * as productsRepo from "@/repos/products.repo";
 import * as productCategoriesRepo from "@/repos/product-categories.repo";
 import type { Product } from "@/db/schema";
@@ -178,7 +179,8 @@ export type CreateProductPayload = {
 
 export async function createProduct(
   tenantId: string,
-  payload: CreateProductPayload
+  payload: CreateProductPayload,
+  actorUserId: string
 ): Promise<{ ok: true; data: Product } | { ok: false; code: ProductErrorCode; message: string }> {
   const nameV = validateName(payload.name);
   if (!nameV.ok) return { ok: false, code: PRODUCT_ERROR_CODES.BAD_REQUEST, message: nameV.message };
@@ -241,6 +243,29 @@ export async function createProduct(
     // Estremamente improbabile, ma per safety di tipo
     return { ok: false, code: PRODUCT_ERROR_CODES.NOT_FOUND, message: "Prodotto non recuperabile dopo creazione" };
   }
+
+  // Audit best-effort: non blocca mai la creazione.
+  try {
+    await db.insert(auditLog).values({
+      id: randomUUID(),
+      tenantId,
+      actorUserId,
+      action: "product.created",
+      entityType: "product",
+      entityId: created.id,
+      metaJson: JSON.stringify({
+        name: created.name,
+        category: created.category,
+        defaultPriceCents: created.defaultPriceCents,
+        packSize: created.packSize,
+        menuVisible: created.menuVisible,
+      }),
+      createdAt: new Date().toISOString(),
+    });
+  } catch (err) {
+    console.warn("[auditLog] product.created failed (best-effort)", err);
+  }
+
   return { ok: true, data: created };
 }
 
@@ -271,7 +296,8 @@ export async function setProductImage(
 export async function updateProduct(
   tenantId: string,
   id: string,
-  payload: UpdateProductPayload
+  payload: UpdateProductPayload,
+  actorUserId: string
 ): Promise<{ ok: true; data: Product } | { ok: false; code: ProductErrorCode; message: string }> {
   const existing = await productsRepo.getByIdAndTenant(id, tenantId);
   if (!existing) {
@@ -346,6 +372,32 @@ export async function updateProduct(
   if (!updated) {
     return { ok: false, code: PRODUCT_ERROR_CODES.NOT_FOUND, message: "Prodotto non recuperabile dopo update" };
   }
+
+  // Audit best-effort: salta se la patch è vuota (nessuna modifica reale).
+  const changedFields = Object.keys(patch);
+  if (changedFields.length > 0) {
+    try {
+      const before: Record<string, unknown> = {};
+      const after: Record<string, unknown> = {};
+      for (const k of changedFields) {
+        before[k] = (existing as Record<string, unknown>)[k];
+        after[k] = (updated as Record<string, unknown>)[k];
+      }
+      await db.insert(auditLog).values({
+        id: randomUUID(),
+        tenantId,
+        actorUserId,
+        action: "product.updated",
+        entityType: "product",
+        entityId: id,
+        metaJson: JSON.stringify({ changedFields, before, after }),
+        createdAt: new Date().toISOString(),
+      });
+    } catch (err) {
+      console.warn("[auditLog] product.updated failed (best-effort)", err);
+    }
+  }
+
   return { ok: true, data: updated };
 }
 
@@ -377,7 +429,8 @@ export async function setMenuVisibility(
 
 export async function archiveProduct(
   tenantId: string,
-  id: string
+  id: string,
+  actorUserId: string
 ): Promise<{ ok: true; data: Product } | { ok: false; code: ProductErrorCode; message: string }> {
   const existing = await productsRepo.getByIdAndTenant(id, tenantId);
   if (!existing) {
@@ -390,6 +443,23 @@ export async function archiveProduct(
   await productsRepo.setActive(id, tenantId, false, now);
   const updated = await productsRepo.getByIdAndTenant(id, tenantId);
   if (!updated) return { ok: false, code: PRODUCT_ERROR_CODES.NOT_FOUND, message: "Prodotto non recuperabile" };
+
+  // Audit best-effort: solo su archiviazione effettiva (no-op idempotente già escluso sopra).
+  try {
+    await db.insert(auditLog).values({
+      id: randomUUID(),
+      tenantId,
+      actorUserId,
+      action: "product.archived",
+      entityType: "product",
+      entityId: id,
+      metaJson: JSON.stringify({ name: existing.name, category: existing.category }),
+      createdAt: new Date().toISOString(),
+    });
+  } catch (err) {
+    console.warn("[auditLog] product.archived failed (best-effort)", err);
+  }
+
   return { ok: true, data: updated };
 }
 

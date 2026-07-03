@@ -5,6 +5,8 @@ import { requireAuth } from "@/lib/auth";
 import { requireMembership, requireApproverRole } from "@/lib/rbac";
 import * as tenantsRepo from "@/repos/tenants.repo";
 import { checkinByCode } from "@/services/pr.service";
+import { withApiErrorHandling } from "@/lib/api-handler";
+import { withIdempotency } from "@/lib/idempotency";
 
 /**
  * POST /api/club/[clubSlug]/pr-checkin  body: { code }
@@ -12,11 +14,13 @@ import { checkinByCode } from "@/services/pr.service";
  * Check-in in cassa tramite codice ingresso (digitato o letto dal QR con
  * lettore-tastiera). Solo ruoli approver. Risposta ok include nome/pax/lista
  * per conferma visiva immediata in cassa.
+ *
+ * Idempotenza (H2): con header `Idempotency-Key` un doppio scan/click dello stesso
+ * codice restituisce la prima risposta invece di rieseguire il check-in.
  */
-export async function POST(
-  request: NextRequest,
-  { params }: { params: Promise<{ clubSlug: string }> }
-) {
+export const POST = withApiErrorHandling(
+  "pr-checkin",
+  async (request: NextRequest, { params }: { params: Promise<{ clubSlug: string }> }) => {
   const { clubSlug } = await params;
   const requestId = getOrCreateRequestId(request.headers);
 
@@ -42,18 +46,31 @@ export async function POST(
   }
 
   const body = (await request.json().catch(() => null)) as { code?: string } | null;
-  if (!body?.code?.trim()) {
+  const code = body?.code?.trim();
+  if (!code) {
     return NextResponse.json(jsonErrorStructured("BAD_REQUEST", "Codice obbligatorio", requestId), {
       status: 400,
     });
   }
 
-  const result = await checkinByCode(userId, tenant.id, body.code);
-  if (!result.ok) {
-    const status = result.code === "NOT_FOUND" ? 404 : 409;
-    return NextResponse.json(jsonErrorStructured(result.code, result.message, requestId), {
-      status,
-    });
+  return withIdempotency(
+    request,
+    { scope: "pr-checkin", tenantId: tenant.id, userId, requestId, bodyForHash: { code } },
+    async () => {
+      const result = await checkinByCode(userId, tenant.id, code, ctx.membership.scope);
+      if (!result.ok) {
+        const status =
+          result.code === "NOT_FOUND"
+            ? 404
+            : result.code === "LOCATION_SCOPE_FORBIDDEN"
+              ? 403
+              : 409;
+        return NextResponse.json(jsonErrorStructured(result.code, result.message, requestId), {
+          status,
+        });
+      }
+      return NextResponse.json(jsonSuccess({ entry: result.entry }, requestId));
+    }
+  );
   }
-  return NextResponse.json(jsonSuccess({ entry: result.entry }, requestId));
-}
+);

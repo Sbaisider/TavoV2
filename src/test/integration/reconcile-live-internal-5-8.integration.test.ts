@@ -24,7 +24,7 @@ describe("Task 5.8 — reconcile live internal (no useless bump)", () => {
       eventId: fx.eventOpenId,
       guestName: "ReconcileNoBump",
       pax: 3,
-    });
+    }, "audit-actor-test");
     expect(created.ok).toBe(true);
     if (!created.ok) return;
 

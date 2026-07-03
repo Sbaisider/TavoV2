@@ -27,7 +27,7 @@ describe("Task 5.5 — live table no-op write (integration)", () => {
       eventId: fx.eventOpenId,
       guestName: "NoOp",
       pax: 5,
-    });
+    }, "audit-actor-test");
     expect(created.ok).toBe(true);
     if (!created.ok) return;
 
@@ -54,7 +54,7 @@ describe("Task 5.5 — live table no-op write (integration)", () => {
       venueTableId: fx.venueTableAId,
       eventId: fx.eventOpenId,
       pax: 3,
-    });
+    }, "audit-actor-test");
     expect(created.ok).toBe(true);
     if (!created.ok) return;
 
@@ -81,7 +81,7 @@ describe("Task 5.5 — live table no-op write (integration)", () => {
       venueTableId: fx.venueTableAId,
       eventId: fx.eventOpenId,
       pax: 1,
-    });
+    }, "audit-actor-test");
     expect(created.ok).toBe(true);
     if (!created.ok) return;
 
@@ -108,7 +108,7 @@ describe("Task 5.5 — live table no-op write (integration)", () => {
       venueTableId: fx.venueTableAId,
       eventId: fx.eventOpenId,
       pax: 2,
-    });
+    }, "audit-actor-test");
     expect(created.ok).toBe(true);
     if (!created.ok) return;
 

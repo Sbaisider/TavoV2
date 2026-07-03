@@ -24,8 +24,15 @@ import { TableOrdersListModal } from "@/components/orders/TableOrdersListModal";
 function reservationStatusLabel(status: string): string {
   if (status === "RESERVED") return "Prenotato";
   if (status === "SEATED") return "Arrivato";
+  if (status === "NO_SHOW") return "No-show";
+  if (status === "CANCELLED") return "Annullata";
   if (status === "FREE") return "Libero";
   return status;
+}
+
+/** Etichetta del badge "non operativa" che distingue no-show da annullata (matter è CANCELLED per entrambi). */
+function nonOperativeCancelledLabel(status: string): string {
+  return status === "NO_SHOW" ? "No-show — non operativa" : "Annullata — non operativa";
 }
 
 const elencoIconSvgProps = {
@@ -420,6 +427,50 @@ export function EventTavoliSection({
     }
   }
 
+  /** T3 — marca l'intero cover come incassato (paxPaid tutti true) via guard ottimistica. */
+  async function handleMarkReservationPaid(r: Reservation) {
+    setActionError(null);
+    if (!window.confirm("Segnare l'intero cover come incassato per questa prenotazione?")) {
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const res = await fetch(
+        `/api/club/${encodeURIComponent(clubSlug)}/reservations/${encodeURIComponent(r.id)}/mark-paid`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "same-origin",
+          body: JSON.stringify({ expectedUpdatedAt: r.updatedAt }),
+        }
+      );
+      const data = await res.json();
+      if (data?.ok) {
+        const updated = data.data as { paxPaidJson?: string | null; updatedAt: string };
+        setReservations((prev) =>
+          prev.map((x) =>
+            x.id === r.id
+              ? { ...x, paxPaidJson: updated.paxPaidJson ?? x.paxPaidJson, updatedAt: updated.updatedAt }
+              : x
+          )
+        );
+        notifyLiveSync();
+        router.refresh();
+        return;
+      }
+      const err = data?.error;
+      const msg =
+        typeof err === "object" && err?.message
+          ? err.message
+          : typeof err === "string"
+            ? err
+            : "Errore nel segnare il pagamento";
+      setActionError(msg);
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
   function renderReservationRow(r: Reservation) {
     const paySummary = formatPaxPaymentsSummary(r.paxPaymentJson, r.pax);
     const paidFragment =
@@ -575,7 +626,7 @@ export function EventTavoliSection({
                         )}
                         {r.operationalMatter === "CANCELLED" && (
                           <span className={cardStyles.warnLine} style={{ color: "var(--muted)" }}>
-                            operationalMatter CANCELLED — non operativa
+                            {nonOperativeCancelledLabel(r.status)}
                           </span>
                         )}
                       </div>
@@ -663,7 +714,7 @@ export function EventTavoliSection({
                       )}
                       {r.operationalMatter === "CANCELLED" && (
                         <span className={cardStyles.warnLine} style={{ color: "var(--muted)" }}>
-                          operationalMatter CANCELLED — non operativa
+                          {nonOperativeCancelledLabel(r.status)}
                         </span>
                       )}
                     </>
@@ -697,8 +748,27 @@ export function EventTavoliSection({
                     })()}
                   </button>
                 ) : null}
+                {/* T2 — ricevuta PDF del cover (read-only). Download via Content-Disposition. */}
+                <a
+                  className={`btn small ${serateDash.actNeutral}`}
+                  href={`/api/club/${encodeURIComponent(clubSlug)}/reservations/${encodeURIComponent(r.id)}/receipt`}
+                  download
+                >
+                  Ricevuta
+                </a>
                 {canManage ? (
                   <>
+                    {/* T3 — segna l'intero cover come incassato (solo serata aperta). */}
+                    {r.operationalMatter === "ACTIVE" && serataIsOpen && (
+                      <button
+                        type="button"
+                        className={`btn small ${serateDash.actNeutral}`}
+                        onClick={() => void handleMarkReservationPaid(r)}
+                        disabled={submitting}
+                      >
+                        Segna pagato
+                      </button>
+                    )}
                     {r.operationalMatter === "ACTIVE" && (
                       <button
                         type="button"

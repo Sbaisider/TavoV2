@@ -1,6 +1,6 @@
 import { db } from "@/db";
 import { events } from "@/db/schema";
-import { eq, and, sql, ne, desc } from "drizzle-orm";
+import { eq, and, desc } from "drizzle-orm";
 import type { Event } from "@/db/schema";
 
 export type EventStatus = Event["status"];
@@ -50,29 +50,6 @@ export async function deleteById(id: string): Promise<void> {
   await db.delete(events).where(eq(events.id, id));
 }
 
-export async function countOpenByTenantId(tenantId: string): Promise<number> {
-  const result = await db
-    .select({ count: sql<number>`count(*)` })
-    .from(events)
-    .where(and(eq(events.tenantId, tenantId), eq(events.status, "open")));
-  return Number(result[0]?.count ?? 0);
-}
-
-/** Count open events for tenant excluding one event (e.g. the one we're transitioning to open). */
-export async function countOpenByTenantIdExcluding(tenantId: string, excludeEventId: string): Promise<number> {
-  const result = await db
-    .select({ count: sql<number>`count(*)` })
-    .from(events)
-    .where(
-      and(
-        eq(events.tenantId, tenantId),
-        eq(events.status, "open"),
-        ne(events.id, excludeEventId)
-      )
-    );
-  return Number(result[0]?.count ?? 0);
-}
-
 /** Return the one open event for the tenant, or null. Used by active-event resolver and live modules. */
 export async function findOpenByTenantId(tenantId: string): Promise<Event | null> {
   const row = await db.query.events.findFirst({
@@ -110,17 +87,4 @@ export async function findPreferredReadableEventByTenantId(
     orderBy: desc(events.dateStart),
   });
   return closed ?? null;
-}
-
-/** Return the id of one open event for the tenant (excluding excludeEventId), or null. */
-export async function findOneOpenEventIdExcluding(tenantId: string, excludeEventId: string): Promise<string | null> {
-  const row = await db.query.events.findFirst({
-    where: and(
-      eq(events.tenantId, tenantId),
-      eq(events.status, "open"),
-      ne(events.id, excludeEventId)
-    ),
-    columns: { id: true },
-  });
-  return row?.id ?? null;
 }

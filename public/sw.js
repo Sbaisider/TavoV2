@@ -79,3 +79,54 @@ self.addEventListener("fetch", (event) => {
     );
   }
 });
+
+// --- Web Push (N3) ---
+// Payload atteso dal server (lib/push + notifications.service):
+//   { type, title, body?, url?, tag? }
+self.addEventListener("push", (event) => {
+  let data = {};
+  try {
+    data = event.data ? event.data.json() : {};
+  } catch {
+    data = { title: event.data ? event.data.text() : "" };
+  }
+
+  const title = data.title || "Tavò";
+  const options = {
+    body: data.body || "",
+    icon: "/brand/icon-192.png",
+    badge: "/brand/icon-192.png",
+    tag: data.tag || undefined,
+    // Coalescing: una notifica con lo stesso tag rimpiazza la precedente.
+    renotify: Boolean(data.tag),
+    data: { url: data.url || "/app" },
+  };
+
+  event.waitUntil(
+    self.registration.showNotification(title, options).catch((err) => {
+      console.error("[push] showNotification fallita:", err);
+    })
+  );
+});
+
+// --- Click sulla notifica (N4): apri/foca l'URL ---
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const raw = event.notification.data && event.notification.data.url;
+  const target = (typeof raw === "string" && raw.trim()) || "/app";
+  const targetUrl = new URL(target, self.location.origin);
+
+  event.waitUntil(
+    self.clients
+      .matchAll({ type: "window", includeUncontrolled: true })
+      .then((clientList) => {
+        for (const client of clientList) {
+          const clientUrl = new URL(client.url);
+          if (clientUrl.pathname === targetUrl.pathname && "focus" in client) {
+            return client.focus();
+          }
+        }
+        return self.clients.openWindow(targetUrl.href);
+      })
+  );
+});

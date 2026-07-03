@@ -43,6 +43,14 @@ const SALT_ROUNDS = 10;
  */
 const OAUTH_ONLY_PASSWORD_HASH = "oauth-only:noop";
 
+/** Periodo TOTP standard (secondi). Allineato al default otplib. */
+const TOTP_PERIOD_SEC = 30;
+
+/** Timestep TOTP corrente (epoch/period), per anti-replay (users.last_totp_step). */
+function currentTotpStep(): number {
+  return Math.floor(Date.now() / 1000 / TOTP_PERIOD_SEC);
+}
+
 export const AuthErrorCode = {
   EMAIL_EXISTS: "EMAIL_EXISTS",
   INVALID_CREDENTIALS: "INVALID_CREDENTIALS",
@@ -98,7 +106,7 @@ export type RegisterResult = {
   status: "PENDING_EMAIL_VERIFICATION";
 };
 
-export async function register(input: z.infer<typeof registerSchema>): Promise<RegisterResult> {
+export async function register(input: z.input<typeof registerSchema>): Promise<RegisterResult> {
   const parsed = registerSchema.safeParse(input);
   if (!parsed.success) {
     const first = parsed.error.flatten().fieldErrors;
@@ -165,7 +173,7 @@ export type LoginResult =
       challengeId: string;
     };
 
-export async function login(input: z.infer<typeof loginSchema>): Promise<LoginResult> {
+export async function login(input: z.input<typeof loginSchema>): Promise<LoginResult> {
   const parsed = loginSchema.safeParse(input);
   if (!parsed.success) {
     const first = parsed.error.flatten().fieldErrors;
@@ -262,9 +270,11 @@ export async function login(input: z.infer<typeof loginSchema>): Promise<LoginRe
       expiresAt,
       consumedAt: null,
       createdAt: now,
+      // rememberMe + method propagati allo step 2FA: il cookie viene emesso solo
+      // dopo verify2fa, che li rilegge dal challenge (durata cookie + login_history).
+      rememberMe,
+      method: "password",
     });
-    // NB: rememberMe non e' propagato al flusso 2FA (il challenge non ha campo
-    // dedicato). I user con 2FA mantengono sessione default 7gg.
     return { twoFactorRequired: true as const, challengeId };
   }
 
@@ -302,8 +312,13 @@ export type Verify2FAResult = {
   role: string;
   sessionToken: string;
   redirectTo: string;
-  /** Quale metodo e' stato usato per superare il 2FA — utile per recordLogin dalla route. */
-  method: "password" | "recovery_code";
+  /**
+   * Metodo da registrare in login_history: il metodo iniziale del challenge
+   * ('password' | 'oauth_*'), oppure 'recovery_code' se è stato usato un codice di backup.
+   */
+  method: LoginMethod;
+  /** "Ricordami" propagato dal login originale: la route sceglie la durata cookie. */
+  rememberMe: boolean;
 };
 
 const verify2faSchema = z
@@ -341,8 +356,9 @@ export async function verify2fa(input: z.infer<typeof verify2faSchema>): Promise
     throw new AuthError(AuthErrorCode.TWO_FACTOR_INVALID, "Configurazione 2FA non valida.");
   }
 
-  // Branch: recovery code (fallback) o TOTP standard?
-  let methodUsed: "password" | "recovery_code" = "password";
+  // Branch: recovery code (fallback) o TOTP standard? Il metodo iniziale (password /
+  // oauth_*) arriva dal challenge; un codice di backup lo sovrascrive a recovery_code.
+  let methodUsed: LoginMethod = (challenge.method as LoginMethod | null) || "password";
   if (recoveryCode) {
     const ok = await useRecoveryCode(user.id, recoveryCode);
     if (!ok) {
@@ -359,24 +375,36 @@ export async function verify2fa(input: z.infer<typeof verify2faSchema>): Promise
     } catch {
       throw new AuthError(AuthErrorCode.TWO_FACTOR_INVALID, "Configurazione 2FA non valida.");
     }
-    const result = await verify({ token: code, secret });
+    // Anti-replay: rifiuta i codici di uno step <= ultimo step consumato (no riuso
+    // dello stesso codice nei 30s). epochTolerance resta 0 (solo step corrente).
+    const result = await verify({
+      token: code,
+      secret,
+      afterTimeStep: user.lastTotpStep ?? undefined,
+    });
     if (!result.valid) {
       throw new AuthError(AuthErrorCode.TWO_FACTOR_INVALID, "Codice non valido.");
     }
+    await usersRepo.setLastTotpStep(user.id, currentTotpStep());
   }
 
   await authChallengesRepo.consumeChallenge(challengeId);
   await usersRepo.resetFailedLoginAndSetLastLogin(user.id);
 
+  const rememberMe = Boolean(challenge.rememberMe);
+
   const isAdmin = await platformAdminsRepo.isPlatformAdmin(user.id);
   if (isAdmin) {
-    const sessionToken = await createSessionToken({
-      uid: user.id,
-      email: user.email,
-      name: user.displayName,
-      tenantId: "system",
-      role: "admin",
-    });
+    const sessionToken = await createSessionToken(
+      {
+        uid: user.id,
+        email: user.email,
+        name: user.displayName,
+        tenantId: "system",
+        role: "admin",
+      },
+      { rememberMe }
+    );
     return {
       user: { id: user.id, email: user.email, displayName: user.displayName },
       tenant: { id: "system", name: "Admin", slug: "admin", type: "club" },
@@ -384,6 +412,7 @@ export async function verify2fa(input: z.infer<typeof verify2faSchema>): Promise
       sessionToken,
       redirectTo: "/app/admin",
       method: methodUsed,
+      rememberMe,
     };
   }
 
@@ -397,13 +426,16 @@ export async function verify2fa(input: z.infer<typeof verify2faSchema>): Promise
   const chosen = tenantsWithMembership[0];
 
   if (membershipsList.length === 0 || !chosen || !chosen.tenant) {
-    const sessionToken = await createSessionToken({
-      uid: user.id,
-      email: user.email,
-      name: user.displayName,
-      tenantId: "system",
-      role: "customer",
-    });
+    const sessionToken = await createSessionToken(
+      {
+        uid: user.id,
+        email: user.email,
+        name: user.displayName,
+        tenantId: "system",
+        role: "customer",
+      },
+      { rememberMe }
+    );
     return {
       user: { id: user.id, email: user.email, displayName: user.displayName },
       tenant: { id: "system", name: "Customer", slug: "customer", type: "personal" },
@@ -411,17 +443,21 @@ export async function verify2fa(input: z.infer<typeof verify2faSchema>): Promise
       sessionToken,
       redirectTo: "/app",
       method: methodUsed,
+      rememberMe,
     };
   }
 
   const tenant = chosen.tenant;
-  const sessionToken = await createSessionToken({
-    uid: user.id,
-    email: user.email,
-    name: user.displayName,
-    tenantId: tenant.id,
-    role: chosen.role,
-  });
+  const sessionToken = await createSessionToken(
+    {
+      uid: user.id,
+      email: user.email,
+      name: user.displayName,
+      tenantId: tenant.id,
+      role: chosen.role,
+    },
+    { rememberMe }
+  );
 
   return {
     user: { id: user.id, email: user.email, displayName: user.displayName },
@@ -435,6 +471,7 @@ export async function verify2fa(input: z.infer<typeof verify2faSchema>): Promise
     sessionToken,
     redirectTo: "/app",
     method: methodUsed,
+    rememberMe,
   };
 }
 
@@ -729,9 +766,10 @@ export async function twoFAEnable(userId: string, code: string): Promise<void> {
   } catch {
     throw new AuthError(AuthErrorCode.TWO_FACTOR_INVALID, "Configurazione non valida.");
   }
-  const result = await verify({ token: code, secret });
+  const result = await verify({ token: code, secret, afterTimeStep: user.lastTotpStep ?? undefined });
   if (!result.valid) throw new AuthError(AuthErrorCode.TWO_FACTOR_INVALID, "Codice non valido.");
   await usersRepo.setTotpEnabled(userId, true);
+  await usersRepo.setLastTotpStep(userId, currentTotpStep());
   await recordAuthEvent(userId, "auth.2fa_enabled");
 }
 
@@ -746,9 +784,11 @@ export async function twoFADisable(userId: string, code: string): Promise<void> 
   } catch {
     throw new AuthError(AuthErrorCode.TWO_FACTOR_INVALID, "Configurazione non valida.");
   }
-  const result = await verify({ token: code, secret });
+  const result = await verify({ token: code, secret, afterTimeStep: user.lastTotpStep ?? undefined });
   if (!result.valid) throw new AuthError(AuthErrorCode.TWO_FACTOR_INVALID, "Codice non valido.");
   await usersRepo.setTotpEnabled(userId, false);
+  // Disabilitare 2FA invalida i codici di backup: non devono restare utilizzabili.
+  await recoveryCodesRepo.deleteAllForUser(userId);
   await recordAuthEvent(userId, "auth.2fa_disabled");
 }
 
@@ -778,8 +818,18 @@ export type OAuthLoginInput = {
   name: string | null;
 };
 
-export async function oauthLogin(input: OAuthLoginInput): Promise<LoginResult> {
+const OAUTH_LOGIN_METHOD: Record<OAuthProvider, LoginMethod> = {
+  google: "oauth_google",
+  apple: "oauth_apple",
+  microsoft: "oauth_microsoft",
+};
+
+export async function oauthLogin(
+  input: OAuthLoginInput,
+  opts?: { rememberMe?: boolean }
+): Promise<LoginResult> {
   const { provider, providerAccountId, email, emailVerified, name } = input;
+  const buildOpts = { rememberMe: opts?.rememberMe ?? false, method: OAUTH_LOGIN_METHOD[provider] };
 
   // Step 1: utente gia' linkato a questo account OAuth?
   const existingLink = await oauthAccountsRepo.findByProviderAndSub(provider, providerAccountId);
@@ -793,7 +843,7 @@ export async function oauthLogin(input: OAuthLoginInput): Promise<LoginResult> {
       throw new AuthError(AuthErrorCode.INVALID_CREDENTIALS, "Account disabilitato");
     }
     await oauthAccountsRepo.touchLastUsed(existingLink.id, Date.now());
-    return buildLoginResultForUser(user.id);
+    return buildLoginResultForUser(user.id, buildOpts);
   }
 
   // Step 2: serve l'email del provider per fare il match o creare l'utente.
@@ -832,7 +882,7 @@ export async function oauthLogin(input: OAuthLoginInput): Promise<LoginResult> {
       lastUsedAt: now,
     });
     await recordAuthEvent(userByEmail.id, "auth.oauth_linked", { provider });
-    return buildLoginResultForUser(userByEmail.id);
+    return buildLoginResultForUser(userByEmail.id, buildOpts);
   }
 
   // Step 2b: user esistente NON verificato → blocco esplicito
@@ -871,7 +921,7 @@ export async function oauthLogin(input: OAuthLoginInput): Promise<LoginResult> {
   });
   await recordAuthEvent(newUserId, "auth.oauth_linked", { provider, firstSignup: true });
 
-  return buildLoginResultForUser(newUserId);
+  return buildLoginResultForUser(newUserId, buildOpts);
 }
 
 /**
@@ -881,7 +931,11 @@ export async function oauthLogin(input: OAuthLoginInput): Promise<LoginResult> {
  * NOTA: NON fa il password check. Va chiamato solo dopo aver gia' verificato
  * l'autenticazione con altro mezzo.
  */
-async function buildLoginResultForUser(userId: string): Promise<LoginResult> {
+async function buildLoginResultForUser(
+  userId: string,
+  opts?: { rememberMe?: boolean; method?: LoginMethod }
+): Promise<LoginResult> {
+  const rememberMe = opts?.rememberMe ?? false;
   const user = await usersRepo.findById(userId);
   if (!user) throw new AuthError(AuthErrorCode.INVALID_CREDENTIALS, "Utente non trovato");
   if (user.disabledAt) throw new AuthError(AuthErrorCode.INVALID_CREDENTIALS, "Account disabilitato");
@@ -889,23 +943,29 @@ async function buildLoginResultForUser(userId: string): Promise<LoginResult> {
   const isAdmin = await platformAdminsRepo.isPlatformAdmin(user.id);
   if (isAdmin) {
     await usersRepo.resetFailedLoginAndSetLastLogin(user.id);
-    const sessionToken = await createSessionToken({
-      uid: user.id,
-      email: user.email,
-      name: user.displayName,
-      tenantId: "system",
-      role: "admin",
-    });
+    const sessionToken = await createSessionToken(
+      {
+        uid: user.id,
+        email: user.email,
+        name: user.displayName,
+        tenantId: "system",
+        role: "admin",
+      },
+      { rememberMe }
+    );
     return {
       user: { id: user.id, email: user.email, displayName: user.displayName },
       tenant: { id: "system", name: "Admin", slug: "admin", type: "club" },
       role: "admin",
       sessionToken,
       redirectTo: "/app/admin",
+      rememberMe,
     };
   }
 
   // Se 2FA attivo, emette challenge anche su OAuth (defense-in-depth).
+  // rememberMe + method propagati al challenge: verify2fa li rilegge per la
+  // durata cookie e per registrare il metodo reale (oauth_*) in login_history.
   if (user.totpEnabled) {
     const challengeId = randomUUID();
     const expiresAt = Date.now() + 5 * 60 * 1000;
@@ -916,6 +976,8 @@ async function buildLoginResultForUser(userId: string): Promise<LoginResult> {
       expiresAt,
       consumedAt: null,
       createdAt: Date.now(),
+      rememberMe,
+      method: opts?.method ?? "password",
     });
     return { twoFactorRequired: true as const, challengeId };
   }
@@ -932,30 +994,37 @@ async function buildLoginResultForUser(userId: string): Promise<LoginResult> {
   await usersRepo.resetFailedLoginAndSetLastLogin(user.id);
 
   if (membershipsList.length === 0 || !chosen || !chosen.tenant) {
-    const sessionToken = await createSessionToken({
-      uid: user.id,
-      email: user.email,
-      name: user.displayName,
-      tenantId: "system",
-      role: "customer",
-    });
+    const sessionToken = await createSessionToken(
+      {
+        uid: user.id,
+        email: user.email,
+        name: user.displayName,
+        tenantId: "system",
+        role: "customer",
+      },
+      { rememberMe }
+    );
     return {
       user: { id: user.id, email: user.email, displayName: user.displayName },
       tenant: { id: "system", name: "Customer", slug: "customer", type: "personal" },
       role: "customer",
       sessionToken,
       redirectTo: "/app",
+      rememberMe,
     };
   }
 
   const tenant = chosen.tenant;
-  const sessionToken = await createSessionToken({
-    uid: user.id,
-    email: user.email,
-    name: user.displayName,
-    tenantId: tenant.id,
-    role: chosen.role,
-  });
+  const sessionToken = await createSessionToken(
+    {
+      uid: user.id,
+      email: user.email,
+      name: user.displayName,
+      tenantId: tenant.id,
+      role: chosen.role,
+    },
+    { rememberMe }
+  );
 
   return {
     user: { id: user.id, email: user.email, displayName: user.displayName },
@@ -963,6 +1032,7 @@ async function buildLoginResultForUser(userId: string): Promise<LoginResult> {
     role: chosen.role,
     sessionToken,
     redirectTo: "/app",
+    rememberMe,
   };
 }
 
@@ -1050,6 +1120,9 @@ export async function resetPassword(input: z.infer<typeof resetPasswordSchema>):
 
   const passwordHash = await hash(newPassword, SALT_ROUNDS);
   await usersRepo.updatePassword(user.id, passwordHash);
+  // Session revocation: un reset password invalida tutte le sessioni già emesse
+  // (l'attaccante con un cookie rubato perde l'accesso dopo il reset).
+  await usersRepo.bumpTokensValidAfter(user.id, Date.now());
   await passwordResetTokensRepo.markUsed(row.id, Date.now());
   // Invalida tutti gli altri token reset di questo utente (one-shot rinforzato).
   await passwordResetTokensRepo.invalidateAllForUser(user.id, Date.now());
@@ -1107,6 +1180,10 @@ export async function changePassword(
 
   const passwordHash = await hash(newPassword, SALT_ROUNDS);
   await usersRepo.updatePassword(user.id, passwordHash);
+  // Session revocation: invalida le sessioni emesse prima del cambio. La route
+  // /api/auth/password/change riemette un cookie fresco nello stesso secondo, così
+  // la sessione corrente dell'utente resta valida ma le altre (es. cookie rubato) no.
+  await usersRepo.bumpTokensValidAfter(user.id, Date.now());
   // Best-effort: invalida tutti i token reset esistenti (sanitario).
   await passwordResetTokensRepo.invalidateAllForUser(user.id, Date.now());
   await recordAuthEvent(user.id, "auth.password_changed");
@@ -1265,6 +1342,9 @@ export async function confirmEmailChange(token: string): Promise<{ userId: strin
   // Verifica race: l'email potrebbe essere stata presa da un altro utente nel frattempo.
   const conflict = await usersRepo.findByEmail(row.newEmail);
   if (conflict && conflict.id !== row.userId) {
+    // Consuma comunque la richiesta: altrimenti resta PENDING per sempre e impedisce
+    // all'utente di richiedere un nuovo cambio verso lo stesso indirizzo.
+    await emailChangeRequestsRepo.markUsed(row.id, Date.now());
     throw new AuthError(AuthErrorCode.EMAIL_CHANGE_EMAIL_TAKEN, "Questa email e' gia' associata a un altro account");
   }
 
@@ -1280,11 +1360,14 @@ export async function confirmEmailChange(token: string): Promise<{ userId: strin
  * Recovery codes 2FA
  * ============================================================ */
 
-/** Formato del codice in chiaro mostrato all'utente: 4-4 (8 caratteri base36 maiuscolo + dash). */
+/**
+ * Formato del codice in chiaro mostrato all'utente: 16 hex (64 bit) in 4 gruppi da 4,
+ * es. "A1B2-C3D4-E5F6-7890". Prima si troncava a 8 char (32 bit) → entropia
+ * insufficiente; ora si conservano tutti i 64 bit del token sorgente.
+ */
 function formatRecoveryCode(raw: string): string {
-  const clean = raw.replace(/[^a-z0-9]/gi, "").toUpperCase().slice(0, 8);
-  if (clean.length < 8) return clean;
-  return `${clean.slice(0, 4)}-${clean.slice(4, 8)}`;
+  const clean = raw.replace(/[^a-z0-9]/gi, "").toUpperCase().slice(0, 16);
+  return clean.match(/.{1,4}/g)?.join("-") ?? clean;
 }
 
 /** Hash di un recovery code (case-insensitive, no dash). */
@@ -1338,8 +1421,10 @@ export async function useRecoveryCode(userId: string, rawCode: string): Promise<
   return true;
 }
 
-/** Numero di recovery codes ancora utilizzabili (per UI). */
+/** Numero di recovery codes ancora utilizzabili (per UI). 0 se la 2FA non è attiva. */
 export async function countRecoveryCodes(userId: string): Promise<number> {
+  const user = await usersRepo.findById(userId);
+  if (!user || !user.totpEnabled) return 0;
   return recoveryCodesRepo.countUnused(userId);
 }
 
@@ -1352,7 +1437,8 @@ export type LoginMethod =
   | "oauth_google"
   | "oauth_apple"
   | "oauth_microsoft"
-  | "recovery_code";
+  | "recovery_code"
+  | "pin";
 
 /**
  * Registra un evento di login (success o failure) nello storico accessi.

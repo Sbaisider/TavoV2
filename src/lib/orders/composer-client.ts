@@ -129,10 +129,14 @@ export function fetchOrderDetail(clubSlug: string, orderId: string) {
   );
 }
 
-export function createWalkinDraft(clubSlug: string, eventId: string) {
+export function createWalkinDraft(clubSlug: string, eventId: string, idempotencyKey?: string) {
   return request<{ orderId: string }>(
     `/api/club/${clubSlug}/event-orders/walkin`,
-    { method: "POST", body: JSON.stringify({ eventId }) }
+    {
+      method: "POST",
+      body: JSON.stringify({ eventId }),
+      headers: idempotencyKey ? { "Idempotency-Key": idempotencyKey } : undefined,
+    }
   );
 }
 
@@ -151,11 +155,16 @@ export function setOrderZone(
 export function addOrderItem(
   clubSlug: string,
   orderId: string,
-  payload: { productId: string; quantity: number; notes?: string | null; expectedVersion: number }
+  payload: { productId: string; quantity: number; notes?: string | null; expectedVersion: number },
+  idempotencyKey?: string
 ) {
   return request<{ itemId: string; newVersion: number; totalCents: number }>(
     `/api/club/${clubSlug}/event-orders/${encodeURIComponent(orderId)}/items`,
-    { method: "POST", body: JSON.stringify(payload) }
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+      headers: idempotencyKey ? { "Idempotency-Key": idempotencyKey } : undefined,
+    }
   );
 }
 
@@ -183,24 +192,51 @@ export function removeOrderItem(
   );
 }
 
-export function sendOrder(clubSlug: string, orderId: string, expectedVersion: number) {
+export function sendOrder(
+  clubSlug: string,
+  orderId: string,
+  expectedVersion: number,
+  idempotencyKey?: string
+) {
   return request<{ newVersion: number }>(
     `/api/club/${clubSlug}/event-orders/${encodeURIComponent(orderId)}/send`,
-    { method: "POST", body: JSON.stringify({ expectedVersion }) }
+    {
+      method: "POST",
+      body: JSON.stringify({ expectedVersion }),
+      headers: idempotencyKey ? { "Idempotency-Key": idempotencyKey } : undefined,
+    }
   );
 }
 
-export function markOrderRead(clubSlug: string, orderId: string, expectedVersion: number) {
+export function markOrderRead(
+  clubSlug: string,
+  orderId: string,
+  expectedVersion: number,
+  idempotencyKey?: string
+) {
   return request<{ newVersion: number }>(
     `/api/club/${clubSlug}/event-orders/${encodeURIComponent(orderId)}/mark-read`,
-    { method: "POST", body: JSON.stringify({ expectedVersion }) }
+    {
+      method: "POST",
+      body: JSON.stringify({ expectedVersion }),
+      headers: idempotencyKey ? { "Idempotency-Key": idempotencyKey } : undefined,
+    }
   );
 }
 
-export function markOrderDone(clubSlug: string, orderId: string, expectedVersion: number) {
+export function markOrderDone(
+  clubSlug: string,
+  orderId: string,
+  expectedVersion: number,
+  idempotencyKey?: string
+) {
   return request<{ newVersion: number }>(
     `/api/club/${clubSlug}/event-orders/${encodeURIComponent(orderId)}/mark-done`,
-    { method: "POST", body: JSON.stringify({ expectedVersion }) }
+    {
+      method: "POST",
+      body: JSON.stringify({ expectedVersion }),
+      headers: idempotencyKey ? { "Idempotency-Key": idempotencyKey } : undefined,
+    }
   );
 }
 

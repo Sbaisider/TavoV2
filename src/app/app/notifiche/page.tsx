@@ -150,6 +150,28 @@ function NotifCtas({ n }: { n: Notification }) {
   return null;
 }
 
+/**
+ * Destinazione in-app al click sulla notifica (mirror best-effort degli `url` che i
+ * service passano a createNotification). La riga in-app NON persiste l'url — è usato
+ * solo nel payload push — quindi qui si ricava dal `type`. `event_opened` usa lo slug
+ * del club (non disponibile sulla riga) ⇒ ripiega sull'elenco club. Tipi non mappati ⇒ "/app".
+ */
+const URL_BY_TYPE: Record<string, string> = {
+  affiliation_approved: "/app",
+  affiliation_rejected: "/app",
+  pr_entry_approved: "/app/personal/liste",
+  pr_entry_rejected: "/app/personal/liste",
+  event_opened: "/app/club",
+  event_order_done: "/app",
+  password_changed: "/app/account/sicurezza",
+  login_new_device: "/app/account/sicurezza",
+  security_alert: "/app/account/sicurezza",
+};
+
+function urlForNotification(type: string): string {
+  return URL_BY_TYPE[type] ?? "/app";
+}
+
 export default function NotifichePage() {
   const [list, setList] = useState<Notification[]>([]);
   const [loading, setLoading] = useState(true);
@@ -203,6 +225,17 @@ export default function NotifichePage() {
     setReadFilter("all");
     setSearchQuery("");
     setDateSingle("");
+  }
+
+  /** Apertura notifica: segna come letta in modo ottimistico (fire-and-forget) e naviga via <Link>. */
+  function markReadSilently(id: string) {
+    setList((prev) => prev.map((n) => (n.id === id ? { ...n, readAt: n.readAt ?? new Date().toISOString() } : n)));
+    void fetch("/api/me/notifications/read", {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id }),
+    }).catch(() => {});
   }
 
   async function markRead(id: string) {
@@ -358,7 +391,17 @@ export default function NotifichePage() {
                                 <NotifIcon type={n.type} />
                               </div>
                               <div className={styles.feedMain}>
-                                <h3 className={styles.cardTitle}>{n.title}</h3>
+                                <h3 className={styles.cardTitle}>
+                                  <Link
+                                    href={urlForNotification(n.type)}
+                                    className={styles.titleLink}
+                                    onClick={() => {
+                                      if (unread) markReadSilently(n.id);
+                                    }}
+                                  >
+                                    {n.title}
+                                  </Link>
+                                </h3>
                                 {n.body ? <p className={styles.cardBody}>{n.body}</p> : null}
                                 <NotifCtas n={n} />
                               </div>

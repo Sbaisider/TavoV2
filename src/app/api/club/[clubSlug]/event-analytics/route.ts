@@ -3,6 +3,7 @@ import { jsonSuccess, jsonErrorStructured } from "@/lib/api-response";
 import { getOrCreateRequestId } from "@/lib/request-id";
 import { requireAuth } from "@/lib/auth";
 import { requireMembership } from "@/lib/rbac";
+import { guardEventInScope } from "@/lib/club-scope-guard";
 import * as tenantsRepo from "@/repos/tenants.repo";
 import * as eventsRepo from "@/repos/events.repo";
 import { getEventAnalytics } from "@/services/event-analytics.service";
@@ -61,6 +62,11 @@ export async function GET(
       { status: 404 }
     );
   }
+
+  // Scope LIMITED: i dati di una serata fuori sede (incassi/ordini) non sono
+  // accessibili a un membro che non ha quella sede in scope → 403.
+  const scopeForbidden = await guardEventInScope(ctx.membership.scope, tenant.id, eventId, requestId);
+  if (scopeForbidden) return scopeForbidden;
 
   const analytics = await getEventAnalytics(tenant.id, eventId);
 

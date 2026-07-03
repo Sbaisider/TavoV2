@@ -29,12 +29,34 @@ function IconLogout() {
   );
 }
 
-export function ClubNav() {
+function IconTeam() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden>
+      <circle cx="9" cy="8" r="3" stroke="currentColor" strokeWidth="1.5" />
+      <path d="M3 20c0-3 2.7-5 6-5s6 2 6 5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+      <path d="M16 4.5a3 3 0 010 6M18 20c0-2.4-1-4.2-2.7-5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+export function ClubNav({ isPinOperator = false }: { isPinOperator?: boolean }) {
   const pathname = usePathname();
   const params = useParams();
   const router = useRouter();
   const clubSlug = params?.clubSlug as string | undefined;
   const [loggingOut, setLoggingOut] = useState(false);
+
+  // Operatore su dispositivo (via PIN): "Esci" = blocca il turno e torna alla lock
+  // screen del kiosk, NON logout completo verso /accedi.
+  async function handleLock() {
+    if (loggingOut) return;
+    setLoggingOut(true);
+    try {
+      await fetch("/api/devices/lock", { method: "POST", credentials: "include" });
+    } finally {
+      window.location.href = "/dispositivo";
+    }
+  }
 
   // Prefetch su hover: appena il mouse passa sopra una voce, Next.js scarica
   // la route in background (RSC + assets). Quando arriva il click, è già cached.
@@ -106,10 +128,13 @@ export function ClubNav() {
 
   // Audit (F8 I.4): cronologia operazioni, gate approver lato pagina.
   const auditHref = clubSlug ? `/app/club/${clubSlug}/audit` : "/app/club";
+  // Team (RBAC R6): membri, inviti, ruoli. Gate approver lato pagina.
+  const teamHref = clubSlug ? `/app/club/${clubSlug}/team` : "/app/club";
 
   const struttura = [
     { href: sediHref, label: "Sedi", icon: <IconLocations /> },
     { href: piantineHref, label: "Piantine", icon: <IconFloorplan /> },
+    { href: teamHref, label: "Team", icon: <IconTeam /> },
     { href: auditHref, label: "Audit", icon: <IconRoles /> },
   ] as const;
 
@@ -241,16 +266,29 @@ export function ClubNav() {
         </ul>
 
         <div className={styles.sidebarFoot}>
-          <button
-            type="button"
-            className={styles.logoutBtn}
-            onClick={handleLogout}
-            disabled={loggingOut}
-            aria-busy={loggingOut}
-          >
-            <IconLogout />
-            <span>{loggingOut ? "Uscita…" : "Esci"}</span>
-          </button>
+          {isPinOperator ? (
+            <button
+              type="button"
+              className={styles.logoutBtn}
+              onClick={handleLock}
+              disabled={loggingOut}
+              aria-busy={loggingOut}
+            >
+              <IconLogout />
+              <span>{loggingOut ? "…" : "Cambia operatore"}</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              className={styles.logoutBtn}
+              onClick={handleLogout}
+              disabled={loggingOut}
+              aria-busy={loggingOut}
+            >
+              <IconLogout />
+              <span>{loggingOut ? "Uscita…" : "Esci"}</span>
+            </button>
+          )}
         </div>
       </div>
     </nav>

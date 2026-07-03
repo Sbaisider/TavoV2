@@ -855,6 +855,23 @@
   gap: var(--space-4);
 }
 
+/* Telefono: meno padding attorno e dentro al modale per dare più larghezza ai
+   campi (es. righe del carico bolla). */
+@media (max-width: 560px) {
+  .modalBackdrop {
+    padding: var(--space-2);
+  }
+  .modalBody {
+    padding: var(--space-4) var(--space-4);
+  }
+  .modalHead {
+    padding: var(--space-4) var(--space-4) var(--space-3);
+  }
+  .modalFoot {
+    padding: var(--space-3) var(--space-4);
+  }
+}
+
 /* Variante 2 colonne per modali con form lunghi (es. Catalogo Modifica prodotto).
    Mobile resta 1 colonna; >= 720px grid 2 col. Campi che vogliono spanare entrambe
    le colonne (descrizione, note, immagine) ricevono .modalFieldFull. */
@@ -3275,7 +3292,7 @@
 
 /* Modale più larga per ospitare le righe carico + sub-form prodotti nuovi. */
 .modalLg {
-  max-width: 720px;
+  max-width: 880px;
 }
 
 .stockLinesSection {
@@ -3310,11 +3327,22 @@
 
 .stockLineMain {
   display: grid;
-  /* Prodotto / Quantità / × Pezzi / Rimuovi. Quantità e pack accorciati per fare
-     spazio al nuovo campo packSize senza esplodere la larghezza totale. */
-  grid-template-columns: 1fr 80px 90px 32px;
+  /* Prodotto / Quantità / U.M. / × Pezzi / Rimuovi. 5 colonne: la U.M. mancava
+     nella griglia (erano 4) e finiva in overflow tagliando il campo Pezzi. */
+  grid-template-columns: minmax(0, 1fr) 76px 76px 76px 32px;
   gap: 8px;
   align-items: end;
+}
+
+/* Telefono: prodotto a tutta larghezza, poi Quantità / U.M. / Pezzi / Rimuovi
+   sulla riga sotto. Evita lo scroll orizzontale e i campi tagliati. */
+@media (max-width: 560px) {
+  .stockLineMain {
+    grid-template-columns: 1fr 1fr 1fr auto;
+  }
+  .stockLineProduct {
+    grid-column: 1 / -1;
+  }
 }
 
 /* Riga di riepilogo "= N pezzi totali" sotto Quantità + × Pezzi. Mostrata solo

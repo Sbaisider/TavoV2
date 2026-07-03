@@ -92,7 +92,7 @@ export async function POST(
         : rec.packSize === null
         ? null
         : undefined,
-  });
+  }, auth.session.uid);
 
   if (!result.ok) {
     const status = getHttpStatusForProductErrorCode(result.code);

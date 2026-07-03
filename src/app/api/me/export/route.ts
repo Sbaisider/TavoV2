@@ -4,7 +4,7 @@
  * Best-effort GDPR: include profilo, memberships, oauth accounts collegati.
  */
 import { NextRequest, NextResponse } from "next/server";
-import { getSessionFromRequest } from "@/lib/auth";
+import { requireFreshAuth } from "@/lib/auth-guards";
 import * as usersRepo from "@/repos/users.repo";
 import * as userTenantsRepo from "@/repos/userTenants.repo";
 import * as tenantsRepo from "@/repos/tenants.repo";
@@ -14,10 +14,11 @@ import { recordAuthEvent } from "@/repos/auditLog.repo";
 export const runtime = "nodejs";
 
 export async function GET(request: NextRequest) {
-  const session = await getSessionFromRequest(request);
-  if (!session) {
+  const auth = await requireFreshAuth(request);
+  if (!auth.session) {
     return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
   }
+  const session = auth.session;
 
   const user = await usersRepo.findById(session.uid);
   if (!user) {

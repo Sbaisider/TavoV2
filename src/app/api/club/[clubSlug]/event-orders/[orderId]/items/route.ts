@@ -3,14 +3,21 @@ import { jsonSuccess, jsonErrorStructured } from "@/lib/api-response";
 import { getOrCreateRequestId } from "@/lib/request-id";
 import { requireAuth } from "@/lib/auth";
 import { requireMembership } from "@/lib/rbac";
+import { guardOrderInScope } from "@/lib/club-scope-guard";
 import * as tenantsRepo from "@/repos/tenants.repo";
 import * as eventOrdersService from "@/services/event-orders.service";
 import { getHttpStatusForEventOrderErrorCode } from "@/services/event-orders.service";
+import { withIdempotency } from "@/lib/idempotency";
 
 /**
  * POST /api/club/[clubSlug]/event-orders/[orderId]/items
  * Aggiunge una riga all'ordine BOZZA. Snapshot di name/price congelati all'INSERT.
  * Body: { productId: string, quantity: number, notes?: string, expectedVersion: number }
+ *
+ * Idempotenza (HC1): se il client invia l'header `Idempotency-Key`, i replay con la
+ * stessa chiave (retry di rete, doppio tap riga, resubmit del browser) restituiscono
+ * la prima riga creata invece di inserirne un duplicato. Senza header → comportamento
+ * storico. Vedi src/lib/idempotency.ts.
  */
 export async function POST(
   request: NextRequest,
@@ -43,6 +50,10 @@ export async function POST(
     );
   }
 
+  // SC2: a LIMITED member cannot add items to an order outside its location scope.
+  const scopeErr = await guardOrderInScope(ctx.membership.scope, tenant.id, orderId, requestId);
+  if (scopeErr) return scopeErr;
+
   let body: unknown;
   try {
     body = await request.json();
@@ -69,24 +80,36 @@ export async function POST(
     );
   }
 
-  const result = await eventOrdersService.addOrderItem({
-    tenantId: tenant.id,
-    orderId,
-    productId,
-    quantity,
-    notes,
-    expectedVersion,
-  });
+  return withIdempotency(
+    request,
+    {
+      scope: "event-orders.items.add",
+      tenantId: tenant.id,
+      userId: auth.session.uid,
+      requestId,
+      bodyForHash: { orderId, productId, quantity, notes, expectedVersion },
+    },
+    async () => {
+      const result = await eventOrdersService.addOrderItem({
+        tenantId: tenant.id,
+        orderId,
+        productId,
+        quantity,
+        notes,
+        expectedVersion,
+      });
 
-  if (!result.ok) {
-    const status = getHttpStatusForEventOrderErrorCode(result.code);
-    return NextResponse.json(jsonErrorStructured(result.code, result.message, requestId), { status });
-  }
+      if (!result.ok) {
+        const status = getHttpStatusForEventOrderErrorCode(result.code);
+        return NextResponse.json(jsonErrorStructured(result.code, result.message, requestId), { status });
+      }
 
-  return NextResponse.json(
-    jsonSuccess(
-      { itemId: result.itemId, newVersion: result.newVersion, totalCents: result.totalCents },
-      requestId
-    )
+      return NextResponse.json(
+        jsonSuccess(
+          { itemId: result.itemId, newVersion: result.newVersion, totalCents: result.totalCents },
+          requestId
+        )
+      );
+    }
   );
 }

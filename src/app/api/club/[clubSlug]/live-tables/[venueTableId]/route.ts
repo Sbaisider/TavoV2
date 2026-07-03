@@ -4,8 +4,11 @@ import { jsonSuccess, jsonErrorStructured } from "@/lib/api-response";
 import { getOrCreateRequestId } from "@/lib/request-id";
 import { requireAuth } from "@/lib/auth";
 import { requireTenantRole } from "@/lib/rbac";
+import { guardVenueTableInScope } from "@/lib/club-scope-guard";
 import { LIVE_TABLE_EDIT_ROLES } from "@/lib/session";
 import * as tenantsRepo from "@/repos/tenants.repo";
+import * as venueTablesRepo from "@/repos/venue-tables.repo";
+import * as tableReservationsRepo from "@/repos/table-reservations.repo";
 import * as liveTableService from "@/services/live-table.service";
 import * as reservationsService from "@/services/reservations.service";
 import { LIVE_CONTEXT_CODES } from "@/services/events/live-context.service";
@@ -16,6 +19,7 @@ import {
   LIVE_TABLE_STALE_WRITE_CODE,
 } from "@/lib/optimistic-write-codes";
 import { publishSerataSync } from "@/lib/serata-sync-bus";
+import { sanitizeRuntimeMapGeometry } from "@/lib/serata-runtime-table-geometry";
 import type { LiveRow } from "@/lib/live-row";
 
 const bodySchema = z.object({
@@ -78,6 +82,10 @@ export async function PATCH(
     );
   }
 
+  // SC2: a LIMITED member cannot mutate a table outside its location scope.
+  const scopeErr = await guardVenueTableInScope(ctx.membership.scope, tenant.id, venueTableId, requestId);
+  if (scopeErr) return scopeErr;
+
   let body: unknown;
   try {
     body = await request.json();
@@ -103,6 +111,16 @@ export async function PATCH(
 
   const data = parsed.data;
 
+  // Argine server contro geometria mappa corrotta (off-canvas/negativa/degenerate/rotazione arbitraria):
+  // clamp pivot a [0, MAX], W/H entro i bound runtime, rotazione 0|90. La clamp fine a canvas/zone resta client.
+  const geometry = sanitizeRuntimeMapGeometry({
+    mapCanvasX: data.mapCanvasX,
+    mapCanvasY: data.mapCanvasY,
+    mapCanvasW: data.mapCanvasW,
+    mapCanvasH: data.mapCanvasH,
+    mapCanvasRotation: data.mapCanvasRotation,
+  });
+
   const result = await liveTableService.updateLiveState(
     tenant.id,
     data.eventId ?? null,
@@ -115,11 +133,11 @@ export async function PATCH(
       prName: data.prName,
       notes: data.notes,
       guestName: data.guestName,
-      mapCanvasX: data.mapCanvasX,
-      mapCanvasY: data.mapCanvasY,
-      mapCanvasW: data.mapCanvasW,
-      mapCanvasH: data.mapCanvasH,
-      mapCanvasRotation: data.mapCanvasRotation,
+      mapCanvasX: geometry.mapCanvasX,
+      mapCanvasY: geometry.mapCanvasY,
+      mapCanvasW: geometry.mapCanvasW,
+      mapCanvasH: geometry.mapCanvasH,
+      mapCanvasRotation: geometry.mapCanvasRotation,
       expectedUpdatedAt: data.expectedUpdatedAt,
     }
   );
@@ -193,4 +211,94 @@ export async function PATCH(
     jsonErrorStructured(result.code, result.message, requestId),
     { status: 400 }
   );
+}
+
+/**
+ * DELETE /api/club/[clubSlug]/live-tables/[venueTableId]
+ * Elimina un tavolo extra di serata (`table_kind = live_event`). Stessi ruoli della creazione
+ * (LIVE_TABLE_EDIT_ROLES: owner/manager/cassa). Rifiuta tavoli strutturali (gestiti dal catalogo)
+ * e tavoli con prenotazioni attive. Rimuove righe live + record venue table.
+ */
+export async function DELETE(
+  request: NextRequest,
+  { params }: { params: Promise<{ clubSlug: string; venueTableId: string }> }
+) {
+  const requestId = getOrCreateRequestId(request.headers);
+  const auth = await requireAuth(request);
+  if (!auth.session) {
+    return NextResponse.json(
+      jsonErrorStructured("UNAUTHORIZED", "Sessione richiesta", requestId),
+      { status: 401 }
+    );
+  }
+
+  const { clubSlug, venueTableId } = await params;
+  const tenant = await tenantsRepo.findBySlug(clubSlug);
+  if (!tenant) {
+    return NextResponse.json(
+      jsonErrorStructured("NOT_FOUND", "Club non trovato", requestId),
+      { status: 404 }
+    );
+  }
+
+  const ctx = await requireTenantRole(tenant.id, auth.session, LIVE_TABLE_EDIT_ROLES);
+  if (!ctx) {
+    return NextResponse.json(
+      jsonErrorStructured(
+        "FORBIDDEN",
+        "Solo owner, manager o cassa possono eliminare i tavoli in serata",
+        requestId
+      ),
+      { status: 403 }
+    );
+  }
+
+  // SC2: a LIMITED member cannot delete a table outside its location scope.
+  const scopeErr = await guardVenueTableInScope(ctx.membership.scope, tenant.id, venueTableId, requestId);
+  if (scopeErr) return scopeErr;
+
+  const row = await venueTablesRepo.getByIdAndTenantId(venueTableId, tenant.id);
+  if (!row) {
+    return NextResponse.json(
+      jsonErrorStructured("NOT_FOUND", "Tavolo non trovato", requestId),
+      { status: 404 }
+    );
+  }
+
+  if (row.tableKind !== "live_event") {
+    return NextResponse.json(
+      jsonErrorStructured(
+        "NOT_LIVE_EVENT_TABLE",
+        "Solo i tavoli extra di serata si eliminano da qui. I tavoli del catalogo si gestiscono nella sezione Tavoli.",
+        requestId
+      ),
+      { status: 409 }
+    );
+  }
+
+  const counts = await tableReservationsRepo.countByVenueTableIds([venueTableId]);
+  const reservationCount = counts.get(venueTableId) ?? 0;
+  if (reservationCount > 0) {
+    return NextResponse.json(
+      jsonErrorStructured(
+        "HAS_RESERVATIONS",
+        `Impossibile eliminare: ci sono ${reservationCount} prenotazione/i attive su questo tavolo (escluse le annullate).`,
+        requestId,
+        { reservationCount }
+      ),
+      { status: 409 }
+    );
+  }
+
+  /* [ALLOWED_EXCEPTION · lifecycle] docs/event-table-live-exceptions-policy.md
+   * Consentito: delete righe live prima del delete `venue_tables`. Limiti: stesso tenant/id, solo live_event,
+   * dopo il check prenotazioni attive. */
+  await liveTableService.deleteAllLiveRowsForVenueTable(tenant.id, venueTableId);
+  await venueTablesRepo.removeById(venueTableId);
+
+  if (row.createdForEventId) {
+    publishSerataSync(tenant.id, row.createdForEventId, ["live", "tables"]);
+  }
+
+  return NextResponse.json(jsonSuccess({ deleted: true }, requestId));
 }

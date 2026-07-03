@@ -46,6 +46,8 @@ export function MenuPageClient({ clubSlug, canEdit, initialMenus, initialActiveM
   const [loadingItems, setLoadingItems] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
+  const [batchOpen, setBatchOpen] = useState(false);
+  const [reordering, setReordering] = useState(false);
   const [busy, setBusy] = useState(false);
 
   const selectedMenu = useMemo(
@@ -110,6 +112,16 @@ export function MenuPageClient({ clubSlug, canEdit, initialMenus, initialActiveM
 
   async function handleDeactivate() {
     if (!selectedMenuId || busy) return;
+    // ME3: disattivare il menù attivo blocca la creazione di nuovi ordini in cassa
+    // finché non se ne attiva un altro. Conferma esplicita per evitare lo stop
+    // accidentale durante una serata in corso.
+    if (
+      !window.confirm(
+        "Disattivare il menù? Finché non ne attivi un altro, la cassa NON potrà creare nuovi ordini. Gli ordini già aperti non sono toccati."
+      )
+    ) {
+      return;
+    }
     setBusy(true);
     try {
       const res = await fetch(`/api/club/${clubSlug}/menus/${selectedMenuId}/activate`, {
@@ -225,6 +237,51 @@ export function MenuPageClient({ clubSlug, canEdit, initialMenus, initialActiveM
     const cats = [...map.keys()].sort((a, b) => a.localeCompare(b, "it"));
     return cats.map((category) => ({ category, items: map.get(category)! }));
   }, [items]);
+
+  // ME-B: sposta una voce su/giù dentro la sua categoria e persiste il nuovo
+  // ordine dell'intero menù (sort_order denso) via /items/reorder. Ottimistico
+  // con rollback se la chiamata fallisce.
+  async function handleMoveItem(category: string, index: number, dir: -1 | 1) {
+    if (reordering || !selectedMenuId) return;
+    const grp = groups.find((g) => g.category === category);
+    if (!grp) return;
+    const target = index + dir;
+    if (target < 0 || target >= grp.items.length) return;
+
+    const newGroups = groups.map((g) => {
+      if (g.category !== category) return g;
+      const next = g.items.slice();
+      const [moved] = next.splice(index, 1);
+      next.splice(target, 0, moved);
+      return { ...g, items: next };
+    });
+    const newFlat = newGroups.flatMap((g) => g.items);
+    const prev = items;
+    setItems(newFlat);
+    setReordering(true);
+    try {
+      const res = await fetch(`/api/club/${clubSlug}/menus/${selectedMenuId}/items/reorder`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ orderedIds: newFlat.map((i) => i.id) }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.ok) {
+        setItems(prev);
+        showClubToast(json?.error?.message ?? "Riordino fallito", { variant: "warning" });
+        return;
+      }
+      if (Array.isArray(json.data)) setItems(json.data as MenuItemRow[]);
+    } catch {
+      setItems(prev);
+      showClubToast("Riordino fallito", { variant: "warning" });
+    } finally {
+      setReordering(false);
+    }
+  }
+
+  const canReorder = canEdit && !!selectedMenu && !selectedMenu.archivedAt;
 
   if (menus.length === 0) {
     return (
@@ -358,9 +415,16 @@ export function MenuPageClient({ clubSlug, canEdit, initialMenus, initialActiveM
           <span style={{ color: "var(--muted)", fontWeight: 400, marginLeft: 8 }}>· {items.length}</span>
         </h2>
         {canEdit && selectedMenu && !selectedMenu.archivedAt ? (
-          <button type="button" onClick={() => setAddOpen(true)} style={primaryBtnStyle}>
-            + Aggiungi prodotto
-          </button>
+          <div style={{ display: "inline-flex", gap: 6 }}>
+            {items.length > 0 ? (
+              <button type="button" onClick={() => setBatchOpen(true)} style={ghostBtnStyle}>
+                Modifica prezzi in blocco
+              </button>
+            ) : null}
+            <button type="button" onClick={() => setAddOpen(true)} style={primaryBtnStyle}>
+              + Aggiungi prodotto
+            </button>
+          </div>
         ) : null}
       </div>
 
@@ -389,6 +453,7 @@ export function MenuPageClient({ clubSlug, canEdit, initialMenus, initialActiveM
                 <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
                   <thead>
                     <tr style={{ background: "var(--bg-elev)" }}>
+                      {canReorder ? <th style={{ ...thStyle, width: 54 }} aria-label="Ordine" /> : null}
                       <th style={thStyle} aria-label="Foto" />
                       <th style={thStyle}>Nome</th>
                       <th style={{ ...thStyle, width: 100 }}>Litraggio</th>
@@ -398,11 +463,17 @@ export function MenuPageClient({ clubSlug, canEdit, initialMenus, initialActiveM
                     </tr>
                   </thead>
                   <tbody>
-                    {catItems.map((it) => (
+                    {catItems.map((it, idx) => (
                       <ItemRow
                         key={it.id}
                         item={it}
                         canEdit={canEdit}
+                        canReorder={canReorder}
+                        isFirst={idx === 0}
+                        isLast={idx === catItems.length - 1}
+                        reordering={reordering}
+                        onMoveUp={() => void handleMoveItem(category, idx, -1)}
+                        onMoveDown={() => void handleMoveItem(category, idx, 1)}
                         onPatchPrice={handlePatchItemPrice}
                         onToggleVisibility={handleToggleVisibility}
                         onRemove={handleRemoveItem}
@@ -439,6 +510,21 @@ export function MenuPageClient({ clubSlug, canEdit, initialMenus, initialActiveM
           }}
         />
       ) : null}
+
+      {batchOpen && selectedMenuId ? (
+        <BatchPriceModal
+          clubSlug={clubSlug}
+          menuId={selectedMenuId}
+          menuName={selectedMenu?.name ?? ""}
+          items={items}
+          onClose={() => setBatchOpen(false)}
+          onSaved={(data) => {
+            setItems(data);
+            setBatchOpen(false);
+            showClubToast("Prezzi aggiornati");
+          }}
+        />
+      ) : null}
     </>
   );
 }
@@ -448,12 +534,24 @@ export function MenuPageClient({ clubSlug, canEdit, initialMenus, initialActiveM
 function ItemRow({
   item,
   canEdit,
+  canReorder,
+  isFirst,
+  isLast,
+  reordering,
+  onMoveUp,
+  onMoveDown,
   onPatchPrice,
   onToggleVisibility,
   onRemove,
 }: {
   item: MenuItemRow;
   canEdit: boolean;
+  canReorder: boolean;
+  isFirst: boolean;
+  isLast: boolean;
+  reordering: boolean;
+  onMoveUp: () => void;
+  onMoveDown: () => void;
   onPatchPrice: (item: MenuItemRow, priceEur: string) => Promise<void>;
   onToggleVisibility: (item: MenuItemRow) => Promise<void>;
   onRemove: (item: MenuItemRow) => Promise<void>;
@@ -464,6 +562,32 @@ function ItemRow({
   }, [item.priceCents]);
   return (
     <tr style={{ borderTop: "1px solid var(--line)" }}>
+      {canReorder ? (
+        <td style={{ ...tdStyle, width: 54 }}>
+          <div style={{ display: "inline-flex", flexDirection: "column", gap: 2 }}>
+            <button
+              type="button"
+              onClick={onMoveUp}
+              disabled={reordering || isFirst}
+              style={reorderBtnStyle}
+              aria-label={`Sposta su ${item.productName}`}
+              title="Sposta su"
+            >
+              ▲
+            </button>
+            <button
+              type="button"
+              onClick={onMoveDown}
+              disabled={reordering || isLast}
+              style={reorderBtnStyle}
+              aria-label={`Sposta giù ${item.productName}`}
+              title="Sposta giù"
+            >
+              ▼
+            </button>
+          </div>
+        </td>
+      ) : null}
       <td style={{ ...tdStyle, width: 56 }}>
         {item.productImageUrl ? (
           <img
@@ -857,6 +981,302 @@ function AddItemModal({
   );
 }
 
+/* ============== Modifica prezzi in blocco (ME-A) ============== */
+
+type BatchOp = "inc_pct" | "dec_pct" | "inc_eur" | "dec_eur" | "set";
+
+function parseEuroToCents(raw: string): number | null {
+  const cleaned = raw.trim().replace(",", ".");
+  if (cleaned === "") return null;
+  const n = Number.parseFloat(cleaned);
+  if (!Number.isFinite(n) || n < 0) return null;
+  return Math.round(n * 100);
+}
+
+function formatCentsToEuro(cents: number): string {
+  return (cents / 100).toFixed(2).replace(".", ",");
+}
+
+function BatchPriceModal({
+  clubSlug,
+  menuId,
+  menuName,
+  items,
+  onClose,
+  onSaved,
+}: {
+  clubSlug: string;
+  menuId: string;
+  menuName: string;
+  items: MenuItemRow[];
+  onClose: () => void;
+  onSaved: (data: MenuItemRow[]) => void;
+}) {
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
+  const [prices, setPrices] = useState<Record<string, string>>(() => {
+    const init: Record<string, string> = {};
+    for (const it of items) init[it.id] = formatCentsToEuro(it.priceCents);
+    return init;
+  });
+  const [op, setOp] = useState<BatchOp>("inc_pct");
+  const [adjVal, setAdjVal] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  // Raggruppa per categoria, come la lista principale.
+  const groups = useMemo(() => {
+    const map = new Map<string, MenuItemRow[]>();
+    for (const it of items) {
+      if (!map.has(it.productCategory)) map.set(it.productCategory, []);
+      map.get(it.productCategory)!.push(it);
+    }
+    const cats = [...map.keys()].sort((a, b) => a.localeCompare(b, "it"));
+    return cats.map((category) => ({ category, items: map.get(category)! }));
+  }, [items]);
+
+  const changedCount = useMemo(() => {
+    let n = 0;
+    for (const it of items) {
+      const cents = parseEuroToCents(prices[it.id] ?? "");
+      if (cents !== null && cents !== it.priceCents) n += 1;
+    }
+    return n;
+  }, [items, prices]);
+
+  function applyToAll() {
+    setError(null);
+    const v = Number.parseFloat(adjVal.trim().replace(",", "."));
+    if (!Number.isFinite(v) || v < 0) {
+      setError("Inserisci un valore valido per la modifica rapida");
+      return;
+    }
+    setPrices((prev) => {
+      const next = { ...prev };
+      for (const it of items) {
+        const cur = parseEuroToCents(prev[it.id] ?? "") ?? it.priceCents;
+        let out = cur;
+        switch (op) {
+          case "inc_pct":
+            out = Math.round(cur * (1 + v / 100));
+            break;
+          case "dec_pct":
+            out = Math.round(cur * (1 - v / 100));
+            break;
+          case "inc_eur":
+            out = cur + Math.round(v * 100);
+            break;
+          case "dec_eur":
+            out = cur - Math.round(v * 100);
+            break;
+          case "set":
+            out = Math.round(v * 100);
+            break;
+        }
+        next[it.id] = formatCentsToEuro(Math.max(0, out));
+      }
+      return next;
+    });
+  }
+
+  function resetAll() {
+    setError(null);
+    const init: Record<string, string> = {};
+    for (const it of items) init[it.id] = formatCentsToEuro(it.priceCents);
+    setPrices(init);
+  }
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (submitting) return;
+    setError(null);
+
+    const updates: Array<{ itemId: string; priceCents: number }> = [];
+    for (const it of items) {
+      const cents = parseEuroToCents(prices[it.id] ?? "");
+      if (cents === null) {
+        setError(`Prezzo non valido per "${it.productName}". Usa il formato 12,50`);
+        return;
+      }
+      if (cents !== it.priceCents) updates.push({ itemId: it.id, priceCents: cents });
+    }
+    if (updates.length === 0) {
+      onClose();
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const res = await fetch(`/api/club/${clubSlug}/menus/${menuId}/items/batch-price`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ updates }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.ok) {
+        setError(json?.error?.message ?? "Aggiornamento prezzi fallito");
+        return;
+      }
+      onSaved((json.data ?? []) as MenuItemRow[]);
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  if (!mounted || typeof window === "undefined") return null;
+  return createPortal(
+    <div
+      role="dialog"
+      aria-modal
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !submitting) onClose();
+      }}
+      style={modalBackdropStyle}
+    >
+      <form onSubmit={(e) => void handleSubmit(e)} style={{ ...modalFormStyle, width: "min(640px, 100%)" }}>
+        <header style={modalHeaderStyle}>
+          <h3 style={{ margin: 0, fontSize: 15, fontWeight: 600 }}>
+            Modifica prezzi in blocco
+            <span style={{ color: "var(--muted)", fontWeight: 400, marginLeft: 8 }}>· {menuName}</span>
+          </h3>
+          <button type="button" onClick={onClose} disabled={submitting} style={closeBtnStyle} aria-label="Chiudi">
+            ×
+          </button>
+        </header>
+
+        {/* Modifica rapida */}
+        <div
+          style={{
+            display: "flex",
+            flexWrap: "wrap",
+            gap: 8,
+            alignItems: "flex-end",
+            padding: "var(--space-3)",
+            marginBottom: "var(--space-3)",
+            border: "1px solid var(--line)",
+            borderRadius: 8,
+            background: "var(--bg)",
+          }}
+        >
+          <div>
+            <label style={labelStyle}>Operazione</label>
+            <select value={op} onChange={(e) => setOp(e.target.value as BatchOp)} style={inputStyle(180)}>
+              <option value="inc_pct">Aumenta di %</option>
+              <option value="dec_pct">Riduci di %</option>
+              <option value="inc_eur">Aumenta di €</option>
+              <option value="dec_eur">Riduci di €</option>
+              <option value="set">Imposta a €</option>
+            </select>
+          </div>
+          <div>
+            <label style={labelStyle}>Valore</label>
+            <input
+              type="text"
+              inputMode="decimal"
+              value={adjVal}
+              onChange={(e) => setAdjVal(e.target.value)}
+              placeholder={op === "inc_pct" || op === "dec_pct" ? "es. 10" : "es. 2,00"}
+              style={inputStyle(120)}
+            />
+          </div>
+          <button type="button" onClick={applyToAll} style={ghostBtnStyle}>
+            Applica a tutte
+          </button>
+          <button type="button" onClick={resetAll} style={{ ...ghostBtnStyle, marginLeft: "auto" }}>
+            Ripristina
+          </button>
+        </div>
+
+        {/* Lista prezzi */}
+        <div style={{ maxHeight: "48vh", overflow: "auto", marginBottom: "var(--space-3)", display: "flex", flexDirection: "column", gap: "var(--space-4)" }}>
+          {groups.map(({ category, items: catItems }) => (
+            <section key={category}>
+              <h4 style={{ margin: "0 0 var(--space-2)", fontSize: 11.5, fontWeight: 600, color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.04em" }}>
+                {category}
+              </h4>
+              <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                {catItems.map((it) => {
+                  const cents = parseEuroToCents(prices[it.id] ?? "");
+                  const changed = cents !== null && cents !== it.priceCents;
+                  const invalid = cents === null;
+                  return (
+                    <div key={it.id} style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                      <span style={{ flex: 1, fontSize: 13, color: "var(--text)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                        {it.productName}
+                        {it.productVolumeLabel ? (
+                          <span style={{ color: "var(--muted)", marginLeft: 6 }}>{it.productVolumeLabel}</span>
+                        ) : null}
+                      </span>
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        value={prices[it.id] ?? ""}
+                        onChange={(e) => setPrices((prev) => ({ ...prev, [it.id]: e.target.value }))}
+                        style={{
+                          width: 96,
+                          height: 30,
+                          padding: "0 10px",
+                          textAlign: "right",
+                          fontFamily: "inherit",
+                          fontVariantNumeric: "tabular-nums",
+                          fontSize: 13,
+                          color: "var(--text)",
+                          background: "var(--bg)",
+                          border: "1px solid",
+                          borderColor: invalid
+                            ? "color-mix(in srgb, #f87171 60%, var(--line))"
+                            : changed
+                              ? "rgba(245, 185, 33, 0.6)"
+                              : "var(--line)",
+                          borderRadius: 6,
+                        }}
+                      />
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          ))}
+        </div>
+
+        {error ? (
+          <p
+            style={{
+              margin: "0 0 var(--space-3)",
+              padding: "8px 12px",
+              color: "#f87171",
+              background: "color-mix(in srgb, #f87171 10%, transparent)",
+              border: "1px solid color-mix(in srgb, #f87171 40%, var(--line))",
+              borderRadius: 8,
+              fontSize: 13,
+            }}
+          >
+            {error}
+          </p>
+        ) : null}
+
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+          <span style={{ fontSize: 12, color: "var(--muted)" }}>
+            {changedCount > 0
+              ? `${changedCount} ${changedCount === 1 ? "prezzo" : "prezzi"} da aggiornare`
+              : "Nessuna modifica"}
+          </span>
+          <div style={{ display: "inline-flex", gap: 8 }}>
+            <button type="button" onClick={onClose} disabled={submitting} style={ghostBtnStyle}>
+              Annulla
+            </button>
+            <button type="submit" disabled={submitting || changedCount === 0} style={primaryBtnStyle}>
+              {submitting ? "Salvo…" : "Salva prezzi"}
+            </button>
+          </div>
+        </div>
+      </form>
+    </div>,
+    document.body
+  );
+}
+
 /* ============== Switch toggle ============== */
 
 function SwitchToggle({
@@ -1000,6 +1420,22 @@ const removeBtnStyle: React.CSSProperties = {
   border: "1px solid color-mix(in srgb, #f87171 40%, var(--line))",
   borderRadius: 6,
   cursor: "pointer",
+};
+
+const reorderBtnStyle: React.CSSProperties = {
+  width: 24,
+  height: 17,
+  padding: 0,
+  fontFamily: "inherit",
+  fontSize: 9,
+  lineHeight: 1,
+  color: "var(--muted)",
+  background: "transparent",
+  border: "1px solid var(--line)",
+  borderRadius: 4,
+  cursor: "pointer",
+  display: "grid",
+  placeItems: "center",
 };
 
 const closeBtnStyle: React.CSSProperties = {

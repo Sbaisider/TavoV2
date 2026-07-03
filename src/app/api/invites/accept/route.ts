@@ -60,6 +60,6 @@ export async function POST(request: NextRequest) {
     );
   }
   return NextResponse.json(
-    jsonSuccess({ tenantId: result.tenantId, role: result.role }, requestId)
+    jsonSuccess({ tenantId: result.tenantId, tenantSlug: result.tenantSlug, role: result.role }, requestId)
   );
 }

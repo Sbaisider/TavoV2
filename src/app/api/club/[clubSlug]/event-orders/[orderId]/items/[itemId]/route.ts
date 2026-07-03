@@ -3,6 +3,7 @@ import { jsonSuccess, jsonErrorStructured } from "@/lib/api-response";
 import { getOrCreateRequestId } from "@/lib/request-id";
 import { requireAuth } from "@/lib/auth";
 import { requireMembership } from "@/lib/rbac";
+import { guardOrderItemInScope } from "@/lib/club-scope-guard";
 import * as tenantsRepo from "@/repos/tenants.repo";
 import * as eventOrdersService from "@/services/event-orders.service";
 import { getHttpStatusForEventOrderErrorCode } from "@/services/event-orders.service";
@@ -45,6 +46,10 @@ export async function PATCH(
       { status: 403 }
     );
   }
+
+  // SC2: a LIMITED member cannot mutate an item whose order is outside its location scope.
+  const scopeErr = await guardOrderItemInScope(ctx.membership.scope, tenant.id, itemId, requestId);
+  if (scopeErr) return scopeErr;
 
   let body: unknown;
   try {
@@ -128,6 +133,10 @@ export async function DELETE(
       { status: 403 }
     );
   }
+
+  // SC2: a LIMITED member cannot mutate an item whose order is outside its location scope.
+  const scopeErr = await guardOrderItemInScope(ctx.membership.scope, tenant.id, itemId, requestId);
+  if (scopeErr) return scopeErr;
 
   // expectedVersion può arrivare in body JSON o in query string (DELETE può non avere body).
   let expectedVersion = NaN;

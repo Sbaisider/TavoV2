@@ -137,4 +137,60 @@ describe("carico magazzino — U.M./pack/prezzo (migration 0057)", () => {
     expect(er?.unitReceived).toBe("BT");
     expect(er?.packSize).toBeNull();
   });
+
+  it("categoria nuova (proposta OCR) viene creata in automatico, non più errore", async () => {
+    const fx = await seedTenantLocationsOpenEventAndVenueTables();
+    const userId = await seedUser();
+
+    // Il club NON ha la categoria "Vodka". Prima dava BAD_REQUEST; ora la crea.
+    const before = await db
+      .select()
+      .from(schema.productCategories)
+      .where(
+        and(
+          eq(schema.productCategories.tenantId, fx.tenantId),
+          eq(schema.productCategories.name, "Vodka")
+        )
+      );
+    expect(before.length).toBe(0);
+
+    const res = await createLoad(fx.tenantId, userId, {
+      supplierName: "Fornitore",
+      documentRef: "DDT 2/2026",
+      lines: [
+        {
+          kind: "new",
+          newProduct: { name: "Eristoff", category: "Vodka", volumeLabel: "1 L" },
+          quantity: 30,
+          unitReceived: "BT",
+          quantityUnits: 30,
+          packSize: null,
+          unitPriceCents: 990,
+        },
+      ],
+    });
+    expect(res.ok).toBe(true);
+
+    // Categoria creata + attiva.
+    const after = await db
+      .select()
+      .from(schema.productCategories)
+      .where(
+        and(
+          eq(schema.productCategories.tenantId, fx.tenantId),
+          eq(schema.productCategories.name, "Vodka")
+        )
+      );
+    expect(after.length).toBe(1);
+    expect(after[0]?.active).toBe(true);
+
+    // Prodotto creato con quella categoria.
+    const prod = await db
+      .select()
+      .from(schema.products)
+      .where(
+        and(eq(schema.products.tenantId, fx.tenantId), eq(schema.products.name, "Eristoff"))
+      );
+    expect(prod[0]?.category).toBe("Vodka");
+  });
 });

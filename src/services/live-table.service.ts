@@ -20,6 +20,7 @@ import {
 } from "@/lib/optimistic-write-codes";
 import { buildPaymentSummaryForLiveFromReservation } from "@/lib/reservation-live-display";
 import { getWorkingEventForTenant } from "@/lib/active-event";
+import { isLocationInScope, type ActorLocationScope } from "@/lib/location-scope";
 import * as liveContext from "@/services/events/live-context.service";
 import * as eventsRepo from "@/repos/events.repo";
 import * as venueTablesRepo from "@/repos/venue-tables.repo";
@@ -149,7 +150,8 @@ async function attachReservationMetaToVenueLiveRows(
  */
 export async function getLiveStateForEvent(
   tenantId: string,
-  eventId?: string | null
+  eventId?: string | null,
+  actorScope?: ActorLocationScope
 ): Promise<GetLiveStateResult> {
   let resolvedEventId: string;
 
@@ -173,6 +175,16 @@ export async function getLiveStateForEvent(
     }
     resolvedEventId = ev.id;
     eventLocationId = (ev.locationId || "").trim() || null;
+  }
+
+  // SC2 (D3): a LIMITED member out of the event's location scope sees an empty live floor.
+  if (actorScope && !isLocationInScope(actorScope, eventLocationId)) {
+    return {
+      ok: true,
+      eventId: "",
+      liveRows: [],
+      locationAudit: { eventLocationId: null, includedRowCount: 0, excludedCrossLocationRowCount: 0 },
+    };
   }
 
   const rawRows = await eventTableLiveRepo.listByEventId(resolvedEventId);

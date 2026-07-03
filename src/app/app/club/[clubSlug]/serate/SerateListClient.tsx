@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import styles from "../../club.module.css";
@@ -70,6 +70,9 @@ export function SerateListClient({ clubSlug, tenantId, initialEvents, initialFor
   const [formats, setFormats] = useState<FormatRow[]>(initialFormats);
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [transitioningId, setTransitioningId] = useState<string | null>(null);
+  // H3: dedup transizione per-evento. Chiave stabile per eventId finché non riesce
+  // (re-click dopo risposta persa non riapplica), poi rimossa al successo.
+  const transitionKeysRef = useRef<Map<string, string>>(new Map());
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [createError, setCreateError] = useState<string | null>(null);
   const [createLoading, setCreateLoading] = useState(false);
@@ -142,9 +145,21 @@ export function SerateListClient({ clubSlug, tenantId, initialEvents, initialFor
   );
 
   async function refetchEvents() {
-    const res = await fetch(`/api/events?tenantId=${encodeURIComponent(tenantId)}`, { credentials: "same-origin" });
-    const data = await res.json();
-    if (data?.ok && Array.isArray(data.data)) setEvents(data.data);
+    // Resiliente: un errore di rete non deve propagare né lasciare la lista
+    // in stato incoerente silenzioso. In peggiore dei casi resta la lista
+    // precedente e l'azione mostra comunque il proprio esito.
+    try {
+      const res = await fetch(`/api/events?tenantId=${encodeURIComponent(tenantId)}`, {
+        credentials: "same-origin",
+        cache: "no-store",
+      });
+      const data = await res.json().catch(() => null);
+      if (data?.ok && Array.isArray(data.data)) setEvents(data.data);
+    } catch {
+      // L'azione (transition/delete) ha già mostrato il proprio esito via alert;
+      // qui un fallimento di refetch lascia solo la lista non aggiornata.
+      console.error("refetchEvents fallito: elenco serate potrebbe essere stale");
+    }
   }
 
   async function handleTransition(eventId: string, newStatus: "open" | "closed", eventName: string) {
@@ -161,15 +176,19 @@ export function SerateListClient({ clubSlug, tenantId, initialEvents, initialFor
       if (!window.confirm(closeMsg)) return;
     }
     setTransitioningId(eventId);
+    const keyMap = transitionKeysRef.current;
+    const idemKey = keyMap.get(eventId) ?? crypto.randomUUID();
+    keyMap.set(eventId, idemKey);
     try {
       const res = await fetch(`/api/events/${eventId}/transition`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "Idempotency-Key": idemKey },
         body: JSON.stringify({ status: newStatus }),
         credentials: "same-origin",
       });
       const data = await res.json();
       if (data.ok) {
+        keyMap.delete(eventId);
         await refetchEvents();
         return;
       }
@@ -593,6 +612,11 @@ function CreateEventForm({
     setError(null);
     if (!name.trim() || !dateStart || !dateEnd || !locationId) {
       setError("Compila tutti i campi obbligatori.");
+      return;
+    }
+    // Coerenza date lato client: fine > inizio (il server ri-valida comunque).
+    if (new Date(dateEnd).getTime() <= new Date(dateStart).getTime()) {
+      setError("La data di fine deve essere successiva all'inizio.");
       return;
     }
     setLoading(true);

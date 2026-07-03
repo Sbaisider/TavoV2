@@ -4,6 +4,7 @@ import { jsonSuccess, jsonErrorStructured } from "@/lib/api-response";
 import { getOrCreateRequestId } from "@/lib/request-id";
 import { requireAuth } from "@/lib/auth";
 import { requireMembership, requireTenantRole } from "@/lib/rbac";
+import { guardEventInScope } from "@/lib/club-scope-guard";
 import { LIVE_TABLE_EDIT_ROLES } from "@/lib/session";
 import * as tenantsRepo from "@/repos/tenants.repo";
 import * as liveTableService from "@/services/live-table.service";
@@ -52,7 +53,11 @@ export async function GET(
   }
 
   const eventId = request.nextUrl.searchParams.get("eventId") || undefined;
-  const result = await liveTableService.getLiveStateForEvent(tenant.id, eventId);
+  const result = await liveTableService.getLiveStateForEvent(
+    tenant.id,
+    eventId,
+    ctx.membership.scope
+  );
 
   if (result.ok) {
     return NextResponse.json(
@@ -151,6 +156,10 @@ export async function POST(
       { status: 400 }
     );
   }
+
+  // SC2: a LIMITED member cannot create serata tables on an out-of-scope event.
+  const scopeErr = await guardEventInScope(ctx.membership.scope, tenant.id, parsed.data.eventId, requestId);
+  if (scopeErr) return scopeErr;
 
   const result = await liveTableService.createLiveEventVenueTable(tenant.id, parsed.data.eventId, {
     name: parsed.data.name,

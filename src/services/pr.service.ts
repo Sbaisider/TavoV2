@@ -2,6 +2,8 @@ import { randomUUID, randomInt } from "crypto";
 import { db } from "@/db";
 import { prLists, prListEntries, auditLog, events, users } from "@/db/schema";
 import { and, desc, eq, sql } from "drizzle-orm";
+import { createNotification } from "@/services/notifications.service";
+import { isLocationInScope, type ActorLocationScope } from "@/lib/location-scope";
 
 const ACTIVE_ENTRY_STATUSES = ["REQUESTED", "APPROVED"] as const;
 
@@ -88,6 +90,51 @@ export async function createEntry(
 }
 
 /**
+ * NW1 — avvisa il cliente (in-app + push) della decisione staff sulla sua entry
+ * in lista. Best-effort: nessun effetto se l'entry è di un ospite (userId null)
+ * o se il dispatch fallisce; la decisione sulla lista resta comunque valida.
+ */
+async function notifyEntryDecision(
+  userId: string | null,
+  prListId: string,
+  approved: boolean
+): Promise<void> {
+  if (!userId) return; // entry ospite: nessun account da avvisare
+  try {
+    const [ctx] = await db
+      .select({ listName: prLists.name, eventName: events.name })
+      .from(prLists)
+      .innerJoin(events, eq(prLists.eventId, events.id))
+      .where(eq(prLists.id, prListId));
+    const listLabel = ctx?.listName ?? "lista";
+    const eventLabel = ctx?.eventName ? ` per «${ctx.eventName}»` : "";
+    createNotification(
+      approved
+        ? {
+            userId,
+            type: "pr_entry_approved",
+            title: "Sei in lista!",
+            body: `La tua richiesta per «${listLabel}»${eventLabel} è stata approvata. Mostra il QR d'ingresso all'arrivo.`,
+            meta: { prListId },
+            url: "/app/personal/liste",
+          }
+        : {
+            userId,
+            type: "pr_entry_rejected",
+            title: "Richiesta lista non accettata",
+            body: `La tua richiesta per «${listLabel}»${eventLabel} non è stata accettata.`,
+            meta: { prListId },
+            url: "/app/personal/liste",
+          }
+    );
+  } catch (err) {
+    if (process.env.NODE_ENV !== "production") {
+      console.warn("[pr.service] notifyEntryDecision failed:", err);
+    }
+  }
+}
+
+/**
  * Approve a PR list entry. Requires staff with approver role for the entry's tenant.
  */
 export async function approveEntry(
@@ -96,7 +143,7 @@ export async function approveEntry(
 ): Promise<{ ok: true } | { error: string }> {
   const entry = await db.query.prListEntries.findFirst({
     where: eq(prListEntries.id, entryId),
-    columns: { id: true, tenantId: true, status: true },
+    columns: { id: true, tenantId: true, status: true, userId: true, prListId: true },
   });
   if (!entry) return { error: "Entry not found" };
   if (entry.status !== "REQUESTED") return { error: "Entry is not in REQUESTED status" };
@@ -119,6 +166,7 @@ export async function approveEntry(
     metaJson: "{}",
     createdAt: ts,
   });
+  await notifyEntryDecision(entry.userId, entry.prListId, true);
   return { ok: true };
 }
 
@@ -131,7 +179,7 @@ export async function rejectEntry(
 ): Promise<{ ok: true } | { error: string }> {
   const entry = await db.query.prListEntries.findFirst({
     where: eq(prListEntries.id, entryId),
-    columns: { id: true, tenantId: true, status: true },
+    columns: { id: true, tenantId: true, status: true, userId: true, prListId: true },
   });
   if (!entry) return { error: "Entry not found" };
   if (entry.status !== "REQUESTED") return { error: "Entry is not in REQUESTED status" };
@@ -152,6 +200,7 @@ export async function rejectEntry(
     metaJson: "{}",
     createdAt: ts,
   });
+  await notifyEntryDecision(entry.userId, entry.prListId, false);
   return { ok: true };
 }
 
@@ -512,7 +561,16 @@ export type CheckinByCodeResult =
       ok: true;
       entry: { id: string; guestLabel: string; pax: number; listName: string };
     }
-  | { ok: false; code: "NOT_FOUND" | "ALREADY_CHECKED_IN" | "NOT_APPROVED" | "EVENT_NOT_OPEN"; message: string };
+  | {
+      ok: false;
+      code:
+        | "NOT_FOUND"
+        | "ALREADY_CHECKED_IN"
+        | "NOT_APPROVED"
+        | "EVENT_NOT_OPEN"
+        | "LOCATION_SCOPE_FORBIDDEN";
+      message: string;
+    };
 
 /**
  * Check-in in cassa tramite codice ingresso. Valida:
@@ -523,7 +581,8 @@ export type CheckinByCodeResult =
 export async function checkinByCode(
   staffUserId: string,
   tenantId: string,
-  rawCode: string
+  rawCode: string,
+  scope: ActorLocationScope = { type: "ALL" }
 ): Promise<CheckinByCodeResult> {
   const code = rawCode?.trim().toUpperCase() ?? "";
   if (code.length === 0) {
@@ -539,6 +598,7 @@ export async function checkinByCode(
       userDisplayName: users.displayName,
       listName: prLists.name,
       eventStatus: events.status,
+      eventLocationId: events.locationId,
     })
     .from(prListEntries)
     .innerJoin(prLists, eq(prListEntries.prListId, prLists.id))
@@ -549,6 +609,15 @@ export async function checkinByCode(
   const row = rows[0];
   if (!row) {
     return { ok: false, code: "NOT_FOUND", message: "Codice non valido per questo locale" };
+  }
+  // Scope LIMITED: il check-in muta stato (registra ingresso) — la serata del
+  // codice deve essere in una sede assegnata al membro, altrimenti 403.
+  if (!isLocationInScope(scope, row.eventLocationId)) {
+    return {
+      ok: false,
+      code: "LOCATION_SCOPE_FORBIDDEN",
+      message: "Serata fuori dalla sede assegnata al tuo accesso",
+    };
   }
   if (row.eventStatus !== "open") {
     return { ok: false, code: "EVENT_NOT_OPEN", message: "La serata di questo codice non è aperta" };

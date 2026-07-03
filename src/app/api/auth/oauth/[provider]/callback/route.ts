@@ -105,15 +105,19 @@ async function handle(
     return errorRedirect("EXCHANGE_FAILED");
   }
 
+  const rememberMe = Boolean(stored.rememberMe);
   let result;
   try {
-    result = await oauthLogin({
-      provider,
-      providerAccountId: userInfo.sub,
-      email: userInfo.email,
-      emailVerified: userInfo.emailVerified,
-      name: userInfo.name,
-    });
+    result = await oauthLogin(
+      {
+        provider,
+        providerAccountId: userInfo.sub,
+        email: userInfo.email,
+        emailVerified: userInfo.emailVerified,
+        name: userInfo.name,
+      },
+      { rememberMe }
+    );
   } catch (e) {
     if (e instanceof AuthError) {
       // Mappiamo gli errori noti in codici stringa per la UI.
@@ -152,7 +156,7 @@ async function handle(
       : result.redirectTo || "/app";
 
   const response = NextResponse.redirect(`${baseUrl}${redirectTo}`);
-  response.cookies.set(getCookieName(), result.sessionToken, getCookieOptions());
+  response.cookies.set(getCookieName(), result.sessionToken, getCookieOptions({ rememberMe }));
   return response;
 }
 

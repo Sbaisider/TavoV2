@@ -3,12 +3,24 @@ import { z } from "zod";
 import { jsonSuccess, jsonErrorStructured, jsonError } from "@/lib/api-response";
 import { getOrCreateRequestId } from "@/lib/request-id";
 import { getCookieName, getCookieOptions } from "@/lib/auth";
+import { checkRateLimit, clientIpFromHeaders, RATE_LIMITS } from "@/lib/rate-limit";
 import {
   verify2fa as verify2faService,
   recordLogin,
   AuthError,
   AuthErrorCode,
 } from "@/services/auth.service";
+
+function tooManyRequests(requestId: string, retryAfterSeconds: number) {
+  return NextResponse.json(
+    jsonErrorStructured(
+      "RATE_LIMITED",
+      `Troppi tentativi. Riprova tra ${retryAfterSeconds} secondi.`,
+      requestId
+    ),
+    { status: 429, headers: { "Retry-After": String(retryAfterSeconds) } }
+  );
+}
 
 const bodySchema = z
   .object({
@@ -30,6 +42,13 @@ function readContext(request: NextRequest): { ipAddress: string | null; userAgen
 
 export async function POST(request: NextRequest) {
   const requestId = getOrCreateRequestId(request.headers);
+
+  // Anti brute-force sui codici 2FA (TOTP 6 cifre + recovery code): limite per IP
+  // prima del parse, poi per singolo challenge dopo aver letto il challengeId.
+  const ip = clientIpFromHeaders(request.headers);
+  const ipCheck = checkRateLimit(`2fa:ip:${ip}`, RATE_LIMITS.twoFaVerifyPerIp);
+  if (!ipCheck.allowed) return tooManyRequests(requestId, ipCheck.retryAfterSeconds);
+
   let body: unknown;
   try {
     body = await request.json();
@@ -50,6 +69,13 @@ export async function POST(request: NextRequest) {
       { status: 400 }
     );
   }
+
+  const challengeCheck = checkRateLimit(
+    `2fa:challenge:${parsed.data.challengeId}`,
+    RATE_LIMITS.twoFaVerifyPerChallenge
+  );
+  if (!challengeCheck.allowed) return tooManyRequests(requestId, challengeCheck.retryAfterSeconds);
+
   try {
     const result = await verify2faService(parsed.data);
     const ctx = readContext(request);
@@ -61,7 +87,11 @@ export async function POST(request: NextRequest) {
       ),
       { status: 200 }
     );
-    response.cookies.set(getCookieName(), result.sessionToken, getCookieOptions());
+    response.cookies.set(
+      getCookieName(),
+      result.sessionToken,
+      getCookieOptions({ rememberMe: result.rememberMe })
+    );
     return response;
   } catch (e) {
     if (e instanceof AuthError) {

@@ -84,8 +84,10 @@ export async function verifySessionToken(token: string): Promise<SessionPayload 
     const name = payload.name as string;
     const tenantId = payload.tenantId as string;
     const role = payload.role as string;
+    const via = payload.via as SessionPayload["via"] | undefined;
+    const deviceId = payload.deviceId as string | undefined;
   if (!uid || !email || !tenantId || !role) return null;
-  return { uid, userId: uid, email, name: name ?? email, tenantId, role, exp: payload.exp, iat: payload.iat };
+  return { uid, userId: uid, email, name: name ?? email, tenantId, role, via, deviceId, exp: payload.exp, iat: payload.iat };
   } catch {
     return null;
   }
@@ -167,4 +169,90 @@ export async function signToken(payload: { userId: string; email: string }): Pro
 /** @deprecated Use verifySessionToken. */
 export async function verifyToken(token: string): Promise<SessionPayload | null> {
   return verifySessionToken(token);
+}
+
+/* ============================================================
+ * Device session (kiosk POS) — cookie tavo_device
+ * ============================================================ */
+
+const DEVICE_COOKIE_NAME = "tavo_device";
+/** Il dispositivo resta abbinato a lungo: si stacca solo con la revoca lato server. */
+const DEVICE_MAX_AGE_DAYS = 365;
+
+export type DevicePayload = {
+  deviceId: string;
+  tenantId: string;
+  iat?: number;
+  exp?: number;
+};
+
+export function getDeviceCookieName(): string {
+  return DEVICE_COOKIE_NAME;
+}
+
+export function getDeviceCookieOptions(): {
+  httpOnly: boolean;
+  sameSite: "lax";
+  secure: boolean;
+  path: string;
+  maxAge: number;
+} {
+  return {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+    path: "/",
+    maxAge: DEVICE_MAX_AGE_DAYS * 24 * 60 * 60,
+  };
+}
+
+export function getClearDeviceCookieOptions(): {
+  httpOnly: boolean;
+  sameSite: "lax";
+  secure: boolean;
+  path: string;
+  maxAge: number;
+} {
+  return { ...getDeviceCookieOptions(), maxAge: 0 };
+}
+
+/** Firma il token del dispositivo (cookie tavo_device). */
+export async function createDeviceToken(payload: { deviceId: string; tenantId: string }): Promise<string> {
+  const secret = getSecret();
+  return new jose.SignJWT({ ...payload })
+    .setProtectedHeader({ alg: "HS256" })
+    .setIssuedAt()
+    .setExpirationTime(`${DEVICE_MAX_AGE_DAYS}d`)
+    .sign(secret);
+}
+
+export async function verifyDeviceToken(token: string): Promise<DevicePayload | null> {
+  try {
+    const secret = getSecret();
+    const { payload } = await jose.jwtVerify(token, secret);
+    const deviceId = payload.deviceId as string;
+    const tenantId = payload.tenantId as string;
+    if (!deviceId || !tenantId) return null;
+    return { deviceId, tenantId, iat: payload.iat, exp: payload.exp };
+  } catch {
+    return null;
+  }
+}
+
+/** Estrae il device payload dal cookie della request (route handler). */
+export async function getDeviceFromRequest(request: Request): Promise<DevicePayload | null> {
+  const cookieHeader = request.headers.get("cookie");
+  if (!cookieHeader) return null;
+  const match = cookieHeader.match(new RegExp(`${DEVICE_COOKIE_NAME}=([^;]+)`));
+  if (!match?.[1]) return null;
+  return verifyDeviceToken(decodeURIComponent(match[1].trim()));
+}
+
+/** Estrae il device payload dal cookie store Next.js (server component). */
+export async function getDeviceFromCookies(
+  cookieStore: { get: (name: string) => { value: string } | undefined }
+): Promise<DevicePayload | null> {
+  const cookie = cookieStore.get(DEVICE_COOKIE_NAME);
+  if (!cookie?.value) return null;
+  return verifyDeviceToken(decodeURIComponent(cookie.value.trim()));
 }

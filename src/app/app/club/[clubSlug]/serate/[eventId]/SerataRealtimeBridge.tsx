@@ -53,7 +53,10 @@ export function SerataRealtimeBridge({ clubSlug, eventId }: Props) {
           new CustomEvent<SerataSyncDetail>(SERATA_RESERVATIONS_SYNC, { detail })
         );
       }
-      if (domains.has("tables")) {
+      // `tables` (nuovo tavolo walk-in) e `orders` (un ordine creato/inviato/letto/
+      // terminato/annullato da un altro client) dipendono da dati server-side della
+      // pagina serata (lista tavoli, badge conteggio ordini per prenotazione) → refresh.
+      if (domains.has("tables") || domains.has("orders")) {
         router.refresh();
       }
     };
@@ -74,8 +77,22 @@ export function SerataRealtimeBridge({ clubSlug, eventId }: Props) {
 
     const onAlive = () => markSerataStreamAlive(eventId);
 
+    // Su RICONNESSIONE rifà il fetch dei dati server-side (badge conteggio ordini per
+    // prenotazione, tavoli, prenotazioni): durante il gap di disconnessione gli eventi
+    // del bus — privo di retention — sono persi, e `markSerataStreamAlive` sopprime il
+    // watchdog di polling per 40s. Senza questo refresh la pagina Serate resterebbe
+    // stale fino al prossimo `sync`. Sul PRIMO connect la pagina è già fresca da SSR,
+    // quindi si salta il refresh ridondante (simmetrico al refetch-on-connect di
+    // OrdiniSerataReservations lato cambusa).
+    let hasConnected = false;
+    const onConnected = () => {
+      markSerataStreamAlive(eventId);
+      if (hasConnected) router.refresh();
+      hasConnected = true;
+    };
+
     es.addEventListener("sync", onSync);
-    es.addEventListener("connected", onAlive);
+    es.addEventListener("connected", onConnected);
     es.addEventListener("hb", onAlive);
     es.onerror = () => {
       // EventSource riprova da solo; nel frattempo il polling watchdog riprende.

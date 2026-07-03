@@ -11,6 +11,9 @@
  */
 
 import type { TableReservation } from "@/db/schema";
+import { randomUUID } from "crypto";
+import { db } from "@/db";
+import { auditLog } from "@/db/schema";
 import { buildPaymentSummaryForLiveFromReservation } from "@/lib/reservation-live-display";
 import { getWorkingEventForTenant } from "@/lib/active-event";
 import * as eventTableLiveRepo from "@/repos/event-table-live.repo";
@@ -20,6 +23,8 @@ import * as venueTablesRepo from "@/repos/venue-tables.repo";
 import * as tableReservationsRepo from "@/repos/table-reservations.repo";
 import { parsePaxPaidFromJson } from "@/lib/pax-paid";
 import { parsePaxPaymentMethodsFromJson } from "@/lib/pax-payment";
+import { EVENT_RULES, noShowDeadlineIso, isPastNoShowDeadline } from "@/lib/events/rules";
+import { isLocationInScope, type ActorLocationScope } from "@/lib/location-scope";
 import {
   RESERVATION_EXPECTED_UPDATED_AT_REQUIRED_CODE,
   RESERVATION_STALE_WRITE_CODE,
@@ -59,6 +64,33 @@ export {
 } from "@/services/reservation-integrity-enrichment.service";
 
 export const NO_ACTIVE_EVENT_CODE = liveContext.LIVE_CONTEXT_CODES.NO_ACTIVE_EVENT;
+
+/**
+ * Audit best-effort (IDIOM A): scrittura async fuori da transazione, non blocca mai il chiamante.
+ * Stessa forma di recordAuthEvent (src/repos/auditLog.repo.ts).
+ */
+async function recordReservationAudit(
+  tenantId: string,
+  actorUserId: string | null,
+  action: string,
+  entityId: string,
+  meta: Record<string, unknown>
+): Promise<void> {
+  try {
+    await db.insert(auditLog).values({
+      id: randomUUID(),
+      tenantId,
+      actorUserId,
+      action,
+      entityType: "reservation",
+      entityId,
+      metaJson: JSON.stringify(meta),
+      createdAt: new Date().toISOString(),
+    });
+  } catch (err) {
+    console.warn(`[auditLog] ${action} failed (best-effort)`, err);
+  }
+}
 
 export type ListReservationsResult =
   | {
@@ -148,9 +180,32 @@ export async function findOperationalVenueTableHoldConflict(input: {
  * - If eventId is omitted: resolve preferred readable event (open > latest scheduled > latest closed); if none, return empty list.
  * Step 5A: each row includes `integrityState` / `integrityIssues`; Step 6: `operationalMatter` always derived in enrichment.
  */
+function emptyListReservationsResult(): ListReservationsResult {
+  return {
+    ok: true,
+    eventId: "",
+    eventLocationId: null,
+    reservations: [],
+    integritySummary: {
+      eventLocationId: null,
+      validCount: 0,
+      invalidCount: 0,
+      historicalReservationCount: 0,
+      operationalActiveReservationCount: 0,
+      cancelledReservationCount: 0,
+      venueTableIdsWithOperationalHold: [],
+    },
+  };
+}
+
+/**
+ * @param actorScope SC2 — when LIMITED and the resolved event is out of the actor's location
+ *   scope, return an empty list (decision D3: lists are filtered/empty, not 403).
+ */
 export async function listReservations(
   tenantId: string,
-  eventId?: string | null
+  eventId?: string | null,
+  actorScope?: ActorLocationScope
 ): Promise<ListReservationsResult> {
   if (eventId) {
     const event = await eventsRepo.getById(eventId);
@@ -159,6 +214,9 @@ export async function listReservations(
     }
     if (event.tenantId !== tenantId) {
       return { ok: false, code: "EVENT_NOT_FOUND", message: "Evento non trovato" };
+    }
+    if (actorScope && !isLocationInScope(actorScope, event.locationId)) {
+      return emptyListReservationsResult();
     }
     const raw = await tableReservationsRepo.listByEventId(eventId);
     const { reservations, integritySummary } = await enrichReservationsForEvent(tenantId, event, raw);
@@ -173,21 +231,10 @@ export async function listReservations(
 
   const preferred = await eventsRepo.findPreferredReadableEventByTenantId(tenantId);
   if (!preferred) {
-    return {
-      ok: true,
-      eventId: "",
-      eventLocationId: null,
-      reservations: [],
-      integritySummary: {
-        eventLocationId: null,
-        validCount: 0,
-        invalidCount: 0,
-        historicalReservationCount: 0,
-        operationalActiveReservationCount: 0,
-        cancelledReservationCount: 0,
-        venueTableIdsWithOperationalHold: [],
-      },
-    };
+    return emptyListReservationsResult();
+  }
+  if (actorScope && !isLocationInScope(actorScope, preferred.locationId)) {
+    return emptyListReservationsResult();
   }
   const raw = await tableReservationsRepo.listByEventId(preferred.id);
   const { reservations, integritySummary } = await enrichReservationsForEvent(
@@ -443,7 +490,8 @@ export type CreateReservationResult =
  */
 export async function createReservation(
   tenantId: string,
-  payload: CreateReservationPayload
+  payload: CreateReservationPayload,
+  actorUserId: string | null
 ): Promise<CreateReservationResult> {
   let eventId: string;
   let eventLocationId: string;
@@ -581,6 +629,15 @@ export async function createReservation(
   if (!row) {
     return { ok: false, code: "INTERNAL", message: "Prenotazione non recuperata dopo creazione" };
   }
+
+  await recordReservationAudit(tenantId, actorUserId, "reservation.created", id, {
+    eventId,
+    venueTableId: payload.venueTableId,
+    pax,
+    guestName: payload.guestName?.trim() || null,
+    prName,
+    zone,
+  });
 
   return { ok: true, reservation: await enrichSingleReservationForTenant(tenantId, row) };
 }
@@ -885,7 +942,8 @@ export type DeleteReservationResult =
 
 export async function deleteReservation(
   tenantId: string,
-  reservationId: string
+  reservationId: string,
+  actorUserId: string | null
 ): Promise<DeleteReservationResult> {
   const row = await tableReservationsRepo.getByIdAndTenantId(reservationId, tenantId);
   if (!row) {
@@ -904,6 +962,14 @@ export async function deleteReservation(
   if (!deleted) {
     return { ok: false, code: "INTERNAL", message: "Eliminazione non applicata" };
   }
+
+  await recordReservationAudit(tenantId, actorUserId, "reservation.deleted", reservationId, {
+    eventId,
+    venueTableId,
+    status: row.status,
+    guestName: row.guestName,
+    pax: row.pax,
+  });
 
   await reconcileLiveForVenueTableInEvent(tenantId, eventId, venueTableId);
   return { ok: true, eventId, venueTableId };
@@ -990,7 +1056,8 @@ export async function transitionReservationStatus(
   tenantId: string,
   reservationId: string,
   targetStatus: TableReservation["status"],
-  expectedUpdatedAt: string
+  expectedUpdatedAt: string,
+  actorUserId: string | null
 ): Promise<TransitionReservationStatusResult> {
   const expected = expectedUpdatedAt.trim();
   if (!expected) {
@@ -1100,5 +1167,94 @@ export async function transitionReservationStatus(
     };
   }
 
+  await recordReservationAudit(tenantId, actorUserId, "reservation.status_changed", reservationId, {
+    previousStatus,
+    targetStatus,
+    eventId: row.eventId,
+    venueTableId: row.venueTableId,
+  });
+
   return { ok: true, reservation: await enrichSingleReservationForTenant(tenantId, updated) };
+}
+
+export type AutoNoShowSweepResult = {
+  /** Quante prenotazioni RESERVED scadute sono diventate NO_SHOW in questa passata. */
+  swept: number;
+  reservationIds: string[];
+  /** Deadline calcolata (`date_start` + grace); null se l'evento non ha una data valida. */
+  deadlineIso: string | null;
+};
+
+/**
+ * T1 — No-show automatico (lazy check, eseguito all'apertura della pagina serata).
+ *
+ * Marca `NO_SHOW` ogni prenotazione ancora `RESERVED` quando `now` ha superato
+ * `date_start + EVENT_RULES.noShowGraceMinutes`. Solo RESERVED: una prenotazione
+ * `SEATED` (cliente arrivato) non è mai una mancata presentazione, anche se la
+ * macchina a stati consentirebbe SEATED→NO_SHOW.
+ *
+ * Riusa `transitionReservationStatus` per riga (passando l'`updated_at` corrente
+ * come token ottimistico) così da mantenere intatti rilascio tavolo, riconciliazione
+ * live e derivazione matter. Una riga modificata in concomitanza (token stale) viene
+ * semplicemente saltata e ripresa alla passata successiva.
+ *
+ * Best-effort: scrive una entry `audit_log` per ogni riga marcata, per distinguere il
+ * no-show di sistema da quello impostato manualmente dall'operatore (che non logga).
+ * Nessuno scheduler/cron esiste nel progetto: il trigger è l'apertura della serata.
+ */
+export async function autoNoShowOverdueReservations(
+  tenantId: string,
+  event: { id: string; tenantId: string; status: string; dateStart: string },
+  opts: { actorUserId?: string | null; now?: string } = {}
+): Promise<AutoNoShowSweepResult> {
+  const empty: AutoNoShowSweepResult = { swept: 0, reservationIds: [], deadlineIso: null };
+  if (event.tenantId !== tenantId) return empty;
+  // Solo serate operabili: `transitionReservationStatus` rifiuterebbe comunque le altre.
+  if (event.status !== "open") return empty;
+
+  const deadlineIso = noShowDeadlineIso(event.dateStart);
+  if (!deadlineIso) return empty;
+
+  const nowIso = opts.now ?? new Date().toISOString();
+  if (!isPastNoShowDeadline(event.dateStart, nowIso)) {
+    return { swept: 0, reservationIds: [], deadlineIso };
+  }
+
+  const rows = await tableReservationsRepo.listByEventId(event.id);
+  const overdue = rows.filter((r) => r.status === "RESERVED");
+
+  const sweptIds: string[] = [];
+  for (const r of overdue) {
+    const res = await transitionReservationStatus(
+      tenantId,
+      r.id,
+      "NO_SHOW",
+      r.updatedAt,
+      opts.actorUserId ?? null
+    );
+    if (!res.ok) continue;
+    sweptIds.push(r.id);
+    try {
+      await db.insert(auditLog).values({
+        id: randomUUID(),
+        tenantId,
+        actorUserId: opts.actorUserId ?? null,
+        action: "reservation.auto_no_show",
+        entityType: "table_reservation",
+        entityId: r.id,
+        metaJson: JSON.stringify({
+          eventId: event.id,
+          deadlineIso,
+          graceMinutes: EVENT_RULES.noShowGraceMinutes,
+          previousStatus: "RESERVED",
+          trigger: "serata_page_open",
+        }),
+        createdAt: nowIso,
+      });
+    } catch {
+      /* audit best-effort: una entry mancante non deve impedire il no-show */
+    }
+  }
+
+  return { swept: sweptIds.length, reservationIds: sweptIds, deadlineIso };
 }

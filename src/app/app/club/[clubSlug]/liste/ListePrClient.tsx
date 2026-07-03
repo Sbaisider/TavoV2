@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import styles from "../../club.module.css";
 import { QrScanButton } from "./QrScanButton";
+import { useIdempotencyKey } from "@/lib/client/use-idempotency-key";
 
 /**
  * Liste PR della serata (F6): gestione liste + entries con approvazione e
@@ -114,6 +115,9 @@ export function ListePrClient({
   const [checkinBusy, setCheckinBusy] = useState(false);
   const [checkinFeedback, setCheckinFeedback] = useState<CheckinFeedback | null>(null);
   const checkinInputRef = useRef<HTMLInputElement | null>(null);
+  // H2: dedup check-in. Chiave stabile finché lo scan non riesce (re-scan dopo risposta
+  // persa non fa doppio check-in); reset al successo → il codice successivo è nuovo.
+  const { key: checkinKey, reset: resetCheckinKey } = useIdempotencyKey();
 
   const refreshLists = useCallback(async () => {
     if (!selectedEventId) return;
@@ -179,12 +183,13 @@ export function ListePrClient({
       try {
         const res = await fetch(`/api/club/${clubSlug}/pr-checkin`, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: { "Content-Type": "application/json", "Idempotency-Key": checkinKey() },
           credentials: "include",
           body: JSON.stringify({ code }),
         });
         const json = await res.json().catch(() => null);
         if (res.ok && json?.ok && json.data?.entry) {
+          resetCheckinKey();
           const entry = json.data.entry as { guestLabel: string; pax: number; listName: string };
           setCheckinFeedback({ kind: "ok", ...entry });
           setCheckinCode("");
@@ -202,7 +207,7 @@ export function ListePrClient({
         checkinInputRef.current?.focus();
       }
     },
-    [checkinBusy, clubSlug, refreshEntries, refreshLists]
+    [checkinBusy, clubSlug, refreshEntries, refreshLists, checkinKey, resetCheckinKey]
   );
 
   function handleCheckinSubmit(e: React.FormEvent) {

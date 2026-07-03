@@ -26,6 +26,11 @@ Backend-only MVP: DB (SQLite + Drizzle), services, and API routes. No new UI; re
    pnpm dev
    ```
 
+## Database backup
+
+Snapshot WAL-safe del DB SQLite. Manuale: `npm run db:backup`. Scheduling (Windows Task
+Scheduler / cron) e ripristino: vedi [docs/db-backup.md](docs/db-backup.md).
+
 ## API response shape
 
 All APIs return JSON:

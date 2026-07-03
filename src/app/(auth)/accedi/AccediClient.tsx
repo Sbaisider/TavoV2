@@ -93,7 +93,12 @@ export default function AccediClient() {
         setChallengeId(json.data.challengeId);
         return;
       }
-      const redirectTo = json.data?.redirectTo || "/";
+      // Se presente un `next` relativo e sicuro (es. /inviti?token=...), torna lì
+      // dopo il login invece del redirect di default deciso dal server.
+      const nextParam = searchParams.get("next");
+      const safeNext =
+        nextParam && nextParam.startsWith("/") && !nextParam.startsWith("//") ? nextParam : null;
+      const redirectTo = safeNext || json.data?.redirectTo || "/";
       router.push(redirectTo);
       router.refresh();
     } catch {
@@ -145,7 +150,12 @@ export default function AccediClient() {
         setCodeError(msg);
         return;
       }
-      const redirectTo = json.data?.redirectTo || "/";
+      // Se presente un `next` relativo e sicuro (es. /inviti?token=...), torna lì
+      // dopo il login invece del redirect di default deciso dal server.
+      const nextParam = searchParams.get("next");
+      const safeNext =
+        nextParam && nextParam.startsWith("/") && !nextParam.startsWith("//") ? nextParam : null;
+      const redirectTo = safeNext || json.data?.redirectTo || "/";
       router.push(redirectTo);
       router.refresh();
     } catch {

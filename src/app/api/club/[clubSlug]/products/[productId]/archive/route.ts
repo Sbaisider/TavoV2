@@ -38,7 +38,7 @@ export async function POST(
     );
   }
 
-  const result = await productsService.archiveProduct(tenant.id, productId);
+  const result = await productsService.archiveProduct(tenant.id, productId, auth.session.uid);
   if (!result.ok) {
     const status = getHttpStatusForProductErrorCode(result.code);
     return NextResponse.json(jsonErrorStructured(result.code, result.message, requestId), { status });

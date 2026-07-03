@@ -148,7 +148,10 @@ Regole importanti:
     "CL.100" / "100CL"               → 1000
     "CL.33" / "33CL"                 → 330
     "750ML" / "ML 750"               → 750
-  Se il nome non indica volume, null. Attenzione: "CL." moltiplica ×10, "LT"/"L" ×1000, "ML" ×1.
+  Conversione OBBLIGATORIA: 1 CL = 10 ml (centilitri), 1 LT/L = 1000 ml (litri), 1 ML = 1 ml.
+  Quindi "LT.1" = 1 litro = 1000 ml; "CL.70" = 70 centilitri = 0,7 litri = 700 ml.
+  Se la descrizione contiene un token di volume (LT/L/CL/ML, in qualunque ordine), volumeMl
+  NON deve MAI essere null: calcolalo. Restituisci null SOLO se non c'è alcun volume nel nome.
 - "unitPriceCents" è il PREZZO unitario (colonna "PREZZO" / "Prezzo unit."), in centesimi interi gestendo la virgola decimale italiana: "9,90"→990, "25,55"→2555, "30,90"→3090. È il prezzo per unità della colonna U.M. (per bottiglia se BT, per cartone se CT). Null se non leggibile.
 - "lineTotalCents" è l'IMPORTO totale della riga (colonna "IMPORTO" / "Totale"), in centesimi: "297,00"→29700, "255,50"→25550. Null se non leggibile. Deve valere circa unitPriceCents × quantity.
   Esempi completi (bolla reale):

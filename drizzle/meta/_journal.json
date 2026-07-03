@@ -365,6 +365,41 @@
       "when": 1781308800000,
       "tag": "0057_stock_load_items_uom",
       "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "7",
+      "when": 1781308900000,
+      "tag": "0058_auth_hardening",
+      "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "7",
+      "when": 1781309000000,
+      "tag": "0059_pin_staff_and_devices",
+      "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "7",
+      "when": 1781309100000,
+      "tag": "0060_push_subscriptions",
+      "breakpoints": true
+    },
+    {
+      "idx": 55,
+      "version": "7",
+      "when": 1781373163995,
+      "tag": "0061_idempotency_keys",
+      "breakpoints": true
+    },
+    {
+      "idx": 56,
+      "version": "7",
+      "when": 1781373263995,
+      "tag": "0062_invites_scope",
+      "breakpoints": true
     }
   ]
 }

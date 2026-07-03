@@ -74,7 +74,7 @@ export async function PATCH(
         : NaN; // farà fallire la validazione service-side con messaggio chiaro
   }
 
-  const result = await productsService.updateProduct(tenant.id, productId, patch);
+  const result = await productsService.updateProduct(tenant.id, productId, patch, auth.session.uid);
   if (!result.ok) {
     const status = getHttpStatusForProductErrorCode(result.code);
     return NextResponse.json(jsonErrorStructured(result.code, result.message, requestId), { status });

@@ -6,7 +6,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { jsonSuccess, jsonErrorStructured, jsonError } from "@/lib/api-response";
 import { getOrCreateRequestId } from "@/lib/request-id";
-import { getSessionFromRequest } from "@/lib/auth";
+import { requireFreshAuth } from "@/lib/auth-guards";
 import {
   generateRecoveryCodes,
   countRecoveryCodes,
@@ -18,13 +18,14 @@ export const runtime = "nodejs";
 
 export async function GET(request: NextRequest) {
   const requestId = getOrCreateRequestId(request.headers);
-  const session = await getSessionFromRequest(request);
-  if (!session) {
+  const auth = await requireFreshAuth(request);
+  if (!auth.session) {
     return NextResponse.json(
       jsonErrorStructured("UNAUTHORIZED", "Sessione non valida o scaduta", requestId),
       { status: 401 }
     );
   }
+  const session = auth.session;
   try {
     const remaining = await countRecoveryCodes(session.uid);
     return NextResponse.json(jsonSuccess({ remaining }, requestId), { status: 200 });
@@ -36,13 +37,14 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   const requestId = getOrCreateRequestId(request.headers);
-  const session = await getSessionFromRequest(request);
-  if (!session) {
+  const auth = await requireFreshAuth(request);
+  if (!auth.session) {
     return NextResponse.json(
       jsonErrorStructured("UNAUTHORIZED", "Sessione non valida o scaduta", requestId),
       { status: 401 }
     );
   }
+  const session = auth.session;
   try {
     const codes = await generateRecoveryCodes(session.uid);
     return NextResponse.json(jsonSuccess({ codes }, requestId), { status: 200 });

@@ -82,6 +82,19 @@ export default async function SerateDetailPage({ params }: Props) {
 
   const locationName = locationRow?.name ?? null;
 
+  // T1 — no-show automatico (lazy check all'apertura serata): prima di listare,
+  // marca NO_SHOW le prenotazioni RESERVED oltre la deadline d'arrivo. Best-effort:
+  // un fallimento non deve impedire il render della serata.
+  if (event.status === "open") {
+    try {
+      await reservationsService.autoNoShowOverdueReservations(tenant.id, event, {
+        actorUserId: session.uid,
+      });
+    } catch {
+      /* sweep best-effort */
+    }
+  }
+
   const listRes = await reservationsService.listReservations(tenant.id, event.id);
   const reservations = listRes.ok ? listRes.reservations : [];
   const reservationsIntegritySummary = listRes.ok ? listRes.integritySummary : null;

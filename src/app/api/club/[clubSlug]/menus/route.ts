@@ -67,10 +67,14 @@ export async function POST(
   }
   const rec = body !== null && typeof body === "object" && !Array.isArray(body) ? (body as Record<string, unknown>) : {};
 
-  const result = await menusService.createMenu(tenant.id, {
-    name: typeof rec.name === "string" ? rec.name : "",
-    description: typeof rec.description === "string" ? rec.description : null,
-  });
+  const result = await menusService.createMenu(
+    tenant.id,
+    {
+      name: typeof rec.name === "string" ? rec.name : "",
+      description: typeof rec.description === "string" ? rec.description : null,
+    },
+    auth.session.uid
+  );
   if (!result.ok) {
     const status = getHttpStatusForMenuErrorCode(result.code);
     return NextResponse.json(jsonErrorStructured(result.code, result.message, requestId), { status });

@@ -34,7 +34,7 @@ describe("updateReservation — PATCH non distruttiva (Task 5.3)", () => {
       paxPaymentMethods: ["carta", "contanti"],
       paxPrices: [5, 7],
       paxPaid: [true, false],
-    });
+    }, "audit-actor-test");
     expect(created.ok).toBe(true);
     if (!created.ok) return;
     const id = created.reservation.id;
@@ -75,7 +75,7 @@ describe("updateReservation — PATCH non distruttiva (Task 5.3)", () => {
       paxPaymentMethods: ["contanti", "carta", "contanti"],
       paxPrices: [1, 2, 3],
       paxPaid: [false, true, false],
-    });
+    }, "audit-actor-test");
     expect(created.ok).toBe(true);
     if (!created.ok) return;
     const id = created.reservation.id;
@@ -109,7 +109,7 @@ describe("updateReservation — PATCH non distruttiva (Task 5.3)", () => {
       paxPaymentMethods: ["carta", "contanti", "carta"],
       paxPrices: [10, 20, 30],
       paxPaid: [true, false, true],
-    });
+    }, "audit-actor-test");
     expect(created.ok).toBe(true);
     if (!created.ok) return;
     const id = created.reservation.id;
@@ -142,7 +142,7 @@ describe("updateReservation — PATCH non distruttiva (Task 5.3)", () => {
       paxPaymentMethods: ["carta", "carta"],
       paxPrices: [4, 5],
       paxPaid: [true, true],
-    });
+    }, "audit-actor-test");
     expect(created.ok).toBe(true);
     if (!created.ok) return;
     const id = created.reservation.id;
@@ -172,7 +172,7 @@ describe("updateReservation — PATCH non distruttiva (Task 5.3)", () => {
       eventId: fx.eventOpenId,
       guestName: "DaPulire",
       pax: 1,
-    });
+    }, "audit-actor-test");
     expect(created.ok).toBe(true);
     if (!created.ok) return;
     const id = created.reservation.id;
@@ -200,7 +200,7 @@ describe("updateReservation — PATCH non distruttiva (Task 5.3)", () => {
       eventId: fx.eventOpenId,
       pax: 2,
       paxPaymentMethods: ["carta", "contanti"],
-    });
+    }, "audit-actor-test");
     expect(created.ok).toBe(true);
     if (!created.ok) return;
     const id = created.reservation.id;
@@ -237,7 +237,7 @@ describe("updateReservation — PATCH non distruttiva (Task 5.3)", () => {
       paxPaymentMethods: ["contanti", "contanti"],
       paxPrices: [1, 2],
       paxPaid: [false, true],
-    });
+    }, "audit-actor-test");
     expect(created.ok).toBe(true);
     if (!created.ok) return;
     const id = created.reservation.id;
@@ -292,7 +292,7 @@ describe("updateReservation — PATCH non distruttiva (Task 5.3)", () => {
       pax: 2,
       paxPaymentMethods: ["carta", "contanti"],
       paxPrices: [1, 1],
-    });
+    }, "audit-actor-test");
     expect(created.ok).toBe(true);
     if (!created.ok) return;
     const id = created.reservation.id;

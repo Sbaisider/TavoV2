@@ -24,6 +24,12 @@ const sqlite = globalForDb.sqlite ?? new Database(dbPath);
 if (!globalForDb.sqlite) {
   globalForDb.sqlite = sqlite;
   sqlite.pragma("foreign_keys = ON");
+  // H5: WAL → letture concorrenti non bloccano lo scrittore (più client serata).
+  // synchronous=NORMAL è il pairing consigliato con WAL (durabile, niente fsync per commit).
+  // busy_timeout: attende invece di fallire subito con SQLITE_BUSY sotto contesa.
+  sqlite.pragma("journal_mode = WAL");
+  sqlite.pragma("synchronous = NORMAL");
+  sqlite.pragma("busy_timeout = 5000");
   if (process.env.NODE_ENV !== "production") {
     console.log("[db] sqlite path (absolute):", path.resolve(dbPath));
   }

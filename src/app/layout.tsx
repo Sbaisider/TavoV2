@@ -3,6 +3,7 @@ import { Inter, Space_Grotesk } from "next/font/google";
 import "./globals.css";
 import { DensityScript } from "./components/DensityScript";
 import { ServiceWorkerRegistration } from "./components/ServiceWorkerRegistration";
+import { InstallPrompt } from "./components/InstallPrompt";
 
 const inter = Inter({
   variable: "--font-sans",
@@ -46,6 +47,7 @@ export default function RootLayout({
       <body>
         {children}
         <ServiceWorkerRegistration />
+        <InstallPrompt />
       </body>
     </html>
   );

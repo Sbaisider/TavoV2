@@ -12,7 +12,10 @@ import * as schema from "@/db/schema";
 import * as eventOrdersService from "@/services/event-orders.service";
 import * as eventService from "@/services/event.service";
 import * as reservationsService from "@/services/reservations.service";
-import { seedTenantLocationsOpenEventAndVenueTables } from "./reservations-domain.fixtures";
+import {
+  seedTenantLocationsOpenEventAndVenueTables,
+  seedActiveMenuItem,
+} from "./reservations-domain.fixtures";
 
 const now = () => new Date().toISOString();
 
@@ -60,6 +63,7 @@ async function seedProductZoneStock(tenantId: string, locationId: string) {
     qtyReserved: 0,
     updatedAt: t,
   });
+  await seedActiveMenuItem(tenantId, productId, 12000);
   return { productId, zoneId };
 }
 
@@ -81,7 +85,7 @@ describe("event orders — serata chiusa (guard mutazioni + cleanup walk-in)", (
       eventId: fx.eventOpenId,
       guestName: "Guard chiusura",
       pax: 2,
-    });
+    }, "audit-actor-test");
     expect(created.ok).toBe(true);
     if (!created.ok) return;
 
@@ -238,7 +242,7 @@ describe("event orders — serata chiusa (guard mutazioni + cleanup walk-in)", (
       eventId: fx.eventOpenId,
       guestName: "Bozza superstite",
       pax: 4,
-    });
+    }, "audit-actor-test");
     expect(created.ok).toBe(true);
     if (!created.ok) return;
     const tableDraft = await eventOrdersService.createOrGetDraftOrder({

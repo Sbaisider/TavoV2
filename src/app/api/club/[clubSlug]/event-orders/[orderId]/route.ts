@@ -3,6 +3,7 @@ import { jsonSuccess, jsonErrorStructured } from "@/lib/api-response";
 import { getOrCreateRequestId } from "@/lib/request-id";
 import { requireAuth } from "@/lib/auth";
 import { requireMembership } from "@/lib/rbac";
+import { guardOrderInScope } from "@/lib/club-scope-guard";
 import * as tenantsRepo from "@/repos/tenants.repo";
 import * as eventOrdersService from "@/services/event-orders.service";
 
@@ -40,6 +41,10 @@ export async function GET(
       { status: 403 }
     );
   }
+
+  // SC2: a LIMITED member cannot read an order outside its location scope.
+  const scopeErr = await guardOrderInScope(ctx.membership.scope, tenant.id, orderId, requestId);
+  if (scopeErr) return scopeErr;
 
   const data = await eventOrdersService.getOrderWithItems(tenant.id, orderId);
   if (!data) {

@@ -20,6 +20,7 @@ import {
   type OrderDetail,
   type OrderItemRow,
 } from "@/lib/orders/composer-client";
+import { useIdempotencyKey } from "@/lib/client/use-idempotency-key";
 
 export type OrderComposerModalProps = {
   open: boolean;
@@ -110,6 +111,21 @@ export function OrderComposerModal({
     pendingChainRef.current = next.catch(() => {});
     return next;
   }
+
+  // HC1/HC2 idempotenza lato client (header Idempotency-Key → src/lib/idempotency.ts).
+  //
+  // Aggiunta riga (HC1): chiave NUOVA per ogni tap. Due tap distinti = due righe (è il
+  // comportamento voluto: la version optimistic avanza a ogni aggiunta). La chiave serve
+  // solo a deduplicare il REPLAY della STESSA richiesta (resubmit del browser, retry del
+  // transport): stesso request → stesso header → il server riconosce il replay e non
+  // inserisce un duplicato. Non sopprime un secondo tap legittimo.
+  //
+  // Transizioni di stato (HC2): un intento ciascuna (l'ordine è uno solo nel modale).
+  // Stessa chiave finché non riesce → un doppio tap / retry dopo risposta persa riusa la
+  // chiave e ottiene il primo esito invece di un 409 fuorviante. Reset alla riuscita.
+  const sendIdem = useIdempotencyKey();
+  const readIdem = useIdempotencyKey();
+  const doneIdem = useIdempotencyKey();
 
   const [detail, setDetail] = useState<OrderDetail | null>(null);
   const [zones, setZones] = useState<ZoneLite[]>([]);
@@ -285,11 +301,16 @@ export function OrderComposerModal({
     );
     setTopError(null);
     const res = await enqueueMutation(() =>
-      addOrderItem(clubSlug, orderId, {
-        productId: product.productId,
-        quantity: 1,
-        expectedVersion: prevVersion,
-      })
+      addOrderItem(
+        clubSlug,
+        orderId,
+        {
+          productId: product.productId,
+          quantity: 1,
+          expectedVersion: prevVersion,
+        },
+        crypto.randomUUID()
+      )
     );
     if (!res.ok) {
       // Rollback
@@ -466,7 +487,7 @@ export function OrderComposerModal({
     if (!detail) return;
     const { prevStatus, prevVersion, prevCancelledReason } = applyOptimisticStatus("INVIATO");
     setTopError(null);
-    const res = await enqueueMutation(() => sendOrder(clubSlug, orderId, prevVersion));
+    const res = await enqueueMutation(() => sendOrder(clubSlug, orderId, prevVersion, sendIdem.key()));
     if (!res.ok) {
       rollbackStatus(prevStatus, prevVersion, prevCancelledReason);
       setTopError(res.message);
@@ -475,6 +496,7 @@ export function OrderComposerModal({
       }
       return;
     }
+    sendIdem.reset();
     setDetail((d) => (d ? { ...d, order: { ...d.order, version: res.data.newVersion } } : d));
     notifyChange();
   }
@@ -483,13 +505,14 @@ export function OrderComposerModal({
     if (!detail) return;
     const { prevStatus, prevVersion, prevCancelledReason } = applyOptimisticStatus("LETTO");
     setTopError(null);
-    const res = await enqueueMutation(() => markOrderRead(clubSlug, orderId, prevVersion));
+    const res = await enqueueMutation(() => markOrderRead(clubSlug, orderId, prevVersion, readIdem.key()));
     if (!res.ok) {
       rollbackStatus(prevStatus, prevVersion, prevCancelledReason);
       setTopError(res.message);
       if (res.code === "VERSION_CONFLICT") await loadOrder();
       return;
     }
+    readIdem.reset();
     setDetail((d) => (d ? { ...d, order: { ...d.order, version: res.data.newVersion } } : d));
     notifyChange();
   }
@@ -498,13 +521,14 @@ export function OrderComposerModal({
     if (!detail) return;
     const { prevStatus, prevVersion, prevCancelledReason } = applyOptimisticStatus("TERMINATO");
     setTopError(null);
-    const res = await enqueueMutation(() => markOrderDone(clubSlug, orderId, prevVersion));
+    const res = await enqueueMutation(() => markOrderDone(clubSlug, orderId, prevVersion, doneIdem.key()));
     if (!res.ok) {
       rollbackStatus(prevStatus, prevVersion, prevCancelledReason);
       setTopError(res.message);
       if (res.code === "VERSION_CONFLICT") await loadOrder();
       return;
     }
+    doneIdem.reset();
     setDetail((d) => (d ? { ...d, order: { ...d.order, version: res.data.newVersion } } : d));
     notifyChange();
   }

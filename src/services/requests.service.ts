@@ -12,6 +12,7 @@ import {
 import { and, eq, sql, desc } from "drizzle-orm";
 import { sendAffiliationRejectionEmail, sendAffiliationApprovalEmail } from "@/lib/mailer";
 import * as usersRepo from "@/repos/users.repo";
+import { createNotification, channelEnabled } from "@/services/notifications.service";
 
 const MAX_PENDING_PER_USER = 3;
 const APPROVER_ROLES = ["owner", "admin", "manager"] as const;
@@ -365,30 +366,27 @@ export async function approveRequest(
       return { error: msg };
     }
 
-    // In-app notification for the requesting user (approval)
-    const notifId = randomUUID();
+    // In-app notification for the requesting user (approval). createNotification
+    // scrive la riga in-app e, se il canale push è abilitato nelle preferenze,
+    // invia anche il web push (fire-and-forget). Vedi notifications.service (N1).
     const notifTitle = "Affiliazione approvata";
     const notifBody = `La tua richiesta di affiliazione${req.clubName ? ` per "${req.clubName}"` : ""} è stata approvata. Puoi ora accedere all'area del tuo locale da Tavò.`;
-    sqliteDb.prepare(
-      `INSERT INTO notifications (id, user_id, type, title, body, meta_json, read_at, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-    ).run(
-      notifId,
-      req.requestedByUserId,
-      "affiliation_approved",
-      notifTitle,
-      notifBody,
-      JSON.stringify({ requestId, clubName: req.clubName, tenantId: afterRow.target_tenant_id }),
-      null,
-      ts
-    );
+    createNotification({
+      userId: req.requestedByUserId,
+      type: "affiliation_approved",
+      title: notifTitle,
+      body: notifBody,
+      meta: { requestId, clubName: req.clubName, tenantId: afterRow.target_tenant_id },
+      url: "/app",
+    });
 
-    // Email di conferma approvazione al richiedente — fire-and-forget.
+    // Email di conferma approvazione al richiedente — fire-and-forget e solo se
+    // il canale email è abilitato per la categoria (N1: salta canale disattivato).
     // La transazione DB è già committata: un fallimento SMTP non deve far fallire l'endpoint.
     const requesterRow = sqliteDb.prepare(
       `SELECT email, display_name AS displayName FROM users WHERE id = ?`
     ).get(req.requestedByUserId) as { email: string; displayName: string } | undefined;
-    if (requesterRow?.email) {
+    if (requesterRow?.email && channelEnabled(req.requestedByUserId, "affiliation_approved", "email")) {
       sendAffiliationApprovalEmail({
         to: requesterRow.email,
         displayName: requesterRow.displayName,
@@ -447,21 +445,27 @@ export async function rejectRequest(
     ).run(randomUUID(), req.targetTenantId ?? null, staffUserId, "access_request.rejected", "access_request", requestId, noteFromAdmin ? JSON.stringify({ noteFromAdmin }) : "{}", ts);
   })();
 
-  // In-app notification for the requesting user
-  const notifId = randomUUID();
+  // In-app notification for the requesting user (+ push se abilitato). Vedi N1.
   const title = "Richiesta di affiliazione rifiutata";
   const body = noteFromAdmin?.trim()
     ? `La tua richiesta di affiliazione${req.clubName ? ` per "${req.clubName}"` : ""} è stata rifiutata. Puoi inviare una nuova richiesta. Note: ${noteFromAdmin}`
     : `La tua richiesta di affiliazione${req.clubName ? ` per "${req.clubName}"` : ""} è stata rifiutata. Puoi inviare una nuova richiesta quando vuoi.`;
-  sqliteDb.prepare(
-    `INSERT INTO notifications (id, user_id, type, title, body, meta_json, read_at, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-  ).run(notifId, req.requestedByUserId, "affiliation_rejected", title, body, JSON.stringify({ requestId, clubName: req.clubName }), null, ts);
-
-  // Email: integration point (optional; send if mailer is configured)
-  sendAffiliationRejectionEmailIfConfigured(req.requestedByUserId, { requestId, clubName: req.clubName, noteFromAdmin }).catch((err) => {
-    if (process.env.NODE_ENV !== "production") console.warn("[requests] sendAffiliationRejectionEmailIfConfigured failed:", err);
+  createNotification({
+    userId: req.requestedByUserId,
+    type: "affiliation_rejected",
+    title,
+    body,
+    meta: { requestId, clubName: req.clubName },
+    url: "/app",
   });
+
+  // Email: integration point (optional; send if mailer is configured) e solo se
+  // il canale email è abilitato nelle preferenze utente (N1: salta canale off).
+  if (channelEnabled(req.requestedByUserId, "affiliation_rejected", "email")) {
+    sendAffiliationRejectionEmailIfConfigured(req.requestedByUserId, { requestId, clubName: req.clubName, noteFromAdmin }).catch((err) => {
+      if (process.env.NODE_ENV !== "production") console.warn("[requests] sendAffiliationRejectionEmailIfConfigured failed:", err);
+    });
+  }
 
   return { ok: true, requestedByUserId: req.requestedByUserId };
 }

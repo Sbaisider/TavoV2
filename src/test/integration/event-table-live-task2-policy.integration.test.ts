@@ -57,7 +57,7 @@ describe("event_table_live — policy / Task 4 reliability (integration)", () =>
       eventId: fx.eventOpenId,
       guestName: "Policy",
       pax: 2,
-    });
+    }, "audit-actor-test");
     expect(created.ok).toBe(true);
     if (!created.ok) return;
 
@@ -82,7 +82,7 @@ describe("event_table_live — policy / Task 4 reliability (integration)", () =>
       eventId: fx.eventOpenId,
       guestName: "Drift",
       pax: 1,
-    });
+    }, "audit-actor-test");
     expect(created.ok).toBe(true);
 
     await moveVenueTableToLocation(fx.venueTableAId, fx.locationBId);
@@ -125,7 +125,7 @@ describe("event_table_live — policy / Task 4 reliability (integration)", () =>
       eventId: fx.eventOpenId,
       guestName: "Del",
       pax: 1,
-    });
+    }, "audit-actor-test");
     expect(created.ok).toBe(true);
 
     await liveTableService.deleteAllLiveRowsForVenueTable(fx.tenantId, fx.venueTableAId);
@@ -237,7 +237,7 @@ describe("event_table_live — policy / Task 4 reliability (integration)", () =>
       eventId: fx.eventOpenId,
       guestName: "Idem",
       pax: 1,
-    });
+    }, "audit-actor-test");
     await moveVenueTableToLocation(fx.venueTableAId, fx.locationBId);
 
     const infoSpy = vi.spyOn(console, "info").mockImplementation(() => {});
@@ -268,7 +268,7 @@ describe("event_table_live — policy / Task 4 reliability (integration)", () =>
       eventId: fx.eventOpenId,
       guestName: "Purge obs orphan",
       pax: 1,
-    });
+    }, "audit-actor-test");
     expect(created.ok).toBe(true);
     await moveVenueTableToLocation(fx.venueTableAId, fx.locationBId);
 
@@ -293,7 +293,7 @@ describe("event_table_live — policy / Task 4 reliability (integration)", () =>
       eventId: fx.eventOpenId,
       guestName: "Idem2",
       pax: 3,
-    });
+    }, "audit-actor-test");
     expect(created.ok).toBe(true);
     if (!created.ok) return;
 
@@ -363,7 +363,7 @@ describe("event_table_live — policy / Task 4 reliability (integration)", () =>
       eventId: fx.eventOpenId,
       guestName: "Zap",
       pax: 1,
-    });
+    }, "audit-actor-test");
     await liveTableService.deleteAllLiveRowsForVenueTable(fx.tenantId, fx.venueTableAId);
     await liveTableService.deleteAllLiveRowsForVenueTable(fx.tenantId, fx.venueTableAId);
     expect(await eventTableLiveRepo.getByEventAndVenueTable(fx.eventOpenId, fx.venueTableAId)).toBeNull();
@@ -386,7 +386,7 @@ describe("event_table_live — policy / Task 4 reliability (integration)", () =>
       eventId: fx.eventOpenId,
       guestName: "Reconcile orphan probe",
       pax: 1,
-    });
+    }, "audit-actor-test");
     expect(created.ok).toBe(true);
     if (!created.ok) return;
 

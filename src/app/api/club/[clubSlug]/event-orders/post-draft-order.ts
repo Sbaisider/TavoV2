@@ -3,10 +3,12 @@ import { jsonSuccess, jsonErrorStructured } from "@/lib/api-response";
 import { getOrCreateRequestId } from "@/lib/request-id";
 import { requireAuth } from "@/lib/auth";
 import { requireMembership } from "@/lib/rbac";
+import { guardEventInScope } from "@/lib/club-scope-guard";
 import * as tenantsRepo from "@/repos/tenants.repo";
 import * as eventOrdersService from "@/services/event-orders.service";
 import type { EventOrderSourceUi } from "@/lib/orders/order-source";
 import { getHttpStatusForAppErrorCode } from "@/lib/cambusa/http-status-for-code";
+import { publishSerataSync } from "@/lib/serata-sync-bus";
 
 export async function postDraftOrderForSource(
   request: NextRequest,
@@ -45,6 +47,10 @@ export async function postDraftOrderForSource(
     );
   }
 
+  // SC2: a LIMITED member cannot open/reuse a draft order on an out-of-scope event.
+  const scopeErr = await guardEventInScope(ctx.membership.scope, tenant.id, eventId, requestId);
+  if (scopeErr) return scopeErr;
+
   const result = await eventOrdersService.createOrGetDraftOrder({
     tenantId: tenant.id,
     userId: auth.session.uid,
@@ -56,6 +62,13 @@ export async function postDraftOrderForSource(
   if (!result.ok) {
     const status = getHttpStatusForAppErrorCode(result.code);
     return NextResponse.json(jsonErrorStructured(result.code, result.message, requestId), { status });
+  }
+
+  // Realtime (D.11): una bozza appena creata compare nella lista Ordini serata di
+  // tutti i client (cameriere/cambusiere). Se la bozza è stata riusata (idempotenza
+  // per reservation) la riga c'è già → niente segnale.
+  if (!result.reused) {
+    publishSerataSync(tenant.id, eventId, ["orders"]);
   }
 
   return NextResponse.json(

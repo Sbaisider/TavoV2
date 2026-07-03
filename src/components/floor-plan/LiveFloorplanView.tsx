@@ -499,6 +499,26 @@ export function LiveFloorplanView({
     [operationalByVenueTableId]
   );
 
+  const reservedVenueTableIdSet = useMemo(
+    () => new Set(reservedVenueTableIdsSorted),
+    [reservedVenueTableIdsSorted]
+  );
+
+  /**
+   * Tavoli strutturali della piantina da disegnare come oggetti statici (posizione/dimensione layout):
+   * - viewer struttura (`structureOnly` o nessun `eventId`): tutti.
+   * - serata (`eventId` attivo): solo quelli SENZA runtime rect, cioè non ancora prenotati/live.
+   *   Così la «Piantina serata» non è vuota all'apertura e l'operatore può cliccare un tavolo libero
+   *   per aprire il modale prenotazione/live; una volta prenotato passa al runtime rect (no doppio render).
+   */
+  const staticTableObjectsToRender = useMemo(() => {
+    if (structureOnly || !eventId) return floorplanTableObjects;
+    return floorplanTableObjects.filter((o) => {
+      const vt = tableByObjectId.get(o.id);
+      return vt ? !reservedVenueTableIdSet.has(vt.id) : false;
+    });
+  }, [structureOnly, eventId, floorplanTableObjects, tableByObjectId, reservedVenueTableIdSet]);
+
   const objectById = useMemo(() => new Map(objects.map((o) => [o.id, o])), [objects]);
 
   const placementZones = useMemo(
@@ -1702,8 +1722,7 @@ export function LiveFloorplanView({
           {structuralLayerObjects.map((o) => (
             <StructuralFloorplanObjectSvg key={o.id} o={o} />
           ))}
-          {(structureOnly || !eventId) &&
-            floorplanTableObjects.map((o) => {
+          {staticTableObjectsToRender.map((o) => {
               const vt = tableByObjectId.get(o.id)!;
               const live = getLiveForVenueTable(vt.id, vt.code);
               const isSelected =

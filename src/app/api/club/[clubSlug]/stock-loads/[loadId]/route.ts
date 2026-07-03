@@ -97,7 +97,7 @@ export async function DELETE(
     );
   }
 
-  const result = await stockLoadsService.deleteLoad(tenant.id, loadId);
+  const result = await stockLoadsService.deleteLoad(tenant.id, loadId, auth.session.uid);
   if (!result.ok) {
     const status = getHttpStatusForStockLoadErrorCode(result.code);
     const details =

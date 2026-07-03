@@ -1,14 +1,19 @@
-import { sqliteDb } from "@/db";
+import { randomUUID } from "crypto";
+import { db, sqliteDb } from "@/db";
+import { auditLog } from "@/db/schema";
 import * as eventOrdersRepo from "@/repos/event-orders.repo";
 import * as eventOrderItemsRepo from "@/repos/event-order-items.repo";
 import * as eventsRepo from "@/repos/events.repo";
 import * as tableReservationsRepo from "@/repos/table-reservations.repo";
 import * as productsRepo from "@/repos/products.repo";
+import * as menusRepo from "@/repos/menus.repo";
+import * as menuItemsRepo from "@/repos/menu-items.repo";
 import * as warehouseZonesRepo from "@/repos/warehouse-zones.repo";
 import * as stockMovementsRepo from "@/repos/stock-movements.repo";
 import type { EventOrderSourceUi } from "@/lib/orders/order-source";
 import { ORDER_REQUIRES_OPEN_SERATA_MESSAGE } from "@/lib/orders/order-draft-domain";
 import { LIVE_CONTEXT_CODES } from "@/lib/live-context-codes";
+import { createNotification } from "@/services/notifications.service";
 
 // --- Error codes (Fase 1: editing righe BOZZA + scelta zona) ---
 
@@ -21,6 +26,8 @@ export const EVENT_ORDER_ERROR_CODES = {
   VERSION_CONFLICT: "VERSION_CONFLICT",
   PRODUCT_NOT_FOUND: "PRODUCT_NOT_FOUND",
   PRODUCT_ARCHIVED: "PRODUCT_ARCHIVED",
+  NO_ACTIVE_MENU: "NO_ACTIVE_MENU",
+  MENU_ITEM_NOT_FOUND: "MENU_ITEM_NOT_FOUND",
   ZONE_NOT_FOUND: "ZONE_NOT_FOUND",
   ZONE_DISABLED: "ZONE_DISABLED",
   ZONE_TENANT_MISMATCH: "ZONE_TENANT_MISMATCH",
@@ -53,6 +60,8 @@ export function getHttpStatusForEventOrderErrorCode(code: EventOrderErrorCode): 
     case EVENT_ORDER_ERROR_CODES.ORDER_NOT_BOZZA:
     case EVENT_ORDER_ERROR_CODES.ORDER_NOT_IN_STATE:
     case EVENT_ORDER_ERROR_CODES.PRODUCT_ARCHIVED:
+    case EVENT_ORDER_ERROR_CODES.NO_ACTIVE_MENU:
+    case EVENT_ORDER_ERROR_CODES.MENU_ITEM_NOT_FOUND:
     case EVENT_ORDER_ERROR_CODES.ZONE_DISABLED:
     case EVENT_ORDER_ERROR_CODES.VERSION_CONFLICT:
     case EVENT_ORDER_ERROR_CODES.STOCK_INSUFFICIENT:
@@ -69,6 +78,63 @@ type ServiceFailure = {
   message: string;
   details?: unknown;
 };
+
+/**
+ * INSERT su audit_log (sync, dentro transazione). Copiato VERBATIM da
+ * event.service.ts: atomico con la transazione (se fallisce, rollback).
+ */
+function insertAuditSync(row: {
+  tenantId: string;
+  actorUserId: string;
+  action: string;
+  entityType: string;
+  entityId: string;
+  meta: Record<string, unknown>;
+  createdAt: string;
+}): void {
+  sqliteDb
+    .prepare(
+      `INSERT INTO audit_log (id, tenant_id, actor_user_id, action, entity_type, entity_id, meta_json, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+    )
+    .run(
+      randomUUID(),
+      row.tenantId,
+      row.actorUserId,
+      row.action,
+      row.entityType,
+      row.entityId,
+      JSON.stringify(row.meta),
+      row.createdAt
+    );
+}
+
+/**
+ * INSERT su audit_log async best-effort (fuori transazione). Non blocca mai il
+ * flusso chiamante: errori vengono solo loggati. Shape copiata da recordAuthEvent.
+ */
+async function recordOrderAuditAsync(args: {
+  tenantId: string;
+  actorUserId: string;
+  action: string;
+  entityId: string;
+  meta: Record<string, unknown>;
+}): Promise<void> {
+  try {
+    await db.insert(auditLog).values({
+      id: randomUUID(),
+      tenantId: args.tenantId,
+      actorUserId: args.actorUserId,
+      action: args.action,
+      entityType: "event_order",
+      entityId: args.entityId,
+      metaJson: JSON.stringify(args.meta),
+      createdAt: new Date().toISOString(),
+    });
+  } catch (err) {
+    console.warn(`[auditLog] ${args.action} failed (best-effort)`, err);
+  }
+}
 
 export async function createOrGetDraftOrder(input: {
   tenantId: string;
@@ -116,6 +182,18 @@ export async function createOrGetDraftOrder(input: {
     sourceUi: input.sourceUi,
     createdAt: now,
     updatedAt: now,
+  });
+  await recordOrderAuditAsync({
+    tenantId: input.tenantId,
+    actorUserId: input.userId,
+    action: "event_order.created",
+    entityId: id,
+    meta: {
+      eventId: input.eventId,
+      reservationId: input.reservationId,
+      sourceUi: input.sourceUi,
+      orderType: "TABLE",
+    },
   });
   return { ok: true, orderId: id, reused: false };
 }
@@ -176,6 +254,17 @@ export async function createWalkinDraftOrder(input: {
     sourceUi: input.sourceUi,
     createdAt: now,
     updatedAt: now,
+  });
+  await recordOrderAuditAsync({
+    tenantId: input.tenantId,
+    actorUserId: input.userId,
+    action: "event_order.created",
+    entityId: id,
+    meta: {
+      eventId: input.eventId,
+      sourceUi: input.sourceUi,
+      orderType: "WALKIN",
+    },
   });
   return { ok: true, orderId: id };
 }
@@ -320,6 +409,28 @@ export async function addOrderItem(input: {
     };
   }
 
+  // M3 (2026-06-13): lo snapshot prezzo è SEMPRE quello della voce del menù attivo
+  // (menu_items.price_cents), non più products.default_price_cents (schema §menuItems:
+  // "default_price_cents non è più fallback"). Policy fuori-menù = errore hard, coerente
+  // con il filtro UI del composer e con NO_ACTIVE_MENU della rotta warehouse-stock:
+  // un prodotto non presente/visibile nel menù attivo NON è ordinabile.
+  const activeMenu = await menusRepo.getActiveByTenantId(input.tenantId);
+  if (!activeMenu) {
+    return {
+      ok: false,
+      code: EVENT_ORDER_ERROR_CODES.NO_ACTIVE_MENU,
+      message: "Nessun menù attivo per questo club — attiva un menù prima di ordinare",
+    };
+  }
+  const menuItem = await menuItemsRepo.getByMenuAndProduct(activeMenu.id, input.productId);
+  if (!menuItem || !menuItem.isVisible) {
+    return {
+      ok: false,
+      code: EVENT_ORDER_ERROR_CODES.MENU_ITEM_NOT_FOUND,
+      message: "Prodotto non presente nel menù attivo — non può essere ordinato",
+    };
+  }
+
   // Transazione SYNC: INSERT item + ricalcolo total + UPDATE order(version, total_cents).
   // Pattern obbligato da better-sqlite3 (memoria: niente Drizzle async in transazione).
   const itemId = crypto.randomUUID();
@@ -333,7 +444,7 @@ export async function addOrderItem(input: {
       orderId: input.orderId,
       productId: input.productId,
       nameSnapshot: product.name,
-      unitPriceCentsSnapshot: product.defaultPriceCents,
+      unitPriceCentsSnapshot: menuItem.priceCents,
       quantity: input.quantity,
       notes: input.notes,
       createdAt: now,
@@ -592,7 +703,7 @@ export async function sendOrder(input: {
   expectedVersion: number;
   actorUserId: string;
 }): Promise<
-  | { ok: true; newVersion: number }
+  | { ok: true; newVersion: number; eventId: string }
   | (ServiceFailure & { stockDetail?: StockInsufficientLine })
 > {
   const order = await eventOrdersRepo.getById(input.orderId);
@@ -665,6 +776,23 @@ export async function sendOrder(input: {
       updatedAt: now,
     });
     if (!ok) throw new VersionConflictError();
+
+    insertAuditSync({
+      tenantId: input.tenantId,
+      actorUserId: input.actorUserId,
+      action: "event_order.sent",
+      entityType: "event_order",
+      entityId: input.orderId,
+      meta: {
+        eventId: order.eventId,
+        zoneId: order.zoneId,
+        fromStatus: "BOZZA",
+        toStatus: "INVIATO",
+        itemCount: items.length,
+        totalCents: order.totalCents,
+      },
+      createdAt: now,
+    });
   });
 
   try {
@@ -688,7 +816,7 @@ export async function sendOrder(input: {
     throw e;
   }
 
-  return { ok: true, newVersion: input.expectedVersion + 1 };
+  return { ok: true, newVersion: input.expectedVersion + 1, eventId: order.eventId };
 }
 
 /**
@@ -700,7 +828,7 @@ export async function markOrderRead(input: {
   orderId: string;
   expectedVersion: number;
   actorUserId: string;
-}): Promise<{ ok: true; newVersion: number } | ServiceFailure> {
+}): Promise<{ ok: true; newVersion: number; eventId: string } | ServiceFailure> {
   const order = await eventOrdersRepo.getById(input.orderId);
   if (!order) return { ok: false, code: EVENT_ORDER_ERROR_CODES.ORDER_NOT_FOUND, message: "Ordine non trovato" };
   if (order.tenantId !== input.tenantId) return { ok: false, code: EVENT_ORDER_ERROR_CODES.TENANT_MISMATCH, message: "Ordine non appartiene a questo club" };
@@ -729,7 +857,20 @@ export async function markOrderRead(input: {
       message: "Versione obsoleta — ricarica la pagina",
     };
   }
-  return { ok: true, newVersion: input.expectedVersion + 1 };
+  insertAuditSync({
+    tenantId: input.tenantId,
+    actorUserId: input.actorUserId,
+    action: "event_order.read",
+    entityType: "event_order",
+    entityId: input.orderId,
+    meta: {
+      eventId: order.eventId,
+      fromStatus: "INVIATO",
+      toStatus: "LETTO",
+    },
+    createdAt: now,
+  });
+  return { ok: true, newVersion: input.expectedVersion + 1, eventId: order.eventId };
 }
 
 /**
@@ -746,7 +887,7 @@ export async function markOrderDone(input: {
   orderId: string;
   expectedVersion: number;
   actorUserId: string;
-}): Promise<{ ok: true; newVersion: number } | ServiceFailure> {
+}): Promise<{ ok: true; newVersion: number; eventId: string } | ServiceFailure> {
   const order = await eventOrdersRepo.getById(input.orderId);
   if (!order) return { ok: false, code: EVENT_ORDER_ERROR_CODES.ORDER_NOT_FOUND, message: "Ordine non trovato" };
   if (order.tenantId !== input.tenantId) return { ok: false, code: EVENT_ORDER_ERROR_CODES.TENANT_MISMATCH, message: "Ordine non appartiene a questo club" };
@@ -811,6 +952,22 @@ export async function markOrderDone(input: {
       updatedAt: now,
     });
     if (!ok) throw new VersionConflictError();
+
+    insertAuditSync({
+      tenantId: input.tenantId,
+      actorUserId: input.actorUserId,
+      action: "event_order.done",
+      entityType: "event_order",
+      entityId: input.orderId,
+      meta: {
+        eventId: order.eventId,
+        zoneId: order.zoneId,
+        fromStatus: order.status,
+        toStatus: "TERMINATO",
+        itemCount: items.length,
+      },
+      createdAt: now,
+    });
   });
 
   try {
@@ -825,7 +982,25 @@ export async function markOrderDone(input: {
     }
     throw e;
   }
-  return { ok: true, newVersion: input.expectedVersion + 1 };
+
+  // NW4: ordine terminato → avvisa il cameriere che l'ha creato (in-app + push),
+  // best-effort. Saltato se l'ha terminato lui stesso. Non blocca la risposta.
+  if (order.createdByUserId && order.createdByUserId !== input.actorUserId) {
+    try {
+      createNotification({
+        userId: order.createdByUserId,
+        type: "event_order_done",
+        title: "Ordine completato",
+        body: "La cambusa ha terminato il tuo ordine.",
+        meta: { orderId: order.id, eventId: order.eventId },
+        url: "/app",
+      });
+    } catch (err) {
+      console.error("[event-orders.service] notify order done failed:", err);
+    }
+  }
+
+  return { ok: true, newVersion: input.expectedVersion + 1, eventId: order.eventId };
 }
 
 /**
@@ -848,7 +1023,7 @@ export async function cancelOrder(input: {
   actorUserId: string;
   reason: string;
 }): Promise<
-  | { ok: true; newVersion: number; deleted: boolean }
+  | { ok: true; newVersion: number; deleted: boolean; eventId: string }
   | ServiceFailure
 > {
   const trimmedReason = input.reason?.trim() ?? "";
@@ -929,6 +1104,21 @@ export async function cancelOrder(input: {
         cancelledReason: trimmedReason,
       });
       if (!ok) throw new VersionConflictError();
+
+      insertAuditSync({
+        tenantId: input.tenantId,
+        actorUserId: input.actorUserId,
+        action: "event_order.cancelled",
+        entityType: "event_order",
+        entityId: input.orderId,
+        meta: {
+          eventId: order.eventId,
+          fromStatus: order.status,
+          toStatus: "ANNULLATO",
+          reason: trimmedReason,
+        },
+        createdAt: now,
+      });
     }
   });
 
@@ -945,5 +1135,5 @@ export async function cancelOrder(input: {
     throw e;
   }
 
-  return { ok: true, newVersion: input.expectedVersion + 1, deleted: isEmptyDraft };
+  return { ok: true, newVersion: input.expectedVersion + 1, deleted: isEmptyDraft, eventId: order.eventId };
 }

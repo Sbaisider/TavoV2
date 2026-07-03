@@ -10,6 +10,7 @@ import styles from "./club.module.css";
 type Props = {
   clubSlug: string;
   clubName: string;
+  isPinOperator?: boolean;
   children: React.ReactNode;
 };
 
@@ -23,7 +24,7 @@ type Props = {
  * a /app/personal. La sidebar resta sempre visibile su desktop; su <768px puoi
  * reintrodurre un toggle se serve.
  */
-export function ClubCollapsibleShell({ clubName, children }: Props) {
+export function ClubCollapsibleShell({ clubName, isPinOperator = false, children }: Props) {
   return (
     <div className={styles.clubShell}>
       <header className={styles.clubHeader}>
@@ -42,7 +43,7 @@ export function ClubCollapsibleShell({ clubName, children }: Props) {
         </div>
       </header>
       <div className={styles.clubBody}>
-        <ClubNav />
+        <ClubNav isPinOperator={isPinOperator} />
         <div id="club-app-main" className={styles.main}>
           {children}
         </div>

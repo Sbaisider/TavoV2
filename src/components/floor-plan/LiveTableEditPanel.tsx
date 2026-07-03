@@ -192,6 +192,41 @@ export function LiveTableEditPanel({
   const [mapRot, setMapRot] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  async function handleDeleteExtraTable() {
+    if (live.tableKind !== "live_event" || !live.venueTableId) return;
+    if (
+      typeof window !== "undefined" &&
+      !window.confirm(`Eliminare il tavolo extra "${live.displayCode}"? L'operazione non è reversibile.`)
+    ) {
+      return;
+    }
+    setError(null);
+    setDeleting(true);
+    try {
+      const res = await fetch(
+        `/api/club/${encodeURIComponent(clubSlug)}/live-tables/${encodeURIComponent(live.venueTableId)}`,
+        { method: "DELETE", credentials: "same-origin" }
+      );
+      const data = await res.json();
+      if (data?.ok) {
+        onExtraMapChanged?.();
+        onClose();
+        return;
+      }
+      const err = data?.error;
+      setError(
+        typeof err === "object" && err?.message
+          ? err.message
+          : typeof err === "string"
+            ? err
+            : "Eliminazione non riuscita"
+      );
+    } finally {
+      setDeleting(false);
+    }
+  }
 
   const paxNum = useMemo(() => {
     const n = parseInt(peopleCount, 10);
@@ -1122,6 +1157,16 @@ export function LiveTableEditPanel({
             <button type="button" className={`btn small ${serateDash.actNeutral}`} onClick={onClose}>
               Chiudi
             </button>
+            {live.tableKind === "live_event" ? (
+              <button
+                type="button"
+                className={`btn small ${serateDash.actDanger}`}
+                onClick={handleDeleteExtraTable}
+                disabled={saving || deleting}
+              >
+                {deleting ? "Eliminazione…" : "Elimina tavolo"}
+              </button>
+            ) : null}
             <button
               type="submit"
               className={`btn small ${serateDash.actPrimary}`}

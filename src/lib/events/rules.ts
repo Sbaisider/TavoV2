@@ -21,7 +21,41 @@ export const EVENT_RULES = {
    * solo `(tenant_id, day)` se introdurremo locali con sedi separate.
    */
   oneEventPerDayPerTenant: true,
+
+  /**
+   * No-show automatico (T1). Minuti di tolleranza dopo `events.date_start` oltre i
+   * quali una prenotazione ancora `RESERVED` (mai presentatasi) viene marcata
+   * automaticamente `NO_SHOW`. La prenotazione non ha un orario d'arrivo proprio,
+   * quindi l'unico ancoraggio temporale è l'inizio serata (`date_start`).
+   *
+   * Offset fisso (non per-evento): nessuna colonna config esiste oggi. Per supportare
+   * override per-serata in futuro basta aggiungere `events.no_show_offset_minutes`
+   * (migration a mano) e farne fallback su questo valore.
+   */
+  noShowGraceMinutes: 90,
 } as const;
+
+/**
+ * Istante (ISO) oltre il quale una prenotazione RESERVED non presentata è no-show.
+ * `null` se `dateStart` non è una data valida.
+ */
+export function noShowDeadlineIso(dateStartIso: string): string | null {
+  const t = new Date(dateStartIso).getTime();
+  if (!Number.isFinite(t)) return null;
+  return new Date(t + EVENT_RULES.noShowGraceMinutes * 60_000).toISOString();
+}
+
+/**
+ * True se, a `nowIso`, la deadline di no-show (`date_start` + grace) è superata.
+ * Confronto su timestamp assoluti (entrambi UTC), robusto a differenze di formato ISO.
+ */
+export function isPastNoShowDeadline(dateStartIso: string, nowIso: string): boolean {
+  const deadline = noShowDeadlineIso(dateStartIso);
+  if (!deadline) return false;
+  const now = new Date(nowIso).getTime();
+  if (!Number.isFinite(now)) return false;
+  return now >= new Date(deadline).getTime();
+}
 
 /**
  * Day-key normalizzata in fuso Europe/Rome (YYYY-MM-DD).

@@ -3,14 +3,22 @@ import { jsonSuccess, jsonErrorStructured } from "@/lib/api-response";
 import { getOrCreateRequestId } from "@/lib/request-id";
 import { requireAuth } from "@/lib/auth";
 import { requireMembership } from "@/lib/rbac";
+import { guardOrderInScope } from "@/lib/club-scope-guard";
 import * as tenantsRepo from "@/repos/tenants.repo";
 import * as eventOrdersService from "@/services/event-orders.service";
 import { getHttpStatusForEventOrderErrorCode } from "@/services/event-orders.service";
+import { publishSerataSync } from "@/lib/serata-sync-bus";
+import { withIdempotency } from "@/lib/idempotency";
 
 /**
  * POST /api/club/[clubSlug]/event-orders/[orderId]/send
  * BOZZA → INVIATO con scalo stock atomico (qty_reserved += N per ogni riga).
  * Body: { expectedVersion: number }
+ *
+ * Idempotenza (HC2): con header `Idempotency-Key`, i replay con la stessa chiave
+ * (doppio tap, retry dopo risposta persa) restituiscono il primo esito invece di un
+ * 409 VERSION_CONFLICT fuorviante. Lo scalo stock e il broadcast SSE avvengono una
+ * sola volta. Senza header → comportamento storico. Vedi src/lib/idempotency.ts.
  *
  * Risposte error notevoli:
  *   - 409 STOCK_INSUFFICIENT: payload include `stockDetail` con prodotto colpevole, requested, available.
@@ -49,6 +57,10 @@ export async function POST(
     );
   }
 
+  // SC2: a LIMITED member cannot act on an order outside its location scope.
+  const scopeErr = await guardOrderInScope(ctx.membership.scope, tenant.id, orderId, requestId);
+  if (scopeErr) return scopeErr;
+
   let body: unknown;
   try {
     body = await request.json();
@@ -67,23 +79,39 @@ export async function POST(
     );
   }
 
-  const result = await eventOrdersService.sendOrder({
-    tenantId: tenant.id,
-    orderId,
-    expectedVersion,
-    actorUserId: auth.session.uid,
-  });
+  return withIdempotency(
+    request,
+    {
+      scope: "event-orders.send",
+      tenantId: tenant.id,
+      userId: auth.session.uid,
+      requestId,
+      bodyForHash: { orderId, expectedVersion },
+    },
+    async () => {
+      const result = await eventOrdersService.sendOrder({
+        tenantId: tenant.id,
+        orderId,
+        expectedVersion,
+        actorUserId: auth.session.uid,
+      });
 
-  if (!result.ok) {
-    const status = getHttpStatusForEventOrderErrorCode(result.code);
-    const payload =
-      "stockDetail" in result && result.stockDetail
-        ? jsonErrorStructured(result.code, result.message, requestId, {
-            stockDetail: result.stockDetail,
-          })
-        : jsonErrorStructured(result.code, result.message, requestId);
-    return NextResponse.json(payload, { status });
-  }
+      if (!result.ok) {
+        const status = getHttpStatusForEventOrderErrorCode(result.code);
+        const payload =
+          "stockDetail" in result && result.stockDetail
+            ? jsonErrorStructured(result.code, result.message, requestId, {
+                stockDetail: result.stockDetail,
+              })
+            : jsonErrorStructured(result.code, result.message, requestId);
+        return NextResponse.json(payload, { status });
+      }
 
-  return NextResponse.json(jsonSuccess({ newVersion: result.newVersion }, requestId));
+      // Realtime (D.11): BOZZA → INVIATO. Il cambusiere vede l'ordine comparire/cambiare
+      // stato live nella vista Ordini serata; sul lato Serate si aggiornano i badge conteggio.
+      publishSerataSync(tenant.id, result.eventId, ["orders"]);
+
+      return NextResponse.json(jsonSuccess({ newVersion: result.newVersion }, requestId));
+    }
+  );
 }

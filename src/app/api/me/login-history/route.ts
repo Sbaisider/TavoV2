@@ -5,20 +5,21 @@
 import { NextRequest, NextResponse } from "next/server";
 import { jsonSuccess, jsonErrorStructured, jsonError } from "@/lib/api-response";
 import { getOrCreateRequestId } from "@/lib/request-id";
-import { getSessionFromRequest } from "@/lib/auth";
+import { requireFreshAuth } from "@/lib/auth-guards";
 import { getRecentLoginHistory } from "@/services/auth.service";
 
 export const runtime = "nodejs";
 
 export async function GET(request: NextRequest) {
   const requestId = getOrCreateRequestId(request.headers);
-  const session = await getSessionFromRequest(request);
-  if (!session) {
+  const auth = await requireFreshAuth(request);
+  if (!auth.session) {
     return NextResponse.json(
       jsonErrorStructured("UNAUTHORIZED", "Sessione non valida o scaduta", requestId),
       { status: 401 }
     );
   }
+  const session = auth.session;
   const rawLimit = Number(request.nextUrl.searchParams.get("limit") || "20");
   const limit = Math.min(Math.max(1, isFinite(rawLimit) ? rawLimit : 20), 50);
   try {

@@ -12,6 +12,23 @@ type Props = {
   canManageVenueTables: boolean;
 };
 
+type EditState = {
+  code: string;
+  name: string;
+  capacity: string;
+  zone: string;
+  isActive: boolean;
+};
+
+function errorMessage(err: unknown, fallback: string): string {
+  if (typeof err === "object" && err !== null && "message" in err) {
+    const m = (err as { message?: unknown }).message;
+    if (typeof m === "string" && m) return m;
+  }
+  if (typeof err === "string" && err) return err;
+  return fallback;
+}
+
 export function TavoliClient({
   tenantId,
   reservationCountByTableId,
@@ -22,10 +39,17 @@ export function TavoliClient({
   const [showAddForm, setShowAddForm] = useState(false);
   const [newTableCode, setNewTableCode] = useState("");
   const [newTableName, setNewTableName] = useState("");
+  const [newTableCapacity, setNewTableCapacity] = useState("");
+  const [newTableZone, setNewTableZone] = useState("");
   const [addingTable, setAddingTable] = useState(false);
   const [addTableError, setAddTableError] = useState<string | null>(null);
   const [deletingTableId, setDeletingTableId] = useState<string | null>(null);
   const [deleteTableError, setDeleteTableError] = useState<string | null>(null);
+
+  const [editingTableId, setEditingTableId] = useState<string | null>(null);
+  const [edit, setEdit] = useState<EditState | null>(null);
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [editError, setEditError] = useState<string | null>(null);
 
   const sortedTables = [...tables].sort(
     (a, b) =>
@@ -39,6 +63,7 @@ export function TavoliClient({
     setAddTableError(null);
     setAddingTable(true);
     try {
+      const capacityNum = newTableCapacity.trim() === "" ? null : Number(newTableCapacity);
       const res = await fetch(`/api/tables`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -46,6 +71,8 @@ export function TavoliClient({
           tenantId,
           code: newTableCode.trim(),
           name: newTableName.trim() || null,
+          capacity: capacityNum != null && Number.isFinite(capacityNum) ? capacityNum : null,
+          zone: newTableZone.trim() || null,
         }),
         credentials: "same-origin",
       });
@@ -53,20 +80,67 @@ export function TavoliClient({
       if (data?.ok) {
         setNewTableCode("");
         setNewTableName("");
+        setNewTableCapacity("");
+        setNewTableZone("");
         setShowAddForm(false);
         router.refresh();
         return;
       }
-      const err = data?.error;
-      setAddTableError(
-        typeof err === "object" && err?.message
-          ? err.message
-          : typeof err === "string"
-            ? err
-            : "Errore creazione tavolo"
-      );
+      setAddTableError(errorMessage(data?.error, "Errore creazione tavolo"));
     } finally {
       setAddingTable(false);
+    }
+  }
+
+  function handleStartEdit(t: VenueTable) {
+    setEditError(null);
+    setEditingTableId(t.id);
+    setEdit({
+      code: t.code,
+      name: t.name ?? "",
+      capacity: t.capacity != null ? String(t.capacity) : "",
+      zone: t.zone ?? "",
+      isActive: t.isActive,
+    });
+  }
+
+  function handleCancelEdit() {
+    setEditingTableId(null);
+    setEdit(null);
+    setEditError(null);
+  }
+
+  async function handleSaveEdit(tableId: string) {
+    if (!edit) return;
+    if (!edit.code.trim()) {
+      setEditError("Il codice è obbligatorio");
+      return;
+    }
+    setEditError(null);
+    setSavingEdit(true);
+    try {
+      const capacityNum = edit.capacity.trim() === "" ? null : Number(edit.capacity);
+      const res = await fetch(`/api/tables/${encodeURIComponent(tableId)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          code: edit.code.trim(),
+          name: edit.name.trim() || null,
+          capacity: capacityNum != null && Number.isFinite(capacityNum) ? capacityNum : null,
+          zone: edit.zone.trim() || null,
+          isActive: edit.isActive,
+        }),
+        credentials: "same-origin",
+      });
+      const data = await res.json();
+      if (data?.ok) {
+        handleCancelEdit();
+        router.refresh();
+        return;
+      }
+      setEditError(errorMessage(data?.error, "Modifica non riuscita"));
+    } finally {
+      setSavingEdit(false);
     }
   }
 
@@ -86,18 +160,13 @@ export function TavoliClient({
         router.refresh();
         return;
       }
-      const err = data?.error;
-      const msg =
-        typeof err === "object" && err?.message
-          ? err.message
-          : typeof err === "string"
-            ? err
-            : "Eliminazione non riuscita";
-      setDeleteTableError(msg);
+      setDeleteTableError(errorMessage(data?.error, "Eliminazione non riuscita"));
     } finally {
       setDeletingTableId(null);
     }
   }
+
+  const editFieldStyle: React.CSSProperties = { maxWidth: "100%" };
 
   return (
     <div className={styles.sectionStack}>
@@ -168,6 +237,33 @@ export function TavoliClient({
                 onChange={(e) => setNewTableName(e.target.value)}
               />
             </div>
+            <div className={styles.field}>
+              <label className={styles.fieldLabel} htmlFor="manual-table-capacity">
+                Capienza (opzionale)
+              </label>
+              <input
+                id="manual-table-capacity"
+                className={styles.fieldInput}
+                type="number"
+                min={0}
+                inputMode="numeric"
+                value={newTableCapacity}
+                onChange={(e) => setNewTableCapacity(e.target.value)}
+                placeholder="es. 6"
+              />
+            </div>
+            <div className={styles.field}>
+              <label className={styles.fieldLabel} htmlFor="manual-table-zone">
+                Zona (opzionale)
+              </label>
+              <input
+                id="manual-table-zone"
+                className={styles.fieldInput}
+                value={newTableZone}
+                onChange={(e) => setNewTableZone(e.target.value)}
+                placeholder="es. Privé"
+              />
+            </div>
             {addTableError && (
               <p style={{ color: "#f8b4b4", fontSize: 13, margin: 0 }}>{addTableError}</p>
             )}
@@ -182,6 +278,8 @@ export function TavoliClient({
                   setShowAddForm(false);
                   setNewTableCode("");
                   setNewTableName("");
+                  setNewTableCapacity("");
+                  setNewTableZone("");
                   setAddTableError(null);
                 }}
                 disabled={addingTable}
@@ -264,6 +362,119 @@ export function TavoliClient({
                   const resN = reservationCountByTableId[t.id] ?? 0;
                   const blocked = resN > 0;
                   const isLast = i === sortedTables.length - 1;
+                  const isEditing = editingTableId === t.id && edit != null;
+                  if (isEditing) {
+                    return (
+                      <tr key={t.id}>
+                        <td
+                          colSpan={canManageVenueTables ? 2 : 1}
+                          style={{
+                            padding: "var(--space-4)",
+                            borderBottom: isLast ? "none" : "1px solid var(--line)",
+                            background: "var(--surface)",
+                          }}
+                        >
+                          <div
+                            className={styles.formStack}
+                            style={{ maxWidth: "32rem", margin: 0 }}
+                          >
+                            <div
+                              style={{
+                                display: "grid",
+                                gridTemplateColumns: "1fr 1fr",
+                                gap: "var(--space-3)",
+                              }}
+                            >
+                              <div className={styles.field} style={editFieldStyle}>
+                                <label className={styles.fieldLabel}>Codice</label>
+                                <input
+                                  className={styles.fieldInput}
+                                  value={edit.code}
+                                  onChange={(e) =>
+                                    setEdit((s) => (s ? { ...s, code: e.target.value } : s))
+                                  }
+                                  required
+                                  autoFocus
+                                />
+                              </div>
+                              <div className={styles.field} style={editFieldStyle}>
+                                <label className={styles.fieldLabel}>Nome</label>
+                                <input
+                                  className={styles.fieldInput}
+                                  value={edit.name}
+                                  onChange={(e) =>
+                                    setEdit((s) => (s ? { ...s, name: e.target.value } : s))
+                                  }
+                                />
+                              </div>
+                              <div className={styles.field} style={editFieldStyle}>
+                                <label className={styles.fieldLabel}>Capienza</label>
+                                <input
+                                  className={styles.fieldInput}
+                                  type="number"
+                                  min={0}
+                                  inputMode="numeric"
+                                  value={edit.capacity}
+                                  onChange={(e) =>
+                                    setEdit((s) => (s ? { ...s, capacity: e.target.value } : s))
+                                  }
+                                />
+                              </div>
+                              <div className={styles.field} style={editFieldStyle}>
+                                <label className={styles.fieldLabel}>Zona</label>
+                                <input
+                                  className={styles.fieldInput}
+                                  value={edit.zone}
+                                  onChange={(e) =>
+                                    setEdit((s) => (s ? { ...s, zone: e.target.value } : s))
+                                  }
+                                />
+                              </div>
+                            </div>
+                            <label
+                              style={{
+                                display: "flex",
+                                alignItems: "center",
+                                gap: "var(--space-2)",
+                                fontSize: 13.5,
+                                color: "var(--text)",
+                              }}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={edit.isActive}
+                                onChange={(e) =>
+                                  setEdit((s) => (s ? { ...s, isActive: e.target.checked } : s))
+                                }
+                              />
+                              Tavolo attivo
+                            </label>
+                            {editError && (
+                              <p style={{ color: "#f8b4b4", fontSize: 13, margin: 0 }}>{editError}</p>
+                            )}
+                            <div style={{ display: "flex", gap: "var(--space-2)" }}>
+                              <button
+                                type="button"
+                                className={styles.pageCta}
+                                disabled={savingEdit}
+                                onClick={() => handleSaveEdit(t.id)}
+                              >
+                                {savingEdit ? "…" : "Salva"}
+                              </button>
+                              <button
+                                type="button"
+                                className={styles.btnGhost}
+                                disabled={savingEdit}
+                                onClick={handleCancelEdit}
+                              >
+                                Annulla
+                              </button>
+                            </div>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  }
                   return (
                     <tr key={t.id}>
                       <td
@@ -275,6 +486,34 @@ export function TavoliClient({
                       >
                         <strong style={{ fontWeight: 600 }}>{t.code}</strong>
                         {t.name ? <span style={{ color: "var(--muted)" }}> — {t.name}</span> : null}
+                        {!t.isActive ? (
+                          <span
+                            style={{
+                              marginLeft: 8,
+                              fontSize: 11,
+                              color: "var(--muted)",
+                              border: "1px solid var(--line)",
+                              borderRadius: 999,
+                              padding: "1px 8px",
+                            }}
+                          >
+                            non attivo
+                          </span>
+                        ) : null}
+                        {t.capacity != null || t.zone ? (
+                          <span
+                            style={{
+                              display: "block",
+                              marginTop: 3,
+                              color: "var(--muted)",
+                              fontSize: 12,
+                            }}
+                          >
+                            {t.capacity != null ? `Capienza ${t.capacity}` : null}
+                            {t.capacity != null && t.zone ? " · " : null}
+                            {t.zone ? `Zona ${t.zone}` : null}
+                          </span>
+                        ) : null}
                         {blocked ? (
                           <span
                             style={{
@@ -295,8 +534,19 @@ export function TavoliClient({
                             textAlign: "right",
                             verticalAlign: "top",
                             borderBottom: isLast ? "none" : "1px solid var(--line)",
+                            whiteSpace: "nowrap",
                           }}
                         >
+                          <button
+                            type="button"
+                            className={styles.btnGhost}
+                            disabled={savingEdit}
+                            title="Modifica tavolo"
+                            onClick={() => handleStartEdit(t)}
+                            style={{ padding: "6px 12px", fontSize: 12.5, marginRight: 6 }}
+                          >
+                            Modifica
+                          </button>
                           <button
                             type="button"
                             className={styles.btnGhost}

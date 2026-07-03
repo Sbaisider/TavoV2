@@ -75,7 +75,7 @@ export async function DELETE(
     return NextResponse.json(jsonErrorStructured("FORBIDDEN", "Solo owner/admin/manager", requestId), { status: 403 });
   }
 
-  const result = await menusService.archiveMenu(tenant.id, menuId);
+  const result = await menusService.archiveMenu(tenant.id, menuId, auth.session.uid);
   if (!result.ok) {
     return NextResponse.json(jsonErrorStructured(result.code, result.message, requestId), {
       status: getHttpStatusForMenuErrorCode(result.code),

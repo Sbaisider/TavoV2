@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import styles from "../../../club.module.css";
 import serateDash from "../SerateList.module.css";
+import { useIdempotencyKey } from "@/lib/client/use-idempotency-key";
 
 type EventDetail = {
   id: string;
@@ -30,6 +31,9 @@ export function EventDetailClient({ event, format, locationName, clubSlug, canMa
   const router = useRouter();
   const [transitioning, setTransitioning] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // H3: dedup transizione. Stessa chiave finché non riesce (re-tap dopo risposta persa
+  // non riapplica la transizione); reset al successo.
+  const transitionIdem = useIdempotencyKey();
 
   async function handleTransition(newStatus: "open" | "closed") {
     const openMsg =
@@ -45,15 +49,20 @@ export function EventDetailClient({ event, format, locationName, clubSlug, canMa
     }
     setError(null);
     setTransitioning(true);
+    // Timeout: una connessione appesa non deve bloccare il bottone all'infinito.
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 12000);
     try {
       const res = await fetch(`/api/events/${event.id}/transition`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "Idempotency-Key": transitionIdem.key() },
         body: JSON.stringify({ status: newStatus }),
         credentials: "same-origin",
+        signal: ctrl.signal,
       });
       const data = await res.json();
       if (data.ok) {
+        transitionIdem.reset();
         router.refresh();
         return;
       }
@@ -64,7 +73,14 @@ export function EventDetailClient({ event, format, locationName, clubSlug, canMa
           ? conflictMessage
           : data?.error?.message ?? data?.error ?? "Errore";
       setError(typeof msg === "string" ? msg : JSON.stringify(msg));
+    } catch (e) {
+      setError(
+        e instanceof DOMException && e.name === "AbortError"
+          ? "Operazione scaduta: controlla la connessione e riprova."
+          : "Errore di rete: riprova."
+      );
     } finally {
+      clearTimeout(timer);
       setTransitioning(false);
     }
   }
@@ -167,6 +183,25 @@ export function EventDetailClient({ event, format, locationName, clubSlug, canMa
                 </span>
               </div>
             )}
+            {/* Export incassi (read-only, ogni membro). Download via Content-Disposition lato server. */}
+            <div className={styles.serataEventActions}>
+              <span className={serateDash.cellActions}>
+                <a
+                  className={`btn small ${serateDash.actNeutral}`}
+                  href={`/api/club/${encodeURIComponent(clubSlug)}/event-payments?eventId=${encodeURIComponent(event.id)}&format=csv`}
+                  download
+                >
+                  Esporta incassi (CSV)
+                </a>
+                <a
+                  className={`btn small ${serateDash.actNeutral}`}
+                  href={`/api/club/${encodeURIComponent(clubSlug)}/event-revenue?eventId=${encodeURIComponent(event.id)}&format=csv`}
+                  download
+                >
+                  Report incassi serata (CSV)
+                </a>
+              </span>
+            </div>
           </div>
         </div>
       </section>

@@ -3,6 +3,7 @@ import { jsonSuccess, jsonErrorStructured } from "@/lib/api-response";
 import { getOrCreateRequestId } from "@/lib/request-id";
 import { requireAuth } from "@/lib/auth";
 import { requireMembership, requireTenantRole } from "@/lib/rbac";
+import { guardVenueTableInScope } from "@/lib/club-scope-guard";
 import { RESERVATION_CREATE_ROLES } from "@/lib/session";
 import * as tenantsRepo from "@/repos/tenants.repo";
 import * as reservationsService from "@/services/reservations.service";
@@ -54,7 +55,11 @@ export async function GET(
 
   const eventId = request.nextUrl.searchParams.get("eventId") || undefined;
 
-  const result = await reservationsService.listReservations(tenant.id, eventId);
+  const result = await reservationsService.listReservations(
+    tenant.id,
+    eventId,
+    ctx.membership.scope
+  );
 
   if (result.ok) {
     return NextResponse.json(
@@ -132,6 +137,10 @@ export async function POST(
     );
   }
 
+  // SC2: a LIMITED member cannot create a reservation on a table outside its location scope.
+  const scopeErr = await guardVenueTableInScope(ctx.membership.scope, tenant.id, venueTableId, requestId);
+  if (scopeErr) return scopeErr;
+
   let paxPaymentMethods: PaxPaymentMethod[] | null | undefined = undefined;
   if (body.paxPaymentMethods !== undefined && body.paxPaymentMethods !== null) {
     if (!Array.isArray(body.paxPaymentMethods)) {
@@ -206,7 +215,7 @@ export async function POST(
     paxPaymentMethods,
     paxPrices,
     paxPaid,
-  });
+  }, auth.session.uid);
 
   if (result.ok) {
     publishSerataSync(tenant.id, result.reservation.eventId, ["reservations", "live"]);

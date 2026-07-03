@@ -1,9 +1,37 @@
+import { randomUUID } from "crypto";
 import { sqliteDb } from "@/db";
 import * as stockLoadsRepo from "@/repos/stock-loads.repo";
 import * as productCategoriesRepo from "@/repos/product-categories.repo";
 import * as warehouseService from "@/services/warehouse.service";
 import * as stockMovementsRepo from "@/repos/stock-movements.repo";
 import type { StockLoad } from "@/db/schema";
+
+/** INSERT su audit_log (sync, dentro transazione). */
+function insertAuditSync(row: {
+  tenantId: string;
+  actorUserId: string;
+  action: string;
+  entityType: string;
+  entityId: string;
+  meta: Record<string, unknown>;
+  createdAt: string;
+}): void {
+  sqliteDb
+    .prepare(
+      `INSERT INTO audit_log (id, tenant_id, actor_user_id, action, entity_type, entity_id, meta_json, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+    )
+    .run(
+      randomUUID(),
+      row.tenantId,
+      row.actorUserId,
+      row.action,
+      row.entityType,
+      row.entityId,
+      JSON.stringify(row.meta),
+      row.createdAt
+    );
+}
 
 // --- Error codes ---
 export const STOCK_LOAD_ERROR_CODES = {
@@ -154,6 +182,10 @@ export async function createLoad(
     return { ok: false, code: STOCK_LOAD_ERROR_CODES.EMPTY_LOAD, message: "Aggiungi almeno una riga al carico" };
   }
 
+  // Categorie nuove (proposte dall'OCR) da creare in automatico prima di inserire i
+  // prodotti. Dedupe case-insensitive: chiave lower(name) → name originale.
+  const categoriesToCreate = new Map<string, string>();
+
   // Pre-validazione di ogni riga (struttura + quantità + per riga "new" anche il sub-form)
   for (let i = 0; i < payload.lines.length; i++) {
     const line = payload.lines[i];
@@ -185,14 +217,13 @@ export async function createLoad(
       if (typeof np.category !== "string" || np.category.trim().length === 0) {
         return { ok: false, code: STOCK_LOAD_ERROR_CODES.BAD_REQUEST, message: `${lineLabel}: categoria obbligatoria` };
       }
-      const catExists = await productCategoriesRepo.findByNameAndTenantId(tenantId, np.category.trim());
-      if (!catExists) {
-        return {
-          ok: false,
-          code: STOCK_LOAD_ERROR_CODES.BAD_REQUEST,
-          message: `${lineLabel}: categoria "${np.category}" non trovata. Crea la categoria in Magazzino → Categorie.`,
-        };
-      }
+      // Categoria: se non esiste nel club la creiamo in automatico (decisione 2026-06-13).
+      // L'OCR bolle propone la categoria del prodotto e "la mette da sola" anche su club
+      // che non hanno ancora quella voce. L'input lato UI è un dropdown (categorie esistenti
+      // + categoria suggerita dall'OCR), quindi non si creano categorie da typo manuali.
+      const catName = np.category.trim();
+      const catExists = await productCategoriesRepo.findByNameAndTenantId(tenantId, catName);
+      if (!catExists) categoriesToCreate.set(catName.toLowerCase(), catName);
       // Prezzo opzionale (default 0): verrà impostato dalla pagina Menù futura.
       if (np.defaultPriceCents !== undefined) {
         if (typeof np.defaultPriceCents !== "number" || !Number.isInteger(np.defaultPriceCents) || np.defaultPriceCents < 0 || np.defaultPriceCents > PRICE_MAX) {
@@ -210,6 +241,25 @@ export async function createLoad(
       }
     } else {
       return { ok: false, code: STOCK_LOAD_ERROR_CODES.BAD_REQUEST, message: `${lineLabel}: kind non valido` };
+    }
+  }
+
+  // --- Auto-create categorie nuove proposte dall'OCR (prima dei prodotti) ---
+  if (categoriesToCreate.size > 0) {
+    const nowCat = new Date().toISOString();
+    for (const name of categoriesToCreate.values()) {
+      // Doppio check: scarta duplicati case-insensitive aggiunti nello stesso payload.
+      const exists = await productCategoriesRepo.findByNameAndTenantId(tenantId, name);
+      if (exists) continue;
+      await productCategoriesRepo.insertCategory({
+        id: crypto.randomUUID(),
+        tenantId,
+        name,
+        sortOrder: 0,
+        active: true,
+        createdAt: nowCat,
+        updatedAt: nowCat,
+      });
     }
   }
 
@@ -371,6 +421,23 @@ export async function createLoad(
       sqliteDb
         .prepare(`UPDATE stock_loads SET total_items = ?, total_quantity = ? WHERE id = ?`)
         .run(totalItems, totalQuantity, loadId);
+
+      // Audit (atomico nella tx): carico creato
+      insertAuditSync({
+        tenantId,
+        actorUserId: userId,
+        action: "stock_load.created",
+        entityType: "stock_load",
+        entityId: loadId,
+        meta: {
+          supplierName: supV.value,
+          documentRef: docV.value,
+          totalItems,
+          totalQuantity,
+          lineCount: payload.lines.length,
+        },
+        createdAt: now,
+      });
     });
 
     runTx();
@@ -464,7 +531,8 @@ export async function updateLoadMetadata(
  */
 export async function deleteLoad(
   tenantId: string,
-  loadId: string
+  loadId: string,
+  actorUserId: string
 ): Promise<
   | { ok: true }
   | { ok: false; code: StockLoadErrorCode; message: string; blockingProductName?: string }
@@ -476,8 +544,25 @@ export async function deleteLoad(
 
   const items = await stockLoadsRepo.listItemsByLoadId(loadId);
   if (items.length === 0) {
-    // Carico senza righe: hard delete diretto
-    sqliteDb.prepare(`DELETE FROM stock_loads WHERE id = ? AND tenant_id = ?`).run(loadId, tenantId);
+    // Carico senza righe: hard delete diretto (in tx per audit atomico)
+    const nowEmpty = new Date().toISOString();
+    const runEmptyTx = sqliteDb.transaction(() => {
+      sqliteDb.prepare(`DELETE FROM stock_loads WHERE id = ? AND tenant_id = ?`).run(loadId, tenantId);
+      insertAuditSync({
+        tenantId,
+        actorUserId,
+        action: "stock_load.deleted",
+        entityType: "stock_load",
+        entityId: loadId,
+        meta: {
+          supplierName: existing.supplierName,
+          documentRef: existing.documentRef,
+          emptyLoad: true,
+        },
+        createdAt: nowEmpty,
+      });
+    });
+    runEmptyTx();
     return { ok: true };
   }
 
@@ -541,11 +626,32 @@ export async function deleteLoad(
   const decrementStmt = sqliteDb.prepare(
     `UPDATE warehouse_stock SET quantity = quantity - ?, updated_at = ? WHERE zone_id = ? AND product_id = ?`
   );
+  let totalQuantityRemoved = 0;
+  for (const [, { qty }] of requiredByProduct) {
+    totalQuantityRemoved += qty;
+  }
   const runTx = sqliteDb.transaction(() => {
     for (const [productId, { qty }] of requiredByProduct) {
       decrementStmt.run(qty, now, mainZoneId, productId);
     }
     sqliteDb.prepare(`DELETE FROM stock_loads WHERE id = ? AND tenant_id = ?`).run(loadId, tenantId);
+
+    // Audit (atomico nella tx): carico eliminato con reverse stock
+    insertAuditSync({
+      tenantId,
+      actorUserId,
+      action: "stock_load.deleted",
+      entityType: "stock_load",
+      entityId: loadId,
+      meta: {
+        supplierName: existing.supplierName,
+        documentRef: existing.documentRef,
+        emptyLoad: false,
+        productCount: requiredByProduct.size,
+        totalQuantityRemoved,
+      },
+      createdAt: now,
+    });
   });
   runTx();
 

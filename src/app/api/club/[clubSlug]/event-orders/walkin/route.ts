@@ -3,24 +3,28 @@ import { jsonSuccess, jsonErrorStructured } from "@/lib/api-response";
 import { getOrCreateRequestId } from "@/lib/request-id";
 import { requireAuth } from "@/lib/auth";
 import { requireMembership } from "@/lib/rbac";
+import { guardEventInScope } from "@/lib/club-scope-guard";
 import * as tenantsRepo from "@/repos/tenants.repo";
 import * as eventOrdersService from "@/services/event-orders.service";
 import { EVENT_ORDER_SOURCE_UI } from "@/lib/orders/order-source";
 import { getHttpStatusForAppErrorCode } from "@/lib/cambusa/http-status-for-code";
+import { publishSerataSync } from "@/lib/serata-sync-bus";
+import { withApiErrorHandling } from "@/lib/api-handler";
+import { withIdempotency } from "@/lib/idempotency";
 
 /**
  * POST /api/club/[clubSlug]/event-orders/walkin
  * Crea una bozza ordine WALKIN (volatile, senza tavolo/prenotazione).
  * Body: { eventId: string }
  *
- * Niente idempotenza: ogni chiamata → nuova bozza. Sorgente UI hard-coded a
- * `CAMBUSA_ORDINI_SERATA` (l'unico punto in cui si creano walk-in oggi).
- * Cleanup bozze walk-in non inviate: a chiusura serata.
+ * Idempotenza (H1): se il client invia l'header `Idempotency-Key`, i replay con la
+ * stessa chiave restituiscono la prima bozza creata invece di duplicarla (doppio click
+ * / retry di rete). Senza header → comportamento storico: ogni chiamata → nuova bozza.
+ * Sorgente UI hard-coded a `CAMBUSA_ORDINI_SERATA`. Cleanup bozze non inviate: a chiusura.
  */
-export async function POST(
-  request: NextRequest,
-  { params }: { params: Promise<{ clubSlug: string }> }
-) {
+export const POST = withApiErrorHandling(
+  "event-orders.walkin",
+  async (request: NextRequest, { params }: { params: Promise<{ clubSlug: string }> }) => {
   const { clubSlug } = await params;
   const requestId = getOrCreateRequestId(request.headers);
 
@@ -47,6 +51,7 @@ export async function POST(
       { status: 403 }
     );
   }
+  const userId = auth.session.uid;
 
   let body: unknown;
   try {
@@ -66,17 +71,37 @@ export async function POST(
     );
   }
 
-  const result = await eventOrdersService.createWalkinDraftOrder({
-    tenantId: tenant.id,
-    userId: auth.session.uid,
-    eventId,
-    sourceUi: EVENT_ORDER_SOURCE_UI.CAMBUSA_ORDINI_SERATA,
-  });
+  // SC2: a LIMITED member cannot create a walk-in order on an out-of-scope event.
+  const scopeErr = await guardEventInScope(ctx.membership.scope, tenant.id, eventId, requestId);
+  if (scopeErr) return scopeErr;
 
-  if (!result.ok) {
-    const status = getHttpStatusForAppErrorCode(result.code);
-    return NextResponse.json(jsonErrorStructured(result.code, result.message, requestId), { status });
+  return withIdempotency(
+    request,
+    {
+      scope: "event-orders.walkin",
+      tenantId: tenant.id,
+      userId,
+      requestId,
+      bodyForHash: { eventId },
+    },
+    async () => {
+      const result = await eventOrdersService.createWalkinDraftOrder({
+        tenantId: tenant.id,
+        userId,
+        eventId,
+        sourceUi: EVENT_ORDER_SOURCE_UI.CAMBUSA_ORDINI_SERATA,
+      });
+
+      if (!result.ok) {
+        const status = getHttpStatusForAppErrorCode(result.code);
+        return NextResponse.json(jsonErrorStructured(result.code, result.message, requestId), { status });
+      }
+
+      // Realtime (D.11): nuova bozza walk-in → compare subito nella lista Ordini serata.
+      publishSerataSync(tenant.id, eventId, ["orders"]);
+
+      return NextResponse.json(jsonSuccess({ orderId: result.orderId }, requestId));
+    }
+  );
   }
-
-  return NextResponse.json(jsonSuccess({ orderId: result.orderId }, requestId));
-}
+);

@@ -21,10 +21,43 @@ const userColumns = {
   lockedUntil: true,
   lastLoginAt: true,
   marketingOptInAt: true,
+  tokensValidAfter: true,
+  lastTotpStep: true,
+  accountType: true,
+  pinHash: true,
 } as const;
 
 export async function createUser(data: NewUser) {
   await db.insert(users).values(data);
+}
+
+/**
+ * Crea un operatore PIN (account_type='pin'): email sintetica non utilizzabile per
+ * login, passwordHash sentinella (mai verificabile), pinHash bcrypt. Niente verifica
+ * email (emailVerifiedAt null). Il login email/password non lo trova mai.
+ */
+export async function createPinUser(data: {
+  id: string;
+  email: string;
+  displayName: string;
+  pinHash: string;
+  passwordHash: string;
+  createdAt: string;
+}) {
+  await db.insert(users).values({
+    id: data.id,
+    email: data.email,
+    passwordHash: data.passwordHash,
+    displayName: data.displayName,
+    createdAt: data.createdAt,
+    accountType: "pin",
+    pinHash: data.pinHash,
+    emailVerifiedAt: null,
+  });
+}
+
+export async function setPinHash(userId: string, pinHash: string) {
+  await db.update(users).set({ pinHash }).where(eq(users.id, userId));
 }
 
 export async function findByEmail(email: string) {
@@ -89,6 +122,20 @@ export async function incrementFailedLogin(userId: string) {
     .where(eq(users.id, userId));
 }
 
+/**
+ * Session revocation: invalida tutte le sessioni JWT emesse PRIMA di `atMs`.
+ * I guard node-side rifiutano i token con iat(ms) < tokens_valid_after.
+ * Chiamato su reset/cambio password, disabilitazione 2FA e cancellazione account.
+ */
+export async function bumpTokensValidAfter(userId: string, atMs: number) {
+  await db.update(users).set({ tokensValidAfter: atMs }).where(eq(users.id, userId));
+}
+
+/** Anti-replay TOTP: registra l'ultimo timestep (epoch/30s) consumato con successo. */
+export async function setLastTotpStep(userId: string, step: number) {
+  await db.update(users).set({ lastTotpStep: step }).where(eq(users.id, userId));
+}
+
 export async function resetFailedLoginAndSetLastLogin(userId: string) {
   await db
     .update(users)
@@ -116,7 +163,9 @@ export async function setTotpEnabled(userId: string, enabled: boolean) {
     .update(users)
     .set({
       totpEnabled: enabled,
-      ...(enabled ? { totpVerifiedAt: Date.now() } : { totpSecretEnc: null, totpVerifiedAt: null }),
+      ...(enabled
+        ? { totpVerifiedAt: Date.now() }
+        : { totpSecretEnc: null, totpVerifiedAt: null, lastTotpStep: null }),
     })
     .where(eq(users.id, userId));
 }

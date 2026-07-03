@@ -6,6 +6,7 @@ import styles from "./OrderTypePickerModal.module.css";
 import { createWalkinDraft } from "@/lib/orders/composer-client";
 import { postEventOrderDraft } from "@/lib/orders/post-event-order-draft";
 import { EVENT_ORDER_SOURCE_UI } from "@/lib/orders/order-source";
+import { useIdempotencyKey } from "@/lib/client/use-idempotency-key";
 
 export type PickerReservation = {
   id: string;
@@ -48,6 +49,9 @@ export function OrderTypePickerModal({
   const [pendingKey, setPendingKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
+  // H1: dedup walk-in. Stessa chiave finché non riesce (re-click dopo risposta persa
+  // non duplica la bozza); reset al successo → il walk-in successivo è un nuovo intento.
+  const walkinIdem = useIdempotencyKey();
 
   const submitting = pendingKey !== null;
 
@@ -73,11 +77,12 @@ export function OrderTypePickerModal({
     setError(null);
     setPendingKey("walkin");
     try {
-      const res = await createWalkinDraft(clubSlug, eventId);
+      const res = await createWalkinDraft(clubSlug, eventId, walkinIdem.key());
       if (!res.ok) {
         setError(res.message);
         return;
       }
+      walkinIdem.reset();
       onCreated(res.data.orderId);
       onClose();
     } finally {

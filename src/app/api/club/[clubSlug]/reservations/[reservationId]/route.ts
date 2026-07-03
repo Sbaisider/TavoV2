@@ -4,6 +4,7 @@ import { jsonSuccess } from "@/lib/api-response";
 import { getOrCreateRequestId } from "@/lib/request-id";
 import { requireAuth } from "@/lib/auth";
 import { requireMembership } from "@/lib/rbac";
+import { guardReservationInScope } from "@/lib/club-scope-guard";
 import * as tenantsRepo from "@/repos/tenants.repo";
 import * as reservationsService from "@/services/reservations.service";
 import {
@@ -26,7 +27,7 @@ import { publishSerataSync } from "@/lib/serata-sync-bus";
 
 const patchStatusSchema = z
   .object({
-    status: z.enum(["RESERVED", "SEATED", "CANCELLED"]),
+    status: z.enum(["RESERVED", "SEATED", "CANCELLED", "NO_SHOW"]),
     expectedUpdatedAt: z.string().min(1),
   })
   .strict();
@@ -85,6 +86,15 @@ export async function PATCH(
     return nextResponseForAppErrorCode(reservationPerm.code, reservationPerm.message, requestId);
   }
 
+  // SC2: block LIMITED members from acting on reservations outside their location scope.
+  const scopeErr = await guardReservationInScope(
+    membershipCtx.membership.scope,
+    tenant.id,
+    reservationId,
+    requestId
+  );
+  if (scopeErr) return scopeErr;
+
   let body: unknown;
   try {
     body = await request.json();
@@ -102,7 +112,8 @@ export async function PATCH(
       tenant.id,
       reservationId,
       statusParsed.data.status,
-      statusParsed.data.expectedUpdatedAt
+      statusParsed.data.expectedUpdatedAt,
+      auth.session.uid
     );
 
     if (result.ok) {
@@ -205,7 +216,16 @@ export async function DELETE(
     return nextResponseForAppErrorCode(reservationPerm.code, reservationPerm.message, requestId);
   }
 
-  const result = await reservationsService.deleteReservation(tenant.id, reservationId);
+  // SC2: block LIMITED members from acting on reservations outside their location scope.
+  const scopeErr = await guardReservationInScope(
+    membershipCtx.membership.scope,
+    tenant.id,
+    reservationId,
+    requestId
+  );
+  if (scopeErr) return scopeErr;
+
+  const result = await reservationsService.deleteReservation(tenant.id, reservationId, auth.session.uid);
   if (result.ok) {
     publishSerataSync(tenant.id, result.eventId, ["reservations", "live"]);
     return NextResponse.json(jsonSuccess({ deleted: true }, requestId));

@@ -5,6 +5,9 @@ import styles from "../../../club.module.css";
 import type { LoadListRow } from "@/repos/stock-loads.repo";
 import { runOcrOnFile, type OcrResponse } from "./ocrClient";
 import { StockTransferModal } from "@/components/warehouse/StockTransferModal";
+import { parseVolumeMl, volumeLabelFromMl } from "@/lib/volume";
+import { cleanOcrProductName } from "@/lib/product-name";
+import { inferBeverageCategory } from "@/lib/beverage-catalog";
 
 type ProductLite = {
   id: string;
@@ -75,11 +78,36 @@ type LineForm = {
 
 const UNIT_OPTIONS = ["", "BT", "CT", "PZ", "KG", "L", "CONF", "SC"] as const;
 
-/** Litraggio leggibile da ml: 1000→"1L", 700→"70cl", 250→"25cl", 330→"33cl". */
-function volumeLabelFromMl(ml: number | null | undefined): string {
+/**
+ * Litraggio da pre-selezionare per una riga "nuovo prodotto" dall'OCR.
+ * Se una delle opzioni litraggio del tenant ha lo STESSO volume in ml della bolla,
+ * usa quella (rispetta il formato scelto dall'owner, es. "0,7 L" ↔ CL.70 della bolla);
+ * altrimenti ricade sull'etichetta canonica ("70cl", "1L"), che il select mostra come
+ * opzione extra e che viene salvata come testo libero sul prodotto. Risolve il bug per
+ * cui il litraggio restava "— Nessuno —" quando il formato OCR ≠ formato opzioni tenant.
+ */
+function preselectVolumeLabel(
+  ml: number | null | undefined,
+  volumes: VolumeLite[]
+): string {
   if (ml == null || ml <= 0) return "";
-  if (ml % 1000 === 0) return `${ml / 1000}L`;
-  return `${ml / 10}cl`;
+  const match = volumes.find((v) => parseVolumeMl(v.label) === ml);
+  return match ? match.label : volumeLabelFromMl(ml);
+}
+
+/**
+ * Categoria da pre-selezionare per un prodotto nuovo dell'OCR, inferita dal nome
+ * via il catalogo bevande. Se il club ha già una categoria con lo stesso nome
+ * (case-insensitive) usa quella esatta (evita doppioni di case); altrimenti torna
+ * la canonica, che il select mostra come opzione extra e che il server crea da sola.
+ */
+function preselectCategory(rawName: string, categories: CategoryLite[]): string {
+  const inferred = inferBeverageCategory(rawName);
+  if (!inferred) return "";
+  const existing = categories.find(
+    (c) => c.name.toLowerCase() === inferred.toLowerCase()
+  );
+  return existing ? existing.name : inferred;
 }
 
 /** Prezzo centesimi → "9,90 €" per display read-only. */
@@ -411,7 +439,10 @@ export function StockListClient({
       // ricadiamo sul packSize del prodotto in catalogo.
       const ocrPackSize = line.packSize ?? null;
       const ocrUnit = line.unit ?? "";
-      const ocrVolumeMl = line.volumeMl ?? null;
+      // Volume: priorità al valore strutturato dell'LLM; se manca, lo ricaviamo
+      // deterministicamente dal nome ("LT.1"→1000, "CL.70"→700). Doppia rete così
+      // il litraggio non sparisce mai quando la descrizione lo contiene.
+      const ocrVolumeMl = line.volumeMl ?? parseVolumeMl(line.rawName);
       const ocrPrice = line.unitPriceCents ?? null;
       if (match?.suggested) {
         // packSize: priorità OCR > catalogo (anche dal match, robusto se il prodotto
@@ -441,9 +472,9 @@ export function StockListClient({
         kind: "new",
         productId: "",
         newProduct: {
-          name: line.rawName,
-          category: "",
-          volumeLabel: volumeLabelFromMl(ocrVolumeMl),
+          name: cleanOcrProductName(line.rawName),
+          category: preselectCategory(line.rawName, categories),
+          volumeLabel: preselectVolumeLabel(ocrVolumeMl, volumes),
         },
         quantity: baseQty,
         packSize: ocrPackSize != null ? String(ocrPackSize) : "",
@@ -1030,17 +1061,27 @@ export function StockListClient({
                             const mult = Number.isFinite(pN) && pN > 1 ? pN : 1;
                             const showPieces = hasQ && (mult > 1 || line.unit === "CT");
                             const priceLabel = formatCentsLabel(line.unitPriceCents);
-                            if (!showPieces && !priceLabel) return null;
+                            const volumeLabel = volumeLabelFromMl(line.volumeMl);
+                            if (!showPieces && !priceLabel && !volumeLabel) return null;
+                            const parts: React.ReactNode[] = [];
+                            if (showPieces) {
+                              parts.push(
+                                <>
+                                  {qN} {line.unit || "×"}{mult > 1 ? ` × ${mult}` : ""} ={" "}
+                                  <strong>{qN * mult} pezzi</strong> in magazzino
+                                </>
+                              );
+                            }
+                            if (volumeLabel) parts.push(<span>litraggio {volumeLabel}</span>);
+                            if (priceLabel) parts.push(<span>prezzo OCR {priceLabel}</span>);
                             return (
                               <div className={styles.stockLineTotalHint}>
-                                {showPieces ? (
-                                  <>
-                                    {qN} {line.unit || "×"}{mult > 1 ? ` × ${mult}` : ""} ={" "}
-                                    <strong>{qN * mult} pezzi</strong> in magazzino
-                                  </>
-                                ) : null}
-                                {showPieces && priceLabel ? " · " : null}
-                                {priceLabel ? <span>prezzo OCR {priceLabel}</span> : null}
+                                {parts.map((p, i) => (
+                                  <span key={i}>
+                                    {i > 0 ? " · " : null}
+                                    {p}
+                                  </span>
+                                ))}
                               </div>
                             );
                           })()}
@@ -1155,6 +1196,14 @@ export function StockListClient({
                                   <option value="" disabled>
                                     Seleziona…
                                   </option>
+                                  {line.newProduct.category &&
+                                  !categories.some(
+                                    (c) => c.name === line.newProduct.category
+                                  ) ? (
+                                    <option value={line.newProduct.category}>
+                                      {line.newProduct.category} (nuova)
+                                    </option>
+                                  ) : null}
                                   {categories.map((c) => (
                                     <option key={c.id} value={c.name}>
                                       {c.name}
@@ -1173,6 +1222,14 @@ export function StockListClient({
                                 }
                               >
                                 <option value="">— Nessuno —</option>
+                                {line.newProduct.volumeLabel &&
+                                !volumes.some(
+                                  (v) => v.label === line.newProduct.volumeLabel
+                                ) ? (
+                                  <option value={line.newProduct.volumeLabel}>
+                                    {line.newProduct.volumeLabel}
+                                  </option>
+                                ) : null}
                                 {volumes.map((v) => (
                                   <option key={v.id} value={v.label}>
                                     {v.label}

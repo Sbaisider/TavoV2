@@ -33,6 +33,19 @@ export const users = sqliteTable("users", {
   // Marketing opt-in (timestamp del consenso; null = mai optato).
   // Revoca: si setta a null. Audit del cambio: tabella audit_log.
   marketingOptInAt: integer("marketing_opt_in_at"),
+  // Session revocation (stateless JWT): le sessioni con iat (ms) < tokensValidAfter
+  // sono rifiutate dai guard node-side. Bumpato su reset/cambio password,
+  // disabilitazione 2FA e cancellazione account → invalida i cookie già emessi.
+  tokensValidAfter: integer("tokens_valid_after").notNull().default(0),
+  // 2FA replay prevention: ultimo timestep TOTP (epoch/30s) consumato con successo.
+  // Un codice il cui step <= lastTotpStep viene rifiutato (no riuso nello stesso step).
+  lastTotpStep: integer("last_totp_step"),
+  // Tipo account (migration 0059): 'email' = utente standard (login email/password/OAuth);
+  // 'pin' = operatore staff su dispositivo condiviso (login solo via PIN sul kiosk, email
+  // sintetica non utilizzabile, passwordHash sentinella). Vedi devices + pin-auth.
+  accountType: text("account_type", { enum: ["email", "pin"] }).notNull().default("email"),
+  // Hash bcrypt del PIN operatore (solo account_type='pin'; null per gli account email).
+  pinHash: text("pin_hash"),
 });
 
 export const pendingUsers = sqliteTable("pending_users", {
@@ -256,24 +269,38 @@ export const formats = sqliteTable("formats", {
   createdAt: text("created_at").notNull(),
 });
 
-export const events = sqliteTable("events", {
-  id: text("id").primaryKey(),
-  tenantId: text("tenant_id").notNull().references(() => tenants.id),
-  formatId: text("format_id").references(() => formats.id),
-  locationId: text("location_id").notNull().references(() => locations.id),
-  name: text("name").notNull(),
-  dateStart: text("date_start").notNull(),
-  dateEnd: text("date_end").notNull(),
-  status: text("status", {
-    enum: ["draft", "scheduled", "open", "closed", "cancelled"],
-  }).notNull(),
-  visibility: text("visibility", {
-    enum: ["PUBLIC", "UNLISTED", "PRIVATE"],
-  }).notNull(),
-  publicUrlToken: text("public_url_token"),
-  currency: text("currency").notNull(),
-  createdAt: text("created_at").notNull(),
-});
+export const events = sqliteTable(
+  "events",
+  {
+    id: text("id").primaryKey(),
+    tenantId: text("tenant_id").notNull().references(() => tenants.id),
+    formatId: text("format_id").references(() => formats.id),
+    locationId: text("location_id").notNull().references(() => locations.id),
+    name: text("name").notNull(),
+    dateStart: text("date_start").notNull(),
+    dateEnd: text("date_end").notNull(),
+    status: text("status", {
+      enum: ["draft", "scheduled", "open", "closed", "cancelled"],
+    }).notNull(),
+    visibility: text("visibility", {
+      enum: ["PUBLIC", "UNLISTED", "PRIVATE"],
+    }).notNull(),
+    publicUrlToken: text("public_url_token"),
+    currency: text("currency").notNull(),
+    createdAt: text("created_at").notNull(),
+  },
+  (table) => ({
+    /**
+     * Una sola serata `open` per club (migration 0010). Indice UNIQUE parziale:
+     * dichiarato qui per togliere il drift schema↔DB (prima esisteva solo nel
+     * file di migration e nel DB live). transitionEventStatus cattura la
+     * violazione → OPEN_EVENT_CONFLICT.
+     */
+    oneOpenPerTenant: uniqueIndex("events_one_open_per_tenant")
+      .on(table.tenantId)
+      .where(sql`${table.status} = 'open'`),
+  })
+);
 
 export const prLists = sqliteTable(
   "pr_lists",
@@ -336,7 +363,7 @@ export const tableReservations = sqliteTable(
     guestName: text("guest_name"),
     pax: integer("pax").notNull().default(0),
     status: text("status", {
-      enum: ["RESERVED", "SEATED", "CANCELLED"],
+      enum: ["RESERVED", "SEATED", "CANCELLED", "NO_SHOW"],
     }).notNull().default("RESERVED"),
     notes: text("notes"),
     /** Nome PR (testo libero; collegamento account PR in futuro). */
@@ -816,7 +843,15 @@ export const eventOrderItems = sqliteTable(
 export type EventOrderItem = typeof eventOrderItems.$inferSelect;
 
 // --- Requests-only mode: table requests (no venue linkage, demand only) ---
-
+//
+// DEPRECATED / DEAD as of 2026-06-13. The old "table_requests" demand-collection
+// flow for no-floorplan venues was superseded by list-mode reservations: a
+// no-floorplan venue now creates venue_tables in the /tavoli catalog and books
+// them via /serate/[eventId] (EventTavoliSection in list mode). The client
+// component, service, repo and API routes that used this table were removed.
+// The DB table + these definitions are intentionally KEPT in place (no DROP
+// migration) — see the cleanup decision: leave the table, remove only the
+// unreachable TS code. Do NOT wire new code to this table; use reservations.
 export const tableRequests = sqliteTable(
   "table_requests",
   {
@@ -956,6 +991,10 @@ export const invites = sqliteTable("invites", {
   role: text("role", {
     enum: ["owner", "admin", "manager", "staff", "cambusa", "cassa", "pr", "customer"],
   }).notNull(),
+  // SC3: scope carried by the invite so a LIMITED membership can be created end-to-end.
+  // acceptInvite copies these onto the new membership row.
+  scopeType: text("scope_type", { enum: ["ALL", "LIMITED"] }).notNull().default("ALL"),
+  scopeLocationIdsJson: text("scope_location_ids_json"),
   tokenHash: text("token_hash").notNull().unique(),
   expiresAt: integer("expires_at").notNull(),
   maxUses: integer("max_uses").notNull().default(1),
@@ -976,6 +1015,12 @@ export const authChallenges = sqliteTable("auth_challenges", {
   expiresAt: integer("expires_at").notNull(),
   consumedAt: integer("consumed_at"),
   createdAt: integer("created_at").notNull(),
+  // "Ricordami" propagato dal login allo step 2FA (il login non emette ancora il
+  // cookie quando 2FA è attiva). Letto in verify2fa per scegliere la durata cookie.
+  rememberMe: integer("remember_me", { mode: "boolean" }).notNull().default(false),
+  // Metodo di autenticazione iniziale ('password' | 'oauth_google' | ...), così
+  // verify2fa registra in login_history il metodo reale anche sul flusso OAuth+2FA.
+  method: text("method"),
 });
 
 // --- OAuth (Google / Apple / Microsoft) ---
@@ -1019,6 +1064,8 @@ export const oauthStates = sqliteTable("oauth_states", {
   redirectTo: text("redirect_to"),
   /** "register" o "login" — usato solo per analytics/log, non cambia la logica. */
   intent: text("intent", { enum: ["login", "register"] }).notNull(),
+  /** "Ricordami" selezionato in /start: propagato al callback per la durata cookie. */
+  rememberMe: integer("remember_me", { mode: "boolean" }).notNull().default(false),
   createdAt: integer("created_at").notNull(),
   expiresAt: integer("expires_at").notNull(),
 });
@@ -1154,6 +1201,90 @@ export const notifications = sqliteTable("notifications", {
   createdAt: text("created_at").notNull(),
 });
 
+// --- Web Push subscriptions (migration 0060) ---
+
+/**
+ * Sottoscrizioni Web Push per utente/browser (N2). `endpoint` UNIQUE: la stessa
+ * installazione che ri-sottoscrive aggiorna le chiavi invece di duplicare la riga.
+ */
+export const pushSubscriptions = sqliteTable("push_subscriptions", {
+  id: text("id").primaryKey(),
+  userId: text("user_id")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  endpoint: text("endpoint").notNull().unique(),
+  p256dh: text("p256dh").notNull(),
+  auth: text("auth").notNull(),
+  userAgent: text("user_agent"),
+  createdAt: text("created_at").notNull(),
+});
+
+// --- Devices (kiosk / operatori PIN) ---
+
+/**
+ * Dispositivo del locale (tablet/palmare) abbinato a un tenant (migration 0059).
+ * Flusso POS: l'owner crea il device → pairing code monouso (hash + TTL); il tablet
+ * lo invia a /api/devices/pair → riceve un cookie device a lunga durata (tokenHash).
+ * Gli operatori sbloccano poi il turno con un PIN. Revoca = revokedAt: invalida le
+ * sessioni operatore emesse su quel device (enforcement node-side).
+ */
+export const devices = sqliteTable("devices", {
+  id: text("id").primaryKey(),
+  tenantId: text("tenant_id").notNull().references(() => tenants.id),
+  name: text("name").notNull(),
+  /** Hash del device token (cookie tavo_device). Null finché non abbinato. */
+  tokenHash: text("token_hash").unique(),
+  /** Hash del pairing code monouso; null dopo l'abbinamento. */
+  pairingCodeHash: text("pairing_code_hash"),
+  pairingExpiresAt: integer("pairing_expires_at"),
+  pairedAt: integer("paired_at"),
+  lastSeenAt: integer("last_seen_at"),
+  createdByUserId: text("created_by_user_id").notNull().references(() => users.id),
+  createdAt: integer("created_at").notNull(),
+  revokedAt: integer("revoked_at"),
+});
+
+// --- Idempotency (H1–H3) ---
+
+/**
+ * Dedup di POST non idempotenti (creazione ordini walk-in, check-in PR, transizione
+ * stato evento). Il client invia l'header `Idempotency-Key`; la prima richiesta esegue
+ * e memorizza status + body, i replay con la stessa chiave ricevono la risposta in cache.
+ * - Scope = (tenant, route) → chiavi uguali su route diverse non collidono.
+ * - requestHash rileva il riuso della stessa chiave con payload diverso (→ 422).
+ * - Solo le risposte 2xx vengono "completate"; gli errori liberano la chiave per il retry.
+ * Vedi src/lib/idempotency.ts.
+ */
+export const idempotencyKeys = sqliteTable(
+  "idempotency_keys",
+  {
+    id: text("id").primaryKey(),
+    /** "" quando la route non è tenant-scoped (l'indice unique tratta NULL come distinti). */
+    tenantId: text("tenant_id").notNull().default(""),
+    /** Identificatore logico della route, es. "event-orders.walkin". */
+    scope: text("scope").notNull(),
+    /** Valore dell'header Idempotency-Key inviato dal client. */
+    idemKey: text("idem_key").notNull(),
+    userId: text("user_id"),
+    /** sha256 del body normalizzato; null se non calcolabile. */
+    requestHash: text("request_hash"),
+    statusCode: integer("status_code"),
+    responseBody: text("response_body"),
+    state: text("state", { enum: ["in_progress", "completed"] }).notNull(),
+    createdAt: integer("created_at").notNull(),
+    completedAt: integer("completed_at"),
+  },
+  (table) => ({
+    scopeKeyUnique: uniqueIndex("idempotency_keys_scope_key_unique").on(
+      table.tenantId,
+      table.scope,
+      table.idemKey
+    ),
+  })
+);
+
+export type IdempotencyKeyRow = typeof idempotencyKeys.$inferSelect;
+
 // Types for use in services
 export type User = typeof users.$inferSelect;
 export type NewUser = typeof users.$inferInsert;
@@ -1219,3 +1350,7 @@ export type RecoveryCode = typeof recoveryCodes.$inferSelect;
 export type NewRecoveryCode = typeof recoveryCodes.$inferInsert;
 export type LoginHistoryEntry = typeof loginHistory.$inferSelect;
 export type NewLoginHistoryEntry = typeof loginHistory.$inferInsert;
+export type Device = typeof devices.$inferSelect;
+export type NewDevice = typeof devices.$inferInsert;
+export type PushSubscriptionRow = typeof pushSubscriptions.$inferSelect;
+export type NewPushSubscription = typeof pushSubscriptions.$inferInsert;

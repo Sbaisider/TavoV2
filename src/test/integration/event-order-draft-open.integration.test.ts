@@ -45,7 +45,7 @@ describe("event order draft — serata aperta (happy path API + DB)", () => {
       eventId: fx.eventOpenId,
       guestName: "Happy draft",
       pax: 2,
-    });
+    }, "audit-actor-test");
     expect(created.ok).toBe(true);
     if (!created.ok) return;
     const reservationId = created.reservation.id;

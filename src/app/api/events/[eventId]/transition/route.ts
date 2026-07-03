@@ -7,6 +7,8 @@ import { SERATA_OPERATIONAL_ROLES } from "@/lib/session";
 import * as eventsRepo from "@/repos/events.repo";
 import { transitionEventStatus, ERROR_CODES } from "@/services/event.service";
 import type { EventStatus } from "@/repos/events.repo";
+import { withApiErrorHandling } from "@/lib/api-handler";
+import { withIdempotency } from "@/lib/idempotency";
 
 const ALLOWED_ROLES = SERATA_OPERATIONAL_ROLES;
 
@@ -14,7 +16,12 @@ const VALID_STATUSES: EventStatus[] = ["draft", "scheduled", "open", "closed", "
 
 type Params = { params: Promise<{ eventId: string }> };
 
-export async function POST(request: NextRequest, { params }: Params) {
+/**
+ * Idempotenza (H3): con header `Idempotency-Key`, retry della stessa transizione
+ * (es. doppio tap su "Apri serata" o retry di rete) restituiscono la prima risposta
+ * invece di rieseguire la transizione di stato.
+ */
+export const POST = withApiErrorHandling("events.transition", async (request: NextRequest, { params }: Params) => {
   const requestId = getOrCreateRequestId(request.headers);
   const auth = await requireAuth(request);
   if (!auth.session) {
@@ -70,32 +77,47 @@ export async function POST(request: NextRequest, { params }: Params) {
     );
   }
 
-  const result = await transitionEventStatus(eventId, status as EventStatus, auth.session.uid);
+  const userId = auth.session.uid;
+  const nextStatus = status as EventStatus;
 
-  if (result.ok) {
-    return NextResponse.json(jsonSuccess({ ok: true }, requestId));
-  }
+  return withIdempotency(
+    request,
+    {
+      scope: "events.transition",
+      tenantId: event.tenantId,
+      userId,
+      requestId,
+      bodyForHash: { eventId, status: nextStatus },
+    },
+    async () => {
+      const result = await transitionEventStatus(eventId, nextStatus, userId);
 
-  switch (result.code) {
-    case ERROR_CODES.EVENT_NOT_FOUND:
-      return NextResponse.json(
-        jsonErrorStructured("NOT_FOUND", result.error, requestId),
-        { status: 404 }
-      );
-    case ERROR_CODES.INVALID_TRANSITION:
-      return NextResponse.json(
-        jsonErrorStructured("INVALID_TRANSITION", result.error, requestId, result.details),
-        { status: 400 }
-      );
-    case ERROR_CODES.OPEN_EVENT_CONFLICT:
-      return NextResponse.json(
-        jsonErrorStructured("OPEN_EVENT_CONFLICT", result.error, requestId, result.details),
-        { status: 409 }
-      );
-    default:
-      return NextResponse.json(
-        jsonErrorStructured("BAD_REQUEST", result.error, requestId),
-        { status: 400 }
-      );
-  }
-}
+      if (result.ok) {
+        return NextResponse.json(jsonSuccess({ ok: true }, requestId));
+      }
+
+      switch (result.code) {
+        case ERROR_CODES.EVENT_NOT_FOUND:
+          return NextResponse.json(
+            jsonErrorStructured("NOT_FOUND", result.error, requestId),
+            { status: 404 }
+          );
+        case ERROR_CODES.INVALID_TRANSITION:
+          return NextResponse.json(
+            jsonErrorStructured("INVALID_TRANSITION", result.error, requestId, result.details),
+            { status: 400 }
+          );
+        case ERROR_CODES.OPEN_EVENT_CONFLICT:
+          return NextResponse.json(
+            jsonErrorStructured("OPEN_EVENT_CONFLICT", result.error, requestId, result.details),
+            { status: 409 }
+          );
+        default:
+          return NextResponse.json(
+            jsonErrorStructured("BAD_REQUEST", result.error, requestId),
+            { status: 400 }
+          );
+      }
+    }
+  );
+});

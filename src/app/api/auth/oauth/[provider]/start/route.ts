@@ -53,6 +53,9 @@ export async function GET(
   const redirectParam = url.searchParams.get("redirect");
   const intentParam = url.searchParams.get("intent") === "register" ? "register" : "login";
   const redirectTo = isValidRedirect(redirectParam) ? redirectParam : null;
+  // "Ricordami" propagato dalla UI: salvato nello state e riletto nel callback
+  // per scegliere la durata del cookie di sessione (7gg vs 30gg).
+  const rememberMe = url.searchParams.get("rememberMe") === "1";
 
   // Cleanup opportunistico degli state scaduti (best-effort, non blocca su errore).
   try {
@@ -72,6 +75,7 @@ export async function GET(
     codeVerifier,
     redirectTo,
     intent: intentParam,
+    rememberMe,
     createdAt: now,
     expiresAt: now + 10 * 60 * 1000, // 10 min
   });

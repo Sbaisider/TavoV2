@@ -1,5 +1,11 @@
 import { distance } from "fastest-levenshtein";
 import type { Product } from "@/db/schema";
+import { parseVolumeMl } from "@/lib/volume";
+
+// Re-export per retro-compatibilità: parseVolumeMl viveva qui prima di essere
+// estratto in @/lib/volume (condiviso col client OCR). Test e altri importer
+// continuano a funzionare via questo modulo.
+export { parseVolumeMl };
 
 /**
  * Service di mapping tra righe di bolla estratte da OCR e prodotti del
@@ -95,28 +101,6 @@ function toProductMatch(p: Product, score: number): ProductMatch {
     productPackSize: p.packSize ?? null,
     score: Math.round(score),
   };
-}
-
-/**
- * Volume della prima quantità riconosciuta in `s`, normalizzato in millilitri.
- * Gestisce entrambi gli ordini italiani: "CL.70"/"LT.1" (unità-numero) e
- * "70CL"/"0,7L"/"750ML" (numero-unità). 1 CL = 10 ml, 1 L/LT = 1000 ml.
- * Serve a generare un token canonico così che "CL.70" e "0.7L" combacino.
- */
-export function parseVolumeMl(s: string): number | null {
-  const t = s.toLowerCase().replace(/,/g, ".");
-  const toMl = (unit: string, v: number): number => {
-    if (unit === "ml") return Math.round(v);
-    if (unit === "cl") return Math.round(v * 10);
-    return Math.round(v * 1000); // l, lt
-  };
-  // Unità-poi-numero: "cl.70", "lt.1", "cl 100"
-  let m = t.match(/\b(cl|lt|ml|l)\.?\s*(\d+(?:\.\d+)?)\b/);
-  if (m) return toMl(m[1]!, parseFloat(m[2]!));
-  // Numero-poi-unità: "70cl", "1lt", "0.7l", "750ml"
-  m = t.match(/\b(\d+(?:\.\d+)?)\s*(cl|lt|ml|l)\b/);
-  if (m) return toMl(m[2]!, parseFloat(m[1]!));
-  return null;
 }
 
 /**

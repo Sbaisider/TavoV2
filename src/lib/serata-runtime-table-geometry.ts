@@ -2,6 +2,12 @@ import {
   boundsRectRotateAroundCenter,
   type AxisBounds,
 } from "@/components/floor-plan/floorplanContentBounds";
+import {
+  RUNTIME_TABLE_MIN_W,
+  RUNTIME_TABLE_MAX_W,
+  RUNTIME_TABLE_MIN_H,
+  RUNTIME_TABLE_MAX_H,
+} from "./serata-runtime-table-dimensions";
 
 export type { AxisBounds };
 
@@ -12,6 +18,62 @@ export function normalizeRuntimeMapRotation(deg: number | null | undefined): 0 |
   if (a >= 45 && a < 135) return 90;
   if (a >= 225 && a < 315) return 90;
   return 0;
+}
+
+/**
+ * Bound assoluto di sicurezza sul pivot mappa runtime. La clamp fine al canvas/zone resta
+ * lato client (serve canvas + zone + ostacoli per la UX); questo è solo l'argine server
+ * contro coordinate assurde/negative che corromperebbero la mappa condivisa.
+ */
+export const RUNTIME_MAP_COORD_MAX = 20000;
+
+export type RuntimeMapGeometryInput = {
+  mapCanvasX?: number | null;
+  mapCanvasY?: number | null;
+  mapCanvasW?: number | null;
+  mapCanvasH?: number | null;
+  mapCanvasRotation?: number | null;
+};
+
+function clampMapCoord(v: number): number {
+  return Math.min(RUNTIME_MAP_COORD_MAX, Math.max(0, Math.round(v)));
+}
+
+function sanitizeOptionalDim(
+  v: number | null | undefined,
+  min: number,
+  max: number
+): number | null | undefined {
+  if (v === undefined) return undefined;
+  if (v === null || !Number.isFinite(v)) return null;
+  return Math.min(max, Math.max(min, Math.round(v)));
+}
+
+function sanitizeOptionalCoord(v: number | null | undefined): number | null | undefined {
+  if (v === undefined) return undefined;
+  if (v === null || !Number.isFinite(v)) return null;
+  return clampMapCoord(v);
+}
+
+/**
+ * Sanifica i campi geometria mappa runtime lato server (chokepoint route PATCH live-tables):
+ * pivot X/Y clampati a [0, RUNTIME_MAP_COORD_MAX], W/H entro i bound runtime, rotazione 0|90.
+ * Preserva `undefined` (campo assente → non toccare) vs `null` (clear esplicito).
+ */
+export function sanitizeRuntimeMapGeometry(input: RuntimeMapGeometryInput): RuntimeMapGeometryInput {
+  const out: RuntimeMapGeometryInput = {};
+  const x = sanitizeOptionalCoord(input.mapCanvasX);
+  if (x !== undefined || input.mapCanvasX !== undefined) out.mapCanvasX = x ?? null;
+  const y = sanitizeOptionalCoord(input.mapCanvasY);
+  if (y !== undefined || input.mapCanvasY !== undefined) out.mapCanvasY = y ?? null;
+  const w = sanitizeOptionalDim(input.mapCanvasW, RUNTIME_TABLE_MIN_W, RUNTIME_TABLE_MAX_W);
+  if (w !== undefined || input.mapCanvasW !== undefined) out.mapCanvasW = w ?? null;
+  const h = sanitizeOptionalDim(input.mapCanvasH, RUNTIME_TABLE_MIN_H, RUNTIME_TABLE_MAX_H);
+  if (h !== undefined || input.mapCanvasH !== undefined) out.mapCanvasH = h ?? null;
+  if (input.mapCanvasRotation !== undefined) {
+    out.mapCanvasRotation = normalizeRuntimeMapRotation(input.mapCanvasRotation);
+  }
+  return out;
 }
 
 /** AABB del rettangolo w×h con top-left (px,py), rotazione attorno al centro (come rendering mappa live). */

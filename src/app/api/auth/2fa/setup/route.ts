@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { jsonSuccess, jsonErrorStructured, jsonError } from "@/lib/api-response";
 import { getOrCreateRequestId } from "@/lib/request-id";
-import { requireAuth } from "@/lib/auth";
+import { requireFreshAuth } from "@/lib/auth-guards";
 import { requireVerifiedEmail } from "@/lib/policies";
 import * as usersRepo from "@/repos/users.repo";
 import { twoFASetup, AuthError, AuthErrorCode } from "@/services/auth.service";
@@ -9,7 +9,7 @@ import QRCode from "qrcode";
 
 export async function GET(request: NextRequest) {
   const requestId = getOrCreateRequestId(request.headers);
-  const auth = await requireAuth(request);
+  const auth = await requireFreshAuth(request);
   if (!auth.session) {
     return NextResponse.json(
       jsonErrorStructured("UNAUTHORIZED", "Sessione richiesta", requestId),

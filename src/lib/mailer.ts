@@ -619,3 +619,74 @@ export async function sendFloorplanRequestRejectedEmail(
     return { sent: false, error: message };
   }
 }
+
+/* ============================================================
+ * Email transazionale — Invito a un club (RBAC team)
+ * ============================================================ */
+
+export type SendInviteEmailParams = {
+  to: string;
+  inviteLink: string;
+  clubName: string;
+  /** Ruolo in italiano già formattato (es. "Manager"). */
+  roleLabel: string;
+  /** Nome di chi ha inviato l'invito (opzionale). */
+  inviterName?: string;
+};
+
+/**
+ * Invito a entrare in un club come membro dello staff. L'utente clicca il link,
+ * accede (o registra un account con la STESSA email a cui ha ricevuto l'invito)
+ * e accetta. Best-effort come gli altri invii: in dev senza SMTP logga il link.
+ */
+export async function sendInviteEmail(
+  params: SendInviteEmailParams
+): Promise<{ sent: boolean; error?: string }> {
+  const { to: originalTo, inviteLink, clubName, roleLabel, inviterName } = params;
+  const from = process.env.SMTP_FROM || "Tavò <noreply@tavo.local>";
+  const { to, subject, redirected } = resolveRecipient(originalTo, `Invito a ${clubName} — Tavò`);
+  if (redirected) {
+    console.log("[mailer] dev override: invito club per", originalTo, "→ inviata a", to);
+  }
+  const inviterLine = inviterName ? ` da ${inviterName}` : "";
+  const html = `
+<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"><title>Invito a ${clubName}</title></head>
+<body style="font-family: system-ui, sans-serif; line-height: 1.6; color: #333; max-width: 520px; margin: 0 auto;">
+  <p>Ciao,</p>
+  <p>Hai ricevuto un invito${inviterLine} a entrare in <strong>${clubName}</strong> su Tavò come <strong>${roleLabel}</strong>.</p>
+  <p>Per accettare, clicca il link qui sotto. Se non hai ancora un account, registrati con <strong>questo stesso indirizzo email</strong>.</p>
+  <p><a href="${inviteLink}" style="color: #f5b921;">${inviteLink}</a></p>
+  <p>L'invito scade tra 7 giorni ed è utilizzabile una sola volta. Se non ti aspettavi questa email, puoi ignorarla.</p>
+  <p>— Il team Tavò</p>
+</body>
+</html>`;
+  const text = `Hai ricevuto un invito${inviterLine} a entrare in "${clubName}" su Tavò come ${roleLabel}.\n\nAccetta dal link (registrati con questo stesso indirizzo email se non hai un account):\n${inviteLink}\n\nL'invito scade tra 7 giorni ed è utilizzabile una sola volta.\n\n— Il team Tavò`;
+
+  if (!hasSmtpConfig()) {
+    if (process.env.NODE_ENV === "production") {
+      return { sent: false, error: "SMTP not configured" };
+    }
+    console.log("[mailer] SMTP not configured — invite link (dev only):", inviteLink);
+    return { sent: true };
+  }
+
+  try {
+    const transporter = nodemailer.createTransport({
+      host: process.env.SMTP_HOST,
+      port: Number(process.env.SMTP_PORT),
+      secure: process.env.SMTP_SECURE === "true",
+      auth:
+        process.env.SMTP_USER && process.env.SMTP_PASS
+          ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS }
+          : undefined,
+    });
+    await transporter.sendMail({ from, to, subject, html, text });
+    return { sent: true };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    console.error("[mailer] sendInviteEmail failed:", message);
+    return { sent: false, error: message };
+  }
+}

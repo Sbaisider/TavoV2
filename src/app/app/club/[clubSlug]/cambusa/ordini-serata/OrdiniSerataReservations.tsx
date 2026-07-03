@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import styles from "../../../club.module.css";
 import { OrderComposerModal } from "@/components/orders/OrderComposerModal";
 import { OrderTypePickerModal, type PickerReservation } from "@/components/orders/OrderTypePickerModal";
@@ -181,6 +181,60 @@ export function OrdiniSerataReservations({
     }));
     setOrders(mapped);
   }, [clubSlug, eventId]);
+
+  /**
+   * Realtime ordini (D.11): apre lo stream SSE della serata e, sui segnali del
+   * dominio `orders` (un altro client ha creato/inviato/letto/terminato/annullato
+   * un ordine — anche un cameriere dalla pagina Serate), rifà il fetch della lista.
+   * Segnali ravvicinati coalizzati entro 300ms. La riconnessione è quella nativa
+   * di EventSource (`retry` dal server). Stesso stream già usato dalla pagina Serate.
+   */
+  useEffect(() => {
+    if (!serataIsOpen) return;
+    if (typeof window === "undefined" || typeof EventSource === "undefined") return;
+
+    const url = `/api/club/${encodeURIComponent(clubSlug)}/serata-stream?eventId=${encodeURIComponent(eventId)}`;
+    const es = new EventSource(url);
+
+    let pending = false;
+    let flushTimer: number | null = null;
+    const flush = () => {
+      flushTimer = null;
+      if (!pending) return;
+      pending = false;
+      void refreshOrders();
+    };
+
+    const scheduleRefresh = () => {
+      pending = true;
+      if (flushTimer == null) flushTimer = window.setTimeout(flush, 300);
+    };
+
+    const onSync = (e: MessageEvent) => {
+      try {
+        const msg = JSON.parse(String(e.data)) as { eventId?: string; domains?: unknown };
+        if (msg?.eventId !== eventId || !Array.isArray(msg.domains)) return;
+        if (!msg.domains.includes("orders")) return;
+        scheduleRefresh();
+      } catch {
+        /* payload malformato: ignora */
+      }
+    };
+
+    // Su ogni (ri)connessione dello stream rifà il fetch: senza watchdog di polling
+    // (a differenza della pagina Serate) questo è l'unico modo per recuperare gli
+    // eventi `orders` eventualmente persi durante una disconnessione (EventSource
+    // riprova dopo `retry`). Sul primo mount è un refetch ridondante ma innocuo.
+    const onConnected = () => scheduleRefresh();
+
+    es.addEventListener("sync", onSync);
+    es.addEventListener("connected", onConnected);
+
+    return () => {
+      if (flushTimer != null) window.clearTimeout(flushTimer);
+      es.close();
+    };
+  }, [clubSlug, eventId, serataIsOpen, refreshOrders]);
 
   function closeComposer() {
     setComposerOrderId(null);

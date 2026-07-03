@@ -34,7 +34,7 @@ describe("Task 5.4 — optimistic writes (integration)", () => {
       eventId: fx.eventOpenId,
       guestName: "A",
       pax: 2,
-    });
+    }, "audit-actor-test");
     expect(created.ok).toBe(true);
     if (!created.ok) return;
     const row = await tableReservationsRepo.getByIdAndTenantId(created.reservation.id, fx.tenantId);
@@ -59,7 +59,7 @@ describe("Task 5.4 — optimistic writes (integration)", () => {
       eventId: fx.eventOpenId,
       guestName: "A",
       pax: 1,
-    });
+    }, "audit-actor-test");
     expect(created.ok).toBe(true);
     if (!created.ok) return;
     const fresh = await tableReservationsRepo.getByIdAndTenantId(created.reservation.id, fx.tenantId);
@@ -87,7 +87,7 @@ describe("Task 5.4 — optimistic writes (integration)", () => {
       venueTableId: fx.venueTableAId,
       eventId: fx.eventOpenId,
       pax: 1,
-    });
+    }, "audit-actor-test");
     expect(created.ok).toBe(true);
     if (!created.ok) return;
 
@@ -110,7 +110,7 @@ describe("Task 5.4 — optimistic writes (integration)", () => {
       guestName: "Same",
       pax: 2,
       notes: "N",
-    });
+    }, "audit-actor-test");
     expect(created.ok).toBe(true);
     if (!created.ok) return;
     const before = await tableReservationsRepo.getByIdAndTenantId(created.reservation.id, fx.tenantId);
@@ -136,7 +136,7 @@ describe("Task 5.4 — optimistic writes (integration)", () => {
       venueTableId: fx.venueTableAId,
       eventId: fx.eventOpenId,
       pax: 3,
-    });
+    }, "audit-actor-test");
     expect(created.ok).toBe(true);
     if (!created.ok) return;
     const live = await eventTableLiveRepo.getByEventAndVenueTable(fx.eventOpenId, fx.venueTableAId);
@@ -157,7 +157,7 @@ describe("Task 5.4 — optimistic writes (integration)", () => {
       venueTableId: fx.venueTableAId,
       eventId: fx.eventOpenId,
       pax: 1,
-    });
+    }, "audit-actor-test");
     expect(created.ok).toBe(true);
     if (!created.ok) return;
     const live = await eventTableLiveRepo.getByEventAndVenueTable(fx.eventOpenId, fx.venueTableAId);
@@ -182,7 +182,7 @@ describe("Task 5.4 — optimistic writes (integration)", () => {
       venueTableId: fx.venueTableAId,
       eventId: fx.eventOpenId,
       pax: 1,
-    });
+    }, "audit-actor-test");
     expect(created.ok).toBe(true);
     if (!created.ok) return;
 
@@ -200,7 +200,7 @@ describe("Task 5.4 — optimistic writes (integration)", () => {
       venueTableId: fx.venueTableAId,
       eventId: fx.eventOpenId,
       pax: 1,
-    });
+    }, "audit-actor-test");
     expect(created.ok).toBe(true);
     if (!created.ok) return;
     const live = await eventTableLiveRepo.getByEventAndVenueTable(fx.eventOpenId, fx.venueTableAId);

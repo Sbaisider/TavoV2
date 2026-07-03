@@ -46,8 +46,23 @@ export function AuditClient({
   const [data, setData] = useState<AuditLogPage>(initialData);
   const [action, setAction] = useState("");
   const [entityType, setEntityType] = useState("");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  // `actor` è il valore visibile nell'input; `actorQuery` è quello debounced
+  // usato per la fetch (evita una chiamata per ogni tasto premuto).
+  const [actor, setActor] = useState("");
+  const [actorQuery, setActorQuery] = useState("");
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(false);
+
+  // Debounce ~300ms del testo operatore.
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setActorQuery(actor.trim());
+      setPage(1);
+    }, 300);
+    return () => clearTimeout(t);
+  }, [actor]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -55,6 +70,9 @@ export function AuditClient({
       const qs = new URLSearchParams();
       if (action) qs.set("action", action);
       if (entityType) qs.set("entityType", entityType);
+      if (from) qs.set("from", from);
+      if (to) qs.set("to", to);
+      if (actorQuery) qs.set("actor", actorQuery);
       qs.set("page", String(page));
       const res = await fetch(`/api/club/${clubSlug}/audit-log?${qs.toString()}`, {
         credentials: "include",
@@ -67,7 +85,7 @@ export function AuditClient({
     } finally {
       setLoading(false);
     }
-  }, [clubSlug, action, entityType, page]);
+  }, [clubSlug, action, entityType, from, to, actorQuery, page]);
 
   // Primo render: dati SSR già in mano, niente fetch. Dal primo cambio
   // filtro/pagina in poi si passa all'API. `load` è ricreata a ogni cambio
@@ -126,6 +144,34 @@ export function AuditClient({
             </option>
           ))}
         </select>
+        <input
+          type="date"
+          value={from}
+          onChange={(e) => {
+            setFrom(e.target.value);
+            setPage(1);
+          }}
+          aria-label="Da data"
+          style={selectStyle}
+        />
+        <input
+          type="date"
+          value={to}
+          onChange={(e) => {
+            setTo(e.target.value);
+            setPage(1);
+          }}
+          aria-label="A data"
+          style={selectStyle}
+        />
+        <input
+          type="text"
+          value={actor}
+          onChange={(e) => setActor(e.target.value)}
+          placeholder="Cerca operatore"
+          aria-label="Cerca operatore"
+          style={selectStyle}
+        />
         <span className={styles.pageDesc} style={{ margin: 0 }}>
           {data.total === 1 ? "1 evento" : `${data.total} eventi`}
           {loading ? " · aggiornamento…" : ""}

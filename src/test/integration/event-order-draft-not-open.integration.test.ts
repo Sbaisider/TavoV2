@@ -47,7 +47,7 @@ describe("event order draft — serata non aperta (Test 4 API + DB)", () => {
       eventId: fx.eventOpenId,
       guestName: "Test guest",
       pax: 2,
-    });
+    }, "audit-actor-test");
     expect(created.ok).toBe(true);
     if (!created.ok) return;
     const reservationId = created.reservation.id;

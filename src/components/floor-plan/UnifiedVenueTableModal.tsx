@@ -103,8 +103,12 @@ function liveStatusToReservationStatus(ls: "FREE" | "RESERVED" | "ACTIVE"): "RES
   return "RESERVED";
 }
 
-function normalizeListReservationStatus(status: string | undefined): "RESERVED" | "SEATED" {
+type ReservationListStatus = "RESERVED" | "SEATED" | "NO_SHOW" | "CANCELLED";
+
+function normalizeListReservationStatus(status: string | undefined): ReservationListStatus {
   if (status === "SEATED") return "SEATED";
+  if (status === "NO_SHOW") return "NO_SHOW";
+  if (status === "CANCELLED") return "CANCELLED";
   return "RESERVED";
 }
 
@@ -163,7 +167,7 @@ export function UnifiedVenueTableModal(props: UnifiedVenueTableModalProps) {
   const [deletingReservation, setDeletingReservation] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [liveStatus, setLiveStatus] = useState<"FREE" | "RESERVED" | "ACTIVE">("FREE");
-  const [reservationListStatus, setReservationListStatus] = useState<"RESERVED" | "SEATED">("RESERVED");
+  const [reservationListStatus, setReservationListStatus] = useState<ReservationListStatus>("RESERVED");
 
   useEffect(() => setMounted(true), []);
 
@@ -399,7 +403,17 @@ export function UnifiedVenueTableModal(props: UnifiedVenueTableModalProps) {
           }
           let updated = data.data as UnifiedVenueReservationPayload;
           if (reservationListStatus !== initialSt) {
-            updated = { ...updated, status: reservationListStatus, updatedAt: reservationToken };
+            // NO_SHOW e CANCELLED rendono la riga non operativa (matter CANCELLED): allinea il merge locale
+            // così la card si aggiorna subito senza attendere il refresh. La riga apre il modal solo se ACTIVE
+            // (integrità VALID), quindi per gli stati terminali il matter corretto è "CANCELLED".
+            const becomesNonOperative =
+              reservationListStatus === "NO_SHOW" || reservationListStatus === "CANCELLED";
+            updated = {
+              ...updated,
+              status: reservationListStatus,
+              updatedAt: reservationToken,
+              ...(becomesNonOperative ? { operationalMatter: "CANCELLED" as const } : {}),
+            };
           }
           props.onSavedReservation({
             ...updated,
@@ -693,10 +707,12 @@ export function UnifiedVenueTableModal(props: UnifiedVenueTableModalProps) {
               id={statusFieldId}
               className={clubStyles.fieldSelect}
               value={reservationListStatus}
-              onChange={(e) => setReservationListStatus(e.target.value as "RESERVED" | "SEATED")}
+              onChange={(e) => setReservationListStatus(e.target.value as ReservationListStatus)}
             >
               <option value="RESERVED">Prenotato</option>
               <option value="SEATED">Arrivato</option>
+              <option value="NO_SHOW">No-show</option>
+              <option value="CANCELLED">Annullata</option>
             </select>
           </div>
         )

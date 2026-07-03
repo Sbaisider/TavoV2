@@ -94,6 +94,12 @@ export const RATE_LIMITS = {
   signupPerIp: { limit: 5, windowMs: 600_000 },
   /** Password forgot: 3 per 15 minuti per IP+email (le email costano). */
   passwordForgotPerIpEmail: { limit: 3, windowMs: 900_000 },
+  /** 2FA verify: 10/min per IP (anti brute-force distribuito sui challenge). */
+  twoFaVerifyPerIp: { limit: 10, windowMs: 60_000 },
+  /** 2FA verify: 5 tentativi per singolo challenge (TOTP 6 cifre + recovery code). */
+  twoFaVerifyPerChallenge: { limit: 5, windowMs: 300_000 },
   /** Iscrizioni pubbliche a liste PR: 10/min per IP (anti-spam guest). */
   publicPrEntryPerIp: { limit: 10, windowMs: 60_000 },
+  /** Sblocco PIN operatore: 5 tentativi per device+operatore in 5 min (oltre al lockout DB). */
+  pinUnlock: { limit: 5, windowMs: 300_000 },
 } as const satisfies Record<string, RateLimitOptions>;

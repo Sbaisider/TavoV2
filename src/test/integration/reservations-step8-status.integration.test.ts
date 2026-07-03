@@ -36,7 +36,7 @@ describe("Step 8 — reservation status transitions (integration)", () => {
       eventId: fx.eventOpenId,
       guestName: "Step8",
       pax: 4,
-    });
+    }, "audit-actor-test");
     expect(created.ok).toBe(true);
     if (!created.ok) return;
 
@@ -44,7 +44,8 @@ describe("Step 8 — reservation status transitions (integration)", () => {
       fx.tenantId,
       created.reservation.id,
       "SEATED",
-      created.reservation.updatedAt
+      created.reservation.updatedAt,
+      "audit-actor-test"
     );
     expect(seated.ok).toBe(true);
     if (!seated.ok) return;
@@ -72,7 +73,7 @@ describe("Step 8 — reservation status transitions (integration)", () => {
       venueTableId: fx.venueTableAId,
       eventId: fx.eventOpenId,
       pax: 2,
-    });
+    }, "audit-actor-test");
     expect(first.ok).toBe(true);
     if (!first.ok) return;
 
@@ -80,7 +81,8 @@ describe("Step 8 — reservation status transitions (integration)", () => {
       fx.tenantId,
       first.reservation.id,
       "CANCELLED",
-      first.reservation.updatedAt
+      first.reservation.updatedAt,
+      "audit-actor-test"
     );
     expect(cancelled.ok).toBe(true);
     if (!cancelled.ok) return;
@@ -103,7 +105,7 @@ describe("Step 8 — reservation status transitions (integration)", () => {
       venueTableId: fx.venueTableAId,
       eventId: fx.eventOpenId,
       pax: 1,
-    });
+    }, "audit-actor-test");
     expect(second.ok).toBe(true);
   });
 
@@ -114,7 +116,7 @@ describe("Step 8 — reservation status transitions (integration)", () => {
       venueTableId: fx.venueTableAId,
       eventId: fx.eventOpenId,
       pax: 1,
-    });
+    }, "audit-actor-test");
     expect(created.ok).toBe(true);
     if (!created.ok) return;
 
@@ -122,7 +124,8 @@ describe("Step 8 — reservation status transitions (integration)", () => {
       fx.tenantId,
       created.reservation.id,
       "CANCELLED",
-      created.reservation.updatedAt
+      created.reservation.updatedAt,
+      "audit-actor-test"
     );
 
     const afterCancel = await tableReservationsRepo.getByIdAndTenantId(
@@ -136,7 +139,8 @@ describe("Step 8 — reservation status transitions (integration)", () => {
       fx.tenantId,
       created.reservation.id,
       "SEATED",
-      afterCancel.updatedAt
+      afterCancel.updatedAt,
+      "audit-actor-test"
     );
     expect(toSeated.ok).toBe(false);
     if (toSeated.ok) return;
@@ -146,7 +150,8 @@ describe("Step 8 — reservation status transitions (integration)", () => {
       fx.tenantId,
       created.reservation.id,
       "RESERVED",
-      afterCancel.updatedAt
+      afterCancel.updatedAt,
+      "audit-actor-test"
     );
     expect(toReserved.ok).toBe(false);
     if (toReserved.ok) return;
@@ -167,7 +172,7 @@ describe("Step 8 — reservation status transitions (integration)", () => {
       venueTableId: fx.venueTableAId,
       eventId: fx.eventOpenId,
       pax: 2,
-    });
+    }, "audit-actor-test");
     expect(active.ok).toBe(true);
     if (!active.ok) return;
 
@@ -175,7 +180,8 @@ describe("Step 8 — reservation status transitions (integration)", () => {
       fx.tenantId,
       active.reservation.id,
       "SEATED",
-      active.reservation.updatedAt
+      active.reservation.updatedAt,
+      "audit-actor-test"
     );
     expect(seated.ok).toBe(true);
     if (!seated.ok) return;
@@ -184,7 +190,7 @@ describe("Step 8 — reservation status transitions (integration)", () => {
       venueTableId: fx.venueTableAId,
       eventId: fx.eventOpenId,
       pax: 1,
-    });
+    }, "audit-actor-test");
     expect(dup.ok).toBe(false);
     if (dup.ok) return;
     expect(dup.code).toBe(VENUE_TABLE_ALREADY_HELD_CODE);

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import styles from "../account.module.css";
+import PushToggle from "./PushToggle";
 
 const STORAGE_KEY = "tavo-notifications-prefs";
 
@@ -161,6 +162,8 @@ export default function NotificheClient() {
           account e valgono su tutti i dispositivi.
         </p>
       </header>
+
+      <PushToggle />
 
       <section className={styles.card} aria-label="Categorie">
         <div className={styles.cardHead}>

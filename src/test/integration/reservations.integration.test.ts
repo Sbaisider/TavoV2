@@ -41,7 +41,7 @@ describe("reservations + live + location integrity (integration)", () => {
       eventId: fx.eventOpenId,
       guestName: "Guest",
       pax: 2,
-    });
+    }, "audit-actor-test");
 
     expect(result.ok).toBe(false);
     if (result.ok) return;
@@ -57,7 +57,7 @@ describe("reservations + live + location integrity (integration)", () => {
       eventId: fx.eventOpenId,
       guestName: "Happy",
       pax: 3,
-    });
+    }, "audit-actor-test");
 
     expect(created.ok).toBe(true);
     if (!created.ok) return;
@@ -86,7 +86,7 @@ describe("reservations + live + location integrity (integration)", () => {
       venueTableId: fx.venueTableAId,
       eventId: fx.eventOpenId,
       pax: 1,
-    });
+    }, "audit-actor-test");
     expect(created.ok).toBe(true);
 
     await moveVenueTableToLocation(fx.venueTableAId, fx.locationBId);
@@ -117,7 +117,7 @@ describe("reservations + live + location integrity (integration)", () => {
       venueTableId: fx.materializedVenueTableId,
       eventId: fx.eventOpenId,
       pax: 2,
-    });
+    }, "audit-actor-test");
     expect(created.ok).toBe(true);
 
     const liveBefore = await db

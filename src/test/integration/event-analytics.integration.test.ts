@@ -8,8 +8,20 @@ import { db } from "@/db";
 import * as schema from "@/db/schema";
 import * as eventOrdersService from "@/services/event-orders.service";
 import * as reservationsService from "@/services/reservations.service";
-import { compareClosedEvents, getEventAnalytics } from "@/services/event-analytics.service";
-import { seedTenantLocationsOpenEventAndVenueTables } from "./reservations-domain.fixtures";
+import {
+  compareClosedEvents,
+  getEventAnalytics,
+  getEventConsumptionStats,
+  getEventLiveSnapshot,
+  getEventOrdersStats,
+  getEventPrPerformance,
+  getEventTablePerformance,
+  getRangeAnalytics,
+} from "@/services/event-analytics.service";
+import {
+  seedTenantLocationsOpenEventAndVenueTables,
+  seedActiveMenuItem,
+} from "./reservations-domain.fixtures";
 
 const now = () => new Date().toISOString();
 
@@ -57,6 +69,7 @@ async function seedProductZoneStock(tenantId: string, locationId: string, priceC
     qtyReserved: 0,
     updatedAt: t,
   });
+  await seedActiveMenuItem(tenantId, productId, priceCents);
   return { productId, zoneId };
 }
 
@@ -79,7 +92,7 @@ describe("event analytics (integration)", () => {
       eventId: fx.eventOpenId,
       guestName: "Analytics A",
       pax: 3,
-    });
+    }, "audit-actor-test");
     expect(r1.ok).toBe(true);
     if (!r1.ok) return;
     const r2 = await reservationsService.createReservation(fx.tenantId, {
@@ -87,7 +100,7 @@ describe("event analytics (integration)", () => {
       eventId: fx.eventOpenId,
       guestName: "Analytics B",
       pax: 2,
-    });
+    }, "audit-actor-test");
     expect(r2.ok).toBe(true);
     if (!r2.ok) return;
     // Cancellata: insert diretto (il service blocca i tavoli cross-location e
@@ -216,6 +229,7 @@ describe("event analytics (integration)", () => {
       total: 3,
       active: 2,
       cancelled: 1,
+      noShow: 0,
       paxTotal: 9,
       paxActive: 5,
     });
@@ -256,7 +270,7 @@ describe("event analytics (integration)", () => {
       eventId: fx.eventOpenId,
       guestName: "Compare A",
       pax: 6,
-    });
+    }, "audit-actor-test");
     expect(r1.ok).toBe(true);
     if (!r1.ok) return;
     const d1 = await eventOrdersService.createOrGetDraftOrder({
@@ -303,5 +317,362 @@ describe("event analytics (integration)", () => {
     expect(rows[1]?.ordersDone).toBe(1);
     expect(rows[1]?.revenueCentsDone).toBe(20000);
     expect(rows[1]?.avgOrderCentsDone).toBe(20000);
+  });
+});
+
+// --- AN1..AN6: viste avanzate (sezione H, 2026-06-15) ---
+
+async function insertRawOrder(input: {
+  tenantId: string;
+  eventId: string;
+  userId: string;
+  status: "BOZZA" | "INVIATO" | "LETTO" | "TERMINATO" | "ANNULLATO";
+  totalCents?: number;
+  reservationId?: string | null;
+  orderType?: "TABLE" | "WALKIN";
+  zoneId?: string | null;
+  createdAt?: string;
+  statusChangedAt?: string | null;
+}): Promise<string> {
+  const id = crypto.randomUUID();
+  const t = input.createdAt ?? now();
+  await db.insert(schema.eventOrders).values({
+    id,
+    tenantId: input.tenantId,
+    eventId: input.eventId,
+    reservationId: input.reservationId ?? null,
+    orderType: input.orderType ?? (input.reservationId ? "TABLE" : "WALKIN"),
+    createdByUserId: input.userId,
+    sourceUi: "CAMBUSA_ORDINI_SERATA",
+    status: input.status,
+    zoneId: input.zoneId ?? null,
+    version: 1,
+    totalCents: input.totalCents ?? 0,
+    statusChangedAt: input.statusChangedAt ?? null,
+    statusChangedByUserId: null,
+    cancelledReason: null,
+    createdAt: t,
+    updatedAt: t,
+  });
+  return id;
+}
+
+async function insertRawReservationWithPr(input: {
+  tenantId: string;
+  eventId: string;
+  venueTableId: string;
+  pax: number;
+  prName: string | null;
+  status?: "RESERVED" | "SEATED" | "CANCELLED" | "NO_SHOW";
+}): Promise<string> {
+  const id = crypto.randomUUID();
+  const t = now();
+  await db.insert(schema.tableReservations).values({
+    id,
+    tenantId: input.tenantId,
+    eventId: input.eventId,
+    venueTableId: input.venueTableId,
+    guestName: "AN test",
+    pax: input.pax,
+    status: input.status ?? "RESERVED",
+    notes: null,
+    prName: input.prName,
+    createdAt: t,
+    updatedAt: t,
+  });
+  return id;
+}
+
+async function insertClosedEvent(input: {
+  tenantId: string;
+  locationId: string;
+  dateStart: string;
+}): Promise<string> {
+  const id = crypto.randomUUID();
+  await db.insert(schema.events).values({
+    id,
+    tenantId: input.tenantId,
+    formatId: null,
+    locationId: input.locationId,
+    name: `Serata ${input.dateStart.slice(0, 10)}`,
+    dateStart: input.dateStart,
+    dateEnd: input.dateStart,
+    status: "closed",
+    visibility: "PRIVATE",
+    currency: "EUR",
+    createdAt: now(),
+  });
+  return id;
+}
+
+describe("event analytics avanzate (integration)", () => {
+  beforeAll(() => {
+    const url = process.env.DATABASE_URL ?? "";
+    if (!url.includes("tavo-reservations-integration")) {
+      throw new Error("Expected DATABASE_URL from vitest-setup.");
+    }
+  });
+
+  it("AN1: live snapshot — tavoli, sedute, paganti, ingressi, ordini", async () => {
+    const fx = await seedTenantLocationsOpenEventAndVenueTables();
+    const userId = await seedUser();
+    const t = now();
+
+    // Tavolo A ACTIVE (5 persone, 3 paganti), tavolo A2 RESERVED.
+    await db.insert(schema.eventTableLive).values([
+      {
+        id: crypto.randomUUID(),
+        tenantId: fx.tenantId,
+        eventId: fx.eventOpenId,
+        venueTableId: fx.venueTableAId,
+        liveStatus: "ACTIVE",
+        peopleCount: 5,
+        payersCount: 3,
+        createdAt: t,
+        updatedAt: t,
+      },
+      {
+        id: crypto.randomUUID(),
+        tenantId: fx.tenantId,
+        eventId: fx.eventOpenId,
+        venueTableId: fx.venueTableA2Id,
+        liveStatus: "RESERVED",
+        peopleCount: 0,
+        payersCount: 0,
+        createdAt: t,
+        updatedAt: t,
+      },
+    ]);
+
+    // Lista PR con 1 ingresso registrato (CHECKED_IN pax 4) + 1 approvato (non entrato).
+    const prListId = crypto.randomUUID();
+    await db.insert(schema.prLists).values({
+      id: prListId,
+      tenantId: fx.tenantId,
+      locationId: fx.locationAId,
+      eventId: fx.eventOpenId,
+      name: "Lista AN1",
+      visibility: "PUBLIC",
+      createdAt: t,
+    });
+    await db.insert(schema.prListEntries).values([
+      {
+        id: crypto.randomUUID(),
+        tenantId: fx.tenantId,
+        eventId: fx.eventOpenId,
+        prListId,
+        userId: null,
+        guestName: "Entrato",
+        pax: 4,
+        status: "CHECKED_IN",
+        createdAt: t,
+      },
+      {
+        id: crypto.randomUUID(),
+        tenantId: fx.tenantId,
+        eventId: fx.eventOpenId,
+        prListId,
+        userId: null,
+        guestName: "Approvato",
+        pax: 2,
+        status: "APPROVED",
+        createdAt: t,
+      },
+    ]);
+
+    // Ordini: 1 terminato (10000), 1 inviato (5000), 1 bozza.
+    await insertRawOrder({ tenantId: fx.tenantId, eventId: fx.eventOpenId, userId, status: "TERMINATO", totalCents: 10000 });
+    await insertRawOrder({ tenantId: fx.tenantId, eventId: fx.eventOpenId, userId, status: "INVIATO", totalCents: 5000 });
+    await insertRawOrder({ tenantId: fx.tenantId, eventId: fx.eventOpenId, userId, status: "BOZZA" });
+
+    const live = await getEventLiveSnapshot(fx.tenantId, fx.eventOpenId);
+    // Sede A ha 2 tavoli attivi (A, A2); B è su un'altra sede → escluso.
+    expect(live.tables).toEqual({ total: 2, free: 0, reserved: 1, active: 1 });
+    expect(live.peopleSeated).toBe(5);
+    expect(live.payers).toBe(3);
+    expect(live.entrances).toEqual({ entries: 1, pax: 4 });
+    expect(live.orders.open).toBe(2); // INVIATO + BOZZA
+    expect(live.orders.done).toBe(1);
+    expect(live.orders.revenueCentsDone).toBe(10000);
+    expect(live.orders.revenueCentsInProgress).toBe(5000);
+    expect(typeof live.generatedAt).toBe("string");
+  });
+
+  it("AN2: performance PR — conversione lista + fatturato indotto per pr_name", async () => {
+    const fx = await seedTenantLocationsOpenEventAndVenueTables();
+    const userId = await seedUser();
+    const t = now();
+
+    const prListId = crypto.randomUUID();
+    await db.insert(schema.prLists).values({
+      id: prListId,
+      tenantId: fx.tenantId,
+      locationId: fx.locationAId,
+      eventId: fx.eventOpenId,
+      name: "Marco",
+      visibility: "PUBLIC",
+      createdAt: t,
+    });
+    await db.insert(schema.prListEntries).values([
+      { id: crypto.randomUUID(), tenantId: fx.tenantId, eventId: fx.eventOpenId, prListId, userId: null, guestName: "g1", pax: 2, status: "APPROVED", createdAt: t },
+      { id: crypto.randomUUID(), tenantId: fx.tenantId, eventId: fx.eventOpenId, prListId, userId: null, guestName: "g2", pax: 3, status: "CHECKED_IN", createdAt: t },
+      { id: crypto.randomUUID(), tenantId: fx.tenantId, eventId: fx.eventOpenId, prListId, userId: null, guestName: "g3", pax: 5, status: "REJECTED", createdAt: t },
+    ]);
+
+    // Prenotazione attribuita a Marco con ordine TERMINATO 8000 (fatturato indotto).
+    const resMarco = await insertRawReservationWithPr({ tenantId: fx.tenantId, eventId: fx.eventOpenId, venueTableId: fx.venueTableAId, pax: 4, prName: "Marco" });
+    await insertRawOrder({ tenantId: fx.tenantId, eventId: fx.eventOpenId, userId, status: "TERMINATO", totalCents: 8000, reservationId: resMarco });
+    // Anna: solo prenotazione, nessuna lista, nessun ordine.
+    await insertRawReservationWithPr({ tenantId: fx.tenantId, eventId: fx.eventOpenId, venueTableId: fx.venueTableA2Id, pax: 2, prName: "Anna" });
+
+    const rows = await getEventPrPerformance(fx.tenantId, fx.eventOpenId);
+    expect(rows.length).toBe(2);
+    // Ordinati per ricavo indotto desc → Marco prima.
+    const marco = rows[0]!;
+    expect(marco.prName).toBe("Marco");
+    expect(marco.prListId).toBe(prListId);
+    expect(marco.invitedEntries).toBe(2);
+    expect(marco.invitedPax).toBe(5);
+    expect(marco.presentEntries).toBe(1);
+    expect(marco.presentPax).toBe(3);
+    expect(marco.conversionPct).toBe(60);
+    expect(marco.reservations).toBe(1);
+    expect(marco.reservationPax).toBe(4);
+    expect(marco.ordersDone).toBe(1);
+    expect(marco.revenueCentsDone).toBe(8000);
+
+    const anna = rows[1]!;
+    expect(anna.prName).toBe("Anna");
+    expect(anna.prListId).toBeNull();
+    expect(anna.invitedPax).toBe(0);
+    expect(anna.conversionPct).toBeNull();
+    expect(anna.reservations).toBe(1);
+    expect(anna.revenueCentsDone).toBe(0);
+  });
+
+  it("AN3: performance tavoli — occupazione, top performer, slot vuoti", async () => {
+    const fx = await seedTenantLocationsOpenEventAndVenueTables();
+    const userId = await seedUser();
+
+    // A: prenotazione attiva pax 4 + ordine terminato 12000. A2: solo cancellata.
+    const resA = await insertRawReservationWithPr({ tenantId: fx.tenantId, eventId: fx.eventOpenId, venueTableId: fx.venueTableAId, pax: 4, prName: null, status: "RESERVED" });
+    await insertRawReservationWithPr({ tenantId: fx.tenantId, eventId: fx.eventOpenId, venueTableId: fx.venueTableA2Id, pax: 6, prName: null, status: "CANCELLED" });
+    await insertRawOrder({ tenantId: fx.tenantId, eventId: fx.eventOpenId, userId, status: "TERMINATO", totalCents: 12000, reservationId: resA });
+
+    const perf = await getEventTablePerformance(fx.tenantId, fx.eventOpenId);
+    expect(perf.totalTables).toBe(2); // A, A2 (B è su altra sede)
+    expect(perf.reservedTables).toBe(1);
+    expect(perf.occupancyPct).toBe(50);
+    expect(perf.tables.length).toBe(2);
+    const top = perf.tables[0]!;
+    expect(top.code).toBe("T-A");
+    expect(top.reservationsActive).toBe(1);
+    expect(top.paxActive).toBe(4);
+    expect(top.ordersDone).toBe(1);
+    expect(top.revenueCentsDone).toBe(12000);
+    expect(perf.emptyTables.map((t) => t.code)).toEqual(["T-A2"]);
+  });
+
+  it("AN4: stats ordini — tempo medio evasione, volumi per ora, % cancellazioni", async () => {
+    const fx = await seedTenantLocationsOpenEventAndVenueTables();
+    const userId = await seedUser();
+
+    // 2 terminati (120s e 60s), 1 annullato. Volumi: ora 22 → 2 ordini, ora 23 → 1.
+    await insertRawOrder({
+      tenantId: fx.tenantId, eventId: fx.eventOpenId, userId, status: "TERMINATO", totalCents: 10000,
+      createdAt: "2026-06-15T22:00:00.000Z", statusChangedAt: "2026-06-15T22:02:00.000Z",
+    });
+    await insertRawOrder({
+      tenantId: fx.tenantId, eventId: fx.eventOpenId, userId, status: "TERMINATO", totalCents: 5000,
+      createdAt: "2026-06-15T22:30:00.000Z", statusChangedAt: "2026-06-15T22:31:00.000Z",
+    });
+    await insertRawOrder({
+      tenantId: fx.tenantId, eventId: fx.eventOpenId, userId, status: "ANNULLATO",
+      createdAt: "2026-06-15T23:00:00.000Z",
+    });
+
+    const stats = await getEventOrdersStats(fx.tenantId, fx.eventOpenId);
+    expect(stats.total).toBe(3);
+    expect(stats.done).toBe(2);
+    expect(stats.cancelled).toBe(1);
+    expect(stats.cancellationPct).toBe(33);
+    expect(stats.avgFulfillmentSeconds).toBe(90); // (120 + 60) / 2
+    expect(stats.byHour).toEqual([
+      { hour: "22", orders: 2, ordersDone: 2, revenueCentsDone: 15000 },
+      { hour: "23", orders: 1, ordersDone: 0, revenueCentsDone: 0 },
+    ]);
+  });
+
+  it("AN5: consumi serata da stock_movements ORDER_CONSUMED, scopati all'evento", async () => {
+    const fx = await seedTenantLocationsOpenEventAndVenueTables();
+    const userId = await seedUser();
+    const a = await seedProductZoneStock(fx.tenantId, fx.locationAId, 8000);
+    const b = await seedProductZoneStock(fx.tenantId, fx.locationAId, 4000);
+    const t = now();
+
+    const orderId = await insertRawOrder({ tenantId: fx.tenantId, eventId: fx.eventOpenId, userId, status: "TERMINATO", totalCents: 0, zoneId: a.zoneId });
+
+    const mv = (productId: string, fromZoneId: string, quantity: number, sourceId: string) => ({
+      id: crypto.randomUUID(),
+      tenantId: fx.tenantId,
+      type: "ORDER_CONSUMED" as const,
+      productId,
+      fromZoneId,
+      toZoneId: null,
+      quantity,
+      reason: null,
+      note: null,
+      sourceType: "event_order" as const,
+      sourceId,
+      actorUserId: userId,
+      createdAt: t,
+    });
+    await db.insert(schema.stockMovements).values([
+      mv(a.productId, a.zoneId, 3, orderId),
+      mv(b.productId, b.zoneId, 2, orderId),
+      mv(a.productId, a.zoneId, 1, orderId),
+    ]);
+
+    // Movimento di un'ALTRA serata: non deve essere conteggiato.
+    const otherEvent = await insertClosedEvent({ tenantId: fx.tenantId, locationId: fx.locationAId, dateStart: "2025-01-01T22:00:00.000Z" });
+    const otherOrder = await insertRawOrder({ tenantId: fx.tenantId, eventId: otherEvent, userId, status: "TERMINATO", zoneId: a.zoneId });
+    await db.insert(schema.stockMovements).values(mv(a.productId, a.zoneId, 50, otherOrder));
+
+    const stats = await getEventConsumptionStats(fx.tenantId, fx.eventOpenId);
+    expect(stats.totalQuantity).toBe(6); // 3 + 2 + 1, l'altra serata esclusa
+    const prodA = stats.byProduct.find((p) => p.productId === a.productId);
+    const prodB = stats.byProduct.find((p) => p.productId === b.productId);
+    expect(prodA?.quantity).toBe(4);
+    expect(prodB?.quantity).toBe(2);
+    const zoneA = stats.byZone.find((z) => z.zoneId === a.zoneId);
+    const zoneB = stats.byZone.find((z) => z.zoneId === b.zoneId);
+    expect(zoneA).toMatchObject({ quantity: 4, distinctProducts: 1 });
+    expect(zoneB).toMatchObject({ quantity: 2, distinctProducts: 1 });
+  });
+
+  it("AN6: getRangeAnalytics aggrega le serate nell'intervallo, esclude le altre", async () => {
+    const fx = await seedTenantLocationsOpenEventAndVenueTables();
+    const userId = await seedUser();
+
+    const ea = await insertClosedEvent({ tenantId: fx.tenantId, locationId: fx.locationAId, dateStart: "2026-03-10T22:00:00.000Z" });
+    const eb = await insertClosedEvent({ tenantId: fx.tenantId, locationId: fx.locationAId, dateStart: "2026-03-20T22:00:00.000Z" });
+    const ec = await insertClosedEvent({ tenantId: fx.tenantId, locationId: fx.locationAId, dateStart: "2026-09-01T22:00:00.000Z" });
+
+    await insertRawOrder({ tenantId: fx.tenantId, eventId: ea, userId, status: "TERMINATO", totalCents: 10000 });
+    await insertRawOrder({ tenantId: fx.tenantId, eventId: eb, userId, status: "TERMINATO", totalCents: 5000 });
+    await insertRawOrder({ tenantId: fx.tenantId, eventId: eb, userId, status: "BOZZA", totalCents: 999 });
+    await insertRawOrder({ tenantId: fx.tenantId, eventId: ec, userId, status: "TERMINATO", totalCents: 99999 });
+
+    const range = await getRangeAnalytics(fx.tenantId, "2026-03-01", "2026-03-31");
+    expect(range.eventCount).toBe(2); // EA, EB (EC fuori intervallo, serata aperta fixture su 'now')
+    expect(range.analytics.orders.total).toBe(3); // 2 terminati + 1 bozza di EA/EB
+    expect(range.analytics.orders.revenueCentsDone).toBe(15000);
+    expect(range.analytics.orders.byStatus["TERMINATO"]).toBe(2);
+
+    // Intervallo vuoto → tutti zeri.
+    const empty = await getRangeAnalytics(fx.tenantId, "2000-01-01", "2000-12-31");
+    expect(empty.eventCount).toBe(0);
+    expect(empty.analytics.orders.total).toBe(0);
+    expect(empty.analytics.orders.revenueCentsDone).toBe(0);
   });
 });

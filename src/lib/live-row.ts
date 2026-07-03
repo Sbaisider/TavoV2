@@ -25,7 +25,7 @@ export type LiveRow = {
   /** Da `table_reservations.zone` quando la prenotazione operativa esiste. */
   zone?: string | null;
   /** Da `table_reservations.status` quando `reservationId` è valorizzato (sincronizza stato con UI live). */
-  reservationStatus?: "RESERVED" | "SEATED" | "CANCELLED" | null;
+  reservationStatus?: "RESERVED" | "SEATED" | "CANCELLED" | "NO_SHOW" | null;
   /** Da `table_reservations.updated_at` per PATCH prenotazione con guard ottimistica (Task 5.4). */
   reservationUpdatedAt?: string | null;
   /** Da `table_reservations` quando la prenotazione operativa esiste (pannello piantina / pagamenti per pax). */

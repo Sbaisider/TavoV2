@@ -5,7 +5,7 @@
 
 import { db } from "@/db";
 import * as schema from "@/db/schema";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 
 const now = () => new Date().toISOString();
 
@@ -296,7 +296,7 @@ export async function insertRawReservation(input: {
 
 export async function setReservationStatus(
   reservationId: string,
-  status: "RESERVED" | "SEATED" | "CANCELLED"
+  status: "RESERVED" | "SEATED" | "CANCELLED" | "NO_SHOW"
 ): Promise<void> {
   await db
     .update(schema.tableReservations)
@@ -306,4 +306,54 @@ export async function setReservationStatus(
 
 export async function deleteReservationById(id: string): Promise<void> {
   await db.delete(schema.tableReservations).where(eq(schema.tableReservations.id, id));
+}
+
+/**
+ * M1 (2026-06-13): `addOrderItem` snapshotta il prezzo da `menu_items.price_cents`
+ * del menù attivo (non più `products.default_price_cents`) e rifiuta prodotti fuori
+ * menù (`NO_ACTIVE_MENU` / `MENU_ITEM_NOT_FOUND`). I test che aggiungono righe devono
+ * quindi avere un menù attivo con la voce del prodotto.
+ *
+ * Idempotente sul menù attivo del tenant (find-or-create): più prodotti finiscono
+ * nello stesso menù, rispettando il vincolo "1 solo menù attivo per tenant".
+ * Passa `priceCents = product.defaultPriceCents` per mantenere invariati i totali attesi.
+ */
+export async function seedActiveMenuItem(
+  tenantId: string,
+  productId: string,
+  priceCents: number,
+  isVisible = true
+): Promise<{ menuId: string; menuItemId: string }> {
+  const t = now();
+  const existing = await db
+    .select({ id: schema.menus.id })
+    .from(schema.menus)
+    .where(and(eq(schema.menus.tenantId, tenantId), eq(schema.menus.isActive, true)))
+    .limit(1);
+  let menuId = existing[0]?.id;
+  if (!menuId) {
+    menuId = crypto.randomUUID();
+    await db.insert(schema.menus).values({
+      id: menuId,
+      tenantId,
+      name: "Menù integration",
+      isActive: true,
+      sortOrder: 0,
+      createdAt: t,
+      updatedAt: t,
+    });
+  }
+  const menuItemId = crypto.randomUUID();
+  await db.insert(schema.menuItems).values({
+    id: menuItemId,
+    tenantId,
+    menuId,
+    productId,
+    priceCents,
+    sortOrder: 0,
+    isVisible,
+    createdAt: t,
+    updatedAt: t,
+  });
+  return { menuId, menuItemId };
 }

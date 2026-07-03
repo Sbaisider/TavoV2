@@ -25,7 +25,11 @@ export default async function ClubSlugLayout({ children, params }: Props) {
   if (!ctx) redirect("/app");
 
   return (
-    <ClubCollapsibleShell clubSlug={clubSlug} clubName={tenant.name}>
+    <ClubCollapsibleShell
+      clubSlug={clubSlug}
+      clubName={tenant.name}
+      isPinOperator={session.via === "pin"}
+    >
       {children}
     </ClubCollapsibleShell>
   );

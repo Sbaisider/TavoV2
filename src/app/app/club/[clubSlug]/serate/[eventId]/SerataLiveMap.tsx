@@ -34,6 +34,15 @@ type Props = {
   serataIsOpen: boolean;
 };
 
+function liveMapErrorMessage(err: unknown, fallback: string): string {
+  if (typeof err === "object" && err !== null && "message" in err) {
+    const m = (err as { message?: unknown }).message;
+    if (typeof m === "string" && m) return m;
+  }
+  if (typeof err === "string" && err) return err;
+  return fallback;
+}
+
 function mapApiRecordToModalPayload(r: Record<string, unknown>): UnifiedVenueReservationPayload {
   const integ = r.integrityState;
   const updatedAt =
@@ -85,6 +94,48 @@ export function SerataLiveMap({
   const [venueReservationsFull, setVenueReservationsFull] =
     useState<UnifiedVenueReservationPayload[]>(initialVenueReservationsFull);
   const [pauseLivePolling, setPauseLivePolling] = useState(false);
+  const [showAddExtra, setShowAddExtra] = useState(false);
+  const [extraName, setExtraName] = useState("");
+  const [extraCapacity, setExtraCapacity] = useState("");
+  const [extraZone, setExtraZone] = useState("");
+  const [addingExtra, setAddingExtra] = useState(false);
+  const [addExtraError, setAddExtraError] = useState<string | null>(null);
+
+  async function handleCreateExtraTable(e: React.FormEvent) {
+    e.preventDefault();
+    if (!extraName.trim()) return;
+    setAddExtraError(null);
+    setAddingExtra(true);
+    try {
+      const capNum = extraCapacity.trim() === "" ? null : Number(extraCapacity);
+      const res = await fetch(`/api/club/${encodeURIComponent(clubSlug)}/live-tables`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          eventId,
+          name: extraName.trim(),
+          ...(capNum != null && Number.isFinite(capNum) ? { capacity: Math.max(0, Math.round(capNum)) } : {}),
+          zone: extraZone.trim() || null,
+        }),
+        credentials: "same-origin",
+      });
+      const data = await res.json();
+      if (data?.ok) {
+        setExtraName("");
+        setExtraCapacity("");
+        setExtraZone("");
+        setShowAddExtra(false);
+        router.refresh();
+        window.dispatchEvent(
+          new CustomEvent<SerataSyncDetail>(SERATA_LIVE_SYNC, { detail: { eventId } })
+        );
+        return;
+      }
+      setAddExtraError(liveMapErrorMessage(data?.error, "Creazione tavolo extra non riuscita"));
+    } finally {
+      setAddingExtra(false);
+    }
+  }
 
   useEffect(() => {
     setLiveRows(initialLiveRows);
@@ -245,9 +296,115 @@ export function SerataLiveMap({
           );
         })() : null}
         <section style={{ marginTop: "var(--space-8)" }} aria-labelledby="serata-piantina-heading">
-          <h2 id="serata-piantina-heading" className={styles.cardTitle} style={{ marginBottom: "var(--space-4)", fontSize: "1.1rem" }}>
-            Piantina serata
-          </h2>
+          <div
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: "var(--space-3)",
+              marginBottom: "var(--space-4)",
+            }}
+          >
+            <h2 id="serata-piantina-heading" className={styles.cardTitle} style={{ margin: 0, fontSize: "1.1rem" }}>
+              Piantina serata
+            </h2>
+            {canEditLive ? (
+              <button
+                type="button"
+                className={styles.pageCta}
+                onClick={() => setShowAddExtra((v) => !v)}
+                aria-expanded={showAddExtra}
+              >
+                <span aria-hidden style={{ fontSize: 16, lineHeight: 1, fontWeight: 700 }}>
+                  {showAddExtra ? "−" : "＋"}
+                </span>
+                <span>{showAddExtra ? "Annulla" : "Tavolo extra"}</span>
+              </button>
+            ) : null}
+          </div>
+          {showAddExtra && canEditLive ? (
+            <form
+              onSubmit={handleCreateExtraTable}
+              className={styles.formStack}
+              style={{
+                maxWidth: "28rem",
+                marginBottom: "var(--space-5)",
+                padding: "var(--space-4)",
+                border: "1px solid var(--line)",
+                borderRadius: "var(--r-m)",
+                background: "var(--surface)",
+              }}
+            >
+              <p style={{ margin: 0, color: "var(--muted)", fontSize: 13 }}>
+                Tavolo aggiuntivo solo per questa serata (non entra nel catalogo). Comparirà fra i tavoli extra da
+                posizionare sulla mappa.
+              </p>
+              <div className={styles.field}>
+                <label className={styles.fieldLabel} htmlFor="extra-table-name">
+                  Nome / etichetta
+                </label>
+                <input
+                  id="extra-table-name"
+                  className={styles.fieldInput}
+                  value={extraName}
+                  onChange={(e) => setExtraName(e.target.value)}
+                  placeholder="es. Extra 1"
+                  required
+                  autoFocus
+                />
+              </div>
+              <div className={styles.field}>
+                <label className={styles.fieldLabel} htmlFor="extra-table-capacity">
+                  Capienza (opzionale)
+                </label>
+                <input
+                  id="extra-table-capacity"
+                  className={styles.fieldInput}
+                  type="number"
+                  min={0}
+                  inputMode="numeric"
+                  value={extraCapacity}
+                  onChange={(e) => setExtraCapacity(e.target.value)}
+                  placeholder="es. 6"
+                />
+              </div>
+              <div className={styles.field}>
+                <label className={styles.fieldLabel} htmlFor="extra-table-zone">
+                  Zona (opzionale)
+                </label>
+                <input
+                  id="extra-table-zone"
+                  className={styles.fieldInput}
+                  value={extraZone}
+                  onChange={(e) => setExtraZone(e.target.value)}
+                  placeholder="es. Privé"
+                />
+              </div>
+              {addExtraError && (
+                <p style={{ color: "#f8b4b4", fontSize: 13, margin: 0 }}>{addExtraError}</p>
+              )}
+              <div style={{ display: "flex", gap: "var(--space-2)" }}>
+                <button type="submit" className={styles.pageCta} disabled={addingExtra}>
+                  {addingExtra ? "…" : "Crea tavolo extra"}
+                </button>
+                <button
+                  type="button"
+                  className={styles.btnGhost}
+                  onClick={() => {
+                    setShowAddExtra(false);
+                    setExtraName("");
+                    setExtraCapacity("");
+                    setExtraZone("");
+                    setAddExtraError(null);
+                  }}
+                  disabled={addingExtra}
+                >
+                  Annulla
+                </button>
+              </div>
+            </form>
+          ) : null}
           <LiveFloorplanView
             clubSlug={clubSlug}
             eventId={eventId}

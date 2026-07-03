@@ -3,9 +3,11 @@ import { jsonSuccess, jsonErrorStructured } from "@/lib/api-response";
 import { getOrCreateRequestId } from "@/lib/request-id";
 import { requireAuth } from "@/lib/auth";
 import { requireMembership } from "@/lib/rbac";
+import { guardOrderInScope } from "@/lib/club-scope-guard";
 import * as tenantsRepo from "@/repos/tenants.repo";
 import * as eventOrdersService from "@/services/event-orders.service";
 import { getHttpStatusForEventOrderErrorCode } from "@/services/event-orders.service";
+import { publishSerataSync } from "@/lib/serata-sync-bus";
 
 /**
  * POST /api/club/[clubSlug]/event-orders/[orderId]/cancel
@@ -45,6 +47,10 @@ export async function POST(
     );
   }
 
+  // SC2: a LIMITED member cannot act on an order outside its location scope.
+  const scopeErr = await guardOrderInScope(ctx.membership.scope, tenant.id, orderId, requestId);
+  if (scopeErr) return scopeErr;
+
   let body: unknown;
   try {
     body = await request.json();
@@ -76,6 +82,10 @@ export async function POST(
     const status = getHttpStatusForEventOrderErrorCode(result.code);
     return NextResponse.json(jsonErrorStructured(result.code, result.message, requestId), { status });
   }
+
+  // Realtime (D.11): → ANNULLATO (o DELETE bozza vuota). La riga sparisce/aggiorna
+  // stato live nelle viste Ordini serata e Serate degli altri client.
+  publishSerataSync(tenant.id, result.eventId, ["orders"]);
 
   return NextResponse.json(jsonSuccess({ newVersion: result.newVersion }, requestId));
 }

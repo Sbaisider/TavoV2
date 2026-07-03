@@ -3,6 +3,7 @@ import { jsonSuccess, jsonErrorStructured } from "@/lib/api-response";
 import { getOrCreateRequestId } from "@/lib/request-id";
 import { requireAuth } from "@/lib/auth";
 import { requireMembership } from "@/lib/rbac";
+import { isEventInScope } from "@/lib/club-scope-guard";
 import * as tenantsRepo from "@/repos/tenants.repo";
 import * as eventOrdersService from "@/services/event-orders.service";
 
@@ -46,6 +47,11 @@ export async function GET(
   }
 
   const reservationId = request.nextUrl.searchParams.get("reservationId")?.trim() || undefined;
+
+  // SC2 (D3): a LIMITED member out of the event's location scope sees an empty order list.
+  if (!(await isEventInScope(ctx.membership.scope, tenant.id, eventId))) {
+    return NextResponse.json(jsonSuccess({ orders: [] }, requestId));
+  }
 
   const rows = await eventOrdersService.listOrdersForEvent(tenant.id, eventId, {
     reservationId,

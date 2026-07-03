@@ -1,4 +1,7 @@
+import { randomUUID } from "crypto";
+import { db } from "@/db";
 import * as menusRepo from "@/repos/menus.repo";
+import { auditLog } from "@/db/schema";
 import type { Menu } from "@/db/schema";
 
 export const MENU_ERROR_CODES = {
@@ -49,6 +52,30 @@ function validateDescription(value: unknown): { ok: true; value: string | null }
   return { ok: true, value: trimmed };
 }
 
+/** Audit best-effort (async, fuori transazione): non blocca mai il chiamante. */
+async function recordMenuAudit(
+  tenantId: string,
+  actorUserId: string,
+  action: string,
+  entityId: string,
+  meta: Record<string, unknown>
+): Promise<void> {
+  try {
+    await db.insert(auditLog).values({
+      id: randomUUID(),
+      tenantId,
+      actorUserId,
+      action,
+      entityType: "menu",
+      entityId,
+      metaJson: JSON.stringify(meta),
+      createdAt: new Date().toISOString(),
+    });
+  } catch (err) {
+    console.warn(`[auditLog] ${action} failed (best-effort)`, err);
+  }
+}
+
 export async function listMenus(
   tenantId: string,
   opts: { includeArchived?: boolean } = {}
@@ -62,7 +89,8 @@ export async function getActiveMenu(tenantId: string): Promise<Menu | null> {
 
 export async function createMenu(
   tenantId: string,
-  payload: { name: string; description?: string | null }
+  payload: { name: string; description?: string | null },
+  actorUserId: string
 ): Promise<{ ok: true; data: Menu } | { ok: false; code: MenuErrorCode; message: string }> {
   const nameV = validateName(payload.name);
   if (!nameV.ok) return { ok: false, code: MENU_ERROR_CODES.BAD_REQUEST, message: nameV.message };
@@ -90,6 +118,10 @@ export async function createMenu(
   });
   const created = await menusRepo.getByIdAndTenant(id, tenantId);
   if (!created) return { ok: false, code: MENU_ERROR_CODES.NOT_FOUND, message: "Menù non recuperabile dopo creazione" };
+  await recordMenuAudit(tenantId, actorUserId, "menu.created", created.id, {
+    name: created.name,
+    description: created.description,
+  });
   return { ok: true, data: created };
 }
 
@@ -133,7 +165,8 @@ export async function updateMenu(
  */
 export async function activateMenu(
   tenantId: string,
-  id: string
+  id: string,
+  actorUserId: string
 ): Promise<{ ok: true; data: Menu } | { ok: false; code: MenuErrorCode; message: string }> {
   const existing = await menusRepo.getByIdAndTenant(id, tenantId);
   if (!existing) return { ok: false, code: MENU_ERROR_CODES.NOT_FOUND, message: "Menù non trovato" };
@@ -149,6 +182,7 @@ export async function activateMenu(
   }
   const updated = await menusRepo.getByIdAndTenant(id, tenantId);
   if (!updated) return { ok: false, code: MENU_ERROR_CODES.NOT_FOUND, message: "Menù non recuperabile dopo attivazione" };
+  await recordMenuAudit(tenantId, actorUserId, "menu.activated", id, { name: existing.name });
   return { ok: true, data: updated };
 }
 
@@ -158,7 +192,8 @@ export async function activateMenu(
  */
 export async function deactivateMenu(
   tenantId: string,
-  id: string
+  id: string,
+  actorUserId: string
 ): Promise<{ ok: true; data: Menu } | { ok: false; code: MenuErrorCode; message: string }> {
   const existing = await menusRepo.getByIdAndTenant(id, tenantId);
   if (!existing) return { ok: false, code: MENU_ERROR_CODES.NOT_FOUND, message: "Menù non trovato" };
@@ -167,6 +202,7 @@ export async function deactivateMenu(
   await menusRepo.deactivateMenu(id, tenantId, now);
   const updated = await menusRepo.getByIdAndTenant(id, tenantId);
   if (!updated) return { ok: false, code: MENU_ERROR_CODES.NOT_FOUND, message: "Menù non recuperabile" };
+  await recordMenuAudit(tenantId, actorUserId, "menu.deactivated", id, { name: existing.name });
   return { ok: true, data: updated };
 }
 
@@ -177,7 +213,8 @@ export async function deactivateMenu(
  */
 export async function archiveMenu(
   tenantId: string,
-  id: string
+  id: string,
+  actorUserId: string
 ): Promise<{ ok: true; data: Menu } | { ok: false; code: MenuErrorCode; message: string }> {
   const existing = await menusRepo.getByIdAndTenant(id, tenantId);
   if (!existing) return { ok: false, code: MENU_ERROR_CODES.NOT_FOUND, message: "Menù non trovato" };
@@ -193,6 +230,7 @@ export async function archiveMenu(
   await menusRepo.setArchived(id, tenantId, now, now);
   const updated = await menusRepo.getByIdAndTenant(id, tenantId);
   if (!updated) return { ok: false, code: MENU_ERROR_CODES.NOT_FOUND, message: "Menù non recuperabile dopo archive" };
+  await recordMenuAudit(tenantId, actorUserId, "menu.archived", id, { name: existing.name });
   return { ok: true, data: updated };
 }
 

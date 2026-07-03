@@ -30,14 +30,14 @@ describe("Step 7 — operational hold conflict (integration)", () => {
       venueTableId: fx.venueTableAId,
       eventId: fx.eventOpenId,
       pax: 1,
-    });
+    }, "audit-actor-test");
     expect(first.ok).toBe(true);
 
     const second = await reservationsService.createReservation(fx.tenantId, {
       venueTableId: fx.venueTableAId,
       eventId: fx.eventOpenId,
       pax: 2,
-    });
+    }, "audit-actor-test");
     expect(second.ok).toBe(false);
     if (second.ok) return;
     expect(second.code).toBe(VENUE_TABLE_ALREADY_HELD_CODE);
@@ -52,7 +52,7 @@ describe("Step 7 — operational hold conflict (integration)", () => {
       venueTableId: fx.venueTableAId,
       eventId: fx.eventOpenId,
       pax: 1,
-    });
+    }, "audit-actor-test");
     expect(first.ok).toBe(true);
     if (!first.ok) return;
 
@@ -62,7 +62,7 @@ describe("Step 7 — operational hold conflict (integration)", () => {
       venueTableId: fx.venueTableAId,
       eventId: fx.eventOpenId,
       pax: 2,
-    });
+    }, "audit-actor-test");
     expect(second.ok).toBe(true);
   });
 
@@ -73,7 +73,7 @@ describe("Step 7 — operational hold conflict (integration)", () => {
       venueTableId: fx.venueTableAId,
       eventId: fx.eventOpenId,
       pax: 1,
-    });
+    }, "audit-actor-test");
     expect(first.ok).toBe(true);
     if (!first.ok) return;
 
@@ -93,7 +93,7 @@ describe("Step 7 — operational hold conflict (integration)", () => {
       venueTableId: fx.venueTableAId,
       eventId: fx.eventOpenId,
       pax: 2,
-    });
+    }, "audit-actor-test");
     expect(second.ok).toBe(true);
   });
 
@@ -104,12 +104,12 @@ describe("Step 7 — operational hold conflict (integration)", () => {
       venueTableId: fx.venueTableAId,
       eventId: fx.eventOpenId,
       pax: 1,
-    });
+    }, "audit-actor-test");
     const onB = await reservationsService.createReservation(fx.tenantId, {
       venueTableId: fx.venueTableA2Id,
       eventId: fx.eventOpenId,
       pax: 1,
-    });
+    }, "audit-actor-test");
     expect(onA.ok).toBe(true);
     expect(onB.ok).toBe(true);
 
@@ -129,7 +129,7 @@ describe("Step 7 — operational hold conflict (integration)", () => {
       venueTableId: fx2.venueTableAId,
       eventId: fx2.eventOpenId,
       pax: 1,
-    });
+    }, "audit-actor-test");
     expect(onOpenOtherEvent.ok).toBe(true);
   });
 });

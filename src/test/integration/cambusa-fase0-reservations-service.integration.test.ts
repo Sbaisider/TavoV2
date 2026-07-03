@@ -16,7 +16,7 @@ describe("Fase 0 — integrazione leggera service prenotazioni + mapper", () => 
   });
 
   it("deleteReservation su id inesistente → RESERVATION_NOT_FOUND e mapper 404", async () => {
-    const result = await reservationsService.deleteReservation("tenant-nonexistent-xx", "res-nonexistent-xx");
+    const result = await reservationsService.deleteReservation("tenant-nonexistent-xx", "res-nonexistent-xx", "audit-actor-test");
     expect(result.ok).toBe(false);
     if (!result.ok) {
       expect(result.code).toBe(reservationsService.RESERVATION_NOT_FOUND_CODE);

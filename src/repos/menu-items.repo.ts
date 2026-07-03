@@ -48,7 +48,10 @@ export async function listByMenuId(menuId: string): Promise<MenuItemWithProduct[
     .from(menuItems)
     .innerJoin(products, eq(menuItems.productId, products.id))
     .where(eq(menuItems.menuId, menuId))
-    .orderBy(asc(products.sortOrder), asc(products.name));
+    // ME-B: ordine personalizzato per-menù (menu_items.sort_order), poi nome come tie-break.
+    // Le voci nascono con sort_order = product.sort_order (vedi addMenuItem), quindi il
+    // default resta l'ordine catalogo finché l'utente non riordina dalla Pagina Menù.
+    .orderBy(asc(menuItems.sortOrder), asc(products.name));
 }
 
 /** Trova la voce per (menu, product) — usata per duplicate check. */
@@ -106,6 +109,61 @@ export async function deleteMenuItem(id: string, tenantId: string): Promise<void
 }
 
 /**
+ * ME-A: aggiorna in blocco i prezzi di più voci dello stesso menù in un'unica
+ * transazione (better-sqlite3 sync → tutto o niente). Ogni UPDATE è scoped a
+ * (id, tenant_id, menu_id) per non toccare voci di altri menù/tenant anche se
+ * un id estraneo si infila nel payload. Ritorna il numero di righe aggiornate.
+ */
+export async function bulkUpdatePrices(
+  tenantId: string,
+  menuId: string,
+  updates: Array<{ id: string; priceCents: number }>,
+  updatedAt: string
+): Promise<number> {
+  if (updates.length === 0) return 0;
+  const { sqliteDb } = await import("@/db");
+  const stmt = sqliteDb.prepare(
+    `UPDATE menu_items SET price_cents = ?, updated_at = ?
+     WHERE id = ? AND tenant_id = ? AND menu_id = ?`
+  );
+  return sqliteDb.transaction(() => {
+    let n = 0;
+    for (const u of updates) {
+      const res = stmt.run(u.priceCents, updatedAt, u.id, tenantId, menuId);
+      n += res.changes;
+    }
+    return n;
+  })();
+}
+
+/**
+ * ME-B: persiste l'ordine delle voci assegnando sort_order = indice nell'array.
+ * Sync transaction; ogni UPDATE scoped a (id, tenant_id, menu_id). Ritorna il
+ * numero di righe aggiornate (== orderedIds.length se tutti appartengono al menù).
+ */
+export async function reorderMenuItems(
+  tenantId: string,
+  menuId: string,
+  orderedIds: string[],
+  updatedAt: string
+): Promise<number> {
+  if (orderedIds.length === 0) return 0;
+  const { sqliteDb } = await import("@/db");
+  const stmt = sqliteDb.prepare(
+    `UPDATE menu_items SET sort_order = ?, updated_at = ?
+     WHERE id = ? AND tenant_id = ? AND menu_id = ?`
+  );
+  return sqliteDb.transaction(() => {
+    let n = 0;
+    for (let i = 0; i < orderedIds.length; i++) {
+      const res = stmt.run(i, updatedAt, orderedIds[i], tenantId, menuId);
+      n += res.changes;
+    }
+    return n;
+  })();
+}
+
+/**
  * List voci del menù JOINate con stock per una zona specifica (composer ordini).
  * Ritorna SOLO le voci visibili (is_visible=1) + prodotto attivo, con la stock row
  * della zona (può essere zero o assente). Filtro available > 0 si fa lato chiamante
@@ -152,7 +210,7 @@ export async function listByMenuWithZoneStock(
       WHERE mi.menu_id = ?
         AND mi.is_visible = 1
         AND p.active = 1
-      ORDER BY p.sort_order ASC, p.name ASC
+      ORDER BY mi.sort_order ASC, p.name ASC
     `
     )
     .all(zoneId, menuId) as Array<{

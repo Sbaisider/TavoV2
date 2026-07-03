@@ -14,7 +14,10 @@ import { db } from "@/db";
 import * as schema from "@/db/schema";
 import * as eventOrdersService from "@/services/event-orders.service";
 import * as reservationsService from "@/services/reservations.service";
-import { seedTenantLocationsOpenEventAndVenueTables } from "./reservations-domain.fixtures";
+import {
+  seedTenantLocationsOpenEventAndVenueTables,
+  seedActiveMenuItem,
+} from "./reservations-domain.fixtures";
 
 const now = () => new Date().toISOString();
 
@@ -33,7 +36,16 @@ async function seedUser(): Promise<string> {
 async function seedProductZoneStock(
   tenantId: string,
   locationId: string,
-  opts: { quantity?: number; priceCents?: number } = {}
+  opts: {
+    quantity?: number;
+    priceCents?: number;
+    /** Prezzo della voce di menù; default = priceCents (catalogo). Usato per testare lo snapshot. */
+    menuPriceCents?: number;
+    /** Non creare la voce di menù (per testare NO_ACTIVE_MENU / MENU_ITEM_NOT_FOUND). */
+    skipMenu?: boolean;
+    /** Visibilità della voce di menù (default true). */
+    menuItemVisible?: boolean;
+  } = {}
 ) {
   const t = now();
   const productId = crypto.randomUUID();
@@ -66,6 +78,14 @@ async function seedProductZoneStock(
     qtyReserved: 0,
     updatedAt: t,
   });
+  if (!opts.skipMenu) {
+    await seedActiveMenuItem(
+      tenantId,
+      productId,
+      opts.menuPriceCents ?? opts.priceCents ?? 9000,
+      opts.menuItemVisible ?? true
+    );
+  }
   return { productId, zoneId };
 }
 
@@ -86,7 +106,7 @@ async function seedTableDraft(fx: { tenantId: string; eventOpenId: string; venue
     eventId: fx.eventOpenId,
     guestName: "Mutations",
     pax: 2,
-  });
+  }, "audit-actor-test");
   expect(created.ok).toBe(true);
   if (!created.ok) throw new Error("reservation seed failed");
   const draft = await eventOrdersService.createOrGetDraftOrder({
@@ -425,5 +445,100 @@ describe("event orders — mutazioni (concurrency, stock, transizioni)", () => {
     });
     expect(empty.ok).toBe(false);
     if (!empty.ok) expect(empty.code).toBe("EMPTY_ORDER");
+  });
+
+  // --- M1 (2026-06-13): snapshot prezzo da menu_items.price_cents del menù attivo ---
+
+  it("addOrderItem snapshotta menu_items.price_cents, non products.default_price_cents", async () => {
+    const fx = await seedTenantLocationsOpenEventAndVenueTables();
+    const userId = await seedUser();
+    // Catalogo 9000, ma la voce di menù costa 6000: lo snapshot deve usare 6000.
+    const { productId } = await seedProductZoneStock(fx.tenantId, fx.locationAId, {
+      priceCents: 9000,
+      menuPriceCents: 6000,
+    });
+    const orderId = await seedTableDraft(fx, userId);
+
+    const add = await eventOrdersService.addOrderItem({
+      tenantId: fx.tenantId,
+      orderId,
+      productId,
+      quantity: 2,
+      notes: null,
+      expectedVersion: 1,
+    });
+    expect(add.ok).toBe(true);
+    if (!add.ok) return;
+    expect(add.totalCents).toBe(12000); // 2 × 6000 (menù), NON 2 × 9000 (catalogo)
+
+    const [item] = await db
+      .select()
+      .from(schema.eventOrderItems)
+      .where(eq(schema.eventOrderItems.orderId, orderId));
+    expect(item?.unitPriceCentsSnapshot).toBe(6000);
+  });
+
+  it("addOrderItem senza menù attivo → NO_ACTIVE_MENU", async () => {
+    const fx = await seedTenantLocationsOpenEventAndVenueTables();
+    const userId = await seedUser();
+    const { productId } = await seedProductZoneStock(fx.tenantId, fx.locationAId, {
+      skipMenu: true,
+    });
+    const orderId = await seedTableDraft(fx, userId);
+
+    const add = await eventOrdersService.addOrderItem({
+      tenantId: fx.tenantId,
+      orderId,
+      productId,
+      quantity: 1,
+      notes: null,
+      expectedVersion: 1,
+    });
+    expect(add.ok).toBe(false);
+    if (!add.ok) expect(add.code).toBe("NO_ACTIVE_MENU");
+  });
+
+  it("addOrderItem con prodotto fuori dal menù attivo → MENU_ITEM_NOT_FOUND", async () => {
+    const fx = await seedTenantLocationsOpenEventAndVenueTables();
+    const userId = await seedUser();
+    // Prodotto A crea il menù attivo; prodotto B resta fuori dal menù.
+    await seedProductZoneStock(fx.tenantId, fx.locationAId, {});
+    const { productId: productOutOfMenu } = await seedProductZoneStock(
+      fx.tenantId,
+      fx.locationAId,
+      { skipMenu: true }
+    );
+    const orderId = await seedTableDraft(fx, userId);
+
+    const add = await eventOrdersService.addOrderItem({
+      tenantId: fx.tenantId,
+      orderId,
+      productId: productOutOfMenu,
+      quantity: 1,
+      notes: null,
+      expectedVersion: 1,
+    });
+    expect(add.ok).toBe(false);
+    if (!add.ok) expect(add.code).toBe("MENU_ITEM_NOT_FOUND");
+  });
+
+  it("addOrderItem con voce di menù non visibile → MENU_ITEM_NOT_FOUND", async () => {
+    const fx = await seedTenantLocationsOpenEventAndVenueTables();
+    const userId = await seedUser();
+    const { productId } = await seedProductZoneStock(fx.tenantId, fx.locationAId, {
+      menuItemVisible: false,
+    });
+    const orderId = await seedTableDraft(fx, userId);
+
+    const add = await eventOrdersService.addOrderItem({
+      tenantId: fx.tenantId,
+      orderId,
+      productId,
+      quantity: 1,
+      notes: null,
+      expectedVersion: 1,
+    });
+    expect(add.ok).toBe(false);
+    if (!add.ok) expect(add.code).toBe("MENU_ITEM_NOT_FOUND");
   });
 });

@@ -3,10 +3,12 @@ import { jsonSuccess, jsonErrorStructured } from "@/lib/api-response";
 import { getOrCreateRequestId } from "@/lib/request-id";
 import { requireAuth } from "@/lib/auth";
 import { requireMembership, requireTenantRole } from "@/lib/rbac";
+import { isLocationInScope } from "@/lib/location-scope";
 import { SERATA_OPERATIONAL_ROLES } from "@/lib/session";
 import { createEvent, type CreateEventPayload } from "@/services/event.service";
 import * as eventsRepo from "@/repos/events.repo";
 import * as formatsRepo from "@/repos/formats.repo";
+import * as locationsRepo from "@/repos/locations.repo";
 
 const ALLOWED_ROLES = SERATA_OPERATIONAL_ROLES;
 
@@ -39,7 +41,13 @@ export async function GET(request: NextRequest) {
     );
   }
 
-  const events = await eventsRepo.listByTenantId(tenantId);
+  // Scope LIMITED: un membro vede solo le serate delle sedi assegnate (D3:
+  // lista filtrata, non 403). ALL → nessun filtro.
+  const allEvents = await eventsRepo.listByTenantId(tenantId);
+  const events =
+    ctx.membership.scope.type === "ALL"
+      ? allEvents
+      : allEvents.filter((e) => isLocationInScope(ctx.membership.scope, e.locationId));
   return NextResponse.json(jsonSuccess(events, requestId));
 }
 
@@ -90,6 +98,23 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  // Validazione date: ISO parseabili e fine > inizio (il service ri-valida,
+  // ma qui diamo un 400 chiaro prima di toccare il dominio).
+  const startMs = Date.parse(dateStart);
+  const endMs = Date.parse(dateEnd);
+  if (Number.isNaN(startMs) || Number.isNaN(endMs)) {
+    return NextResponse.json(
+      jsonErrorStructured("BAD_REQUEST", "dateStart e dateEnd devono essere date ISO valide", requestId),
+      { status: 400 }
+    );
+  }
+  if (endMs <= startMs) {
+    return NextResponse.json(
+      jsonErrorStructured("BAD_REQUEST", "La data di fine deve essere successiva all'inizio", requestId),
+      { status: 400 }
+    );
+  }
+
   if (typeof formatId === "string" && formatId.trim() !== "") {
     const format = await formatsRepo.getById(formatId.trim());
     if (!format || format.tenantId !== tenantId) {
@@ -112,6 +137,16 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(
       jsonErrorStructured("FORBIDDEN", "Non autorizzato: solo owner o manager possono creare eventi", requestId),
       { status: 403 }
+    );
+  }
+
+  // La FK garantisce che la location esista, non che sia di QUESTO club: lo
+  // verifichiamo per impedire di puntare a una sede di un altro tenant.
+  const location = await locationsRepo.getById(locationId);
+  if (!location || location.tenantId !== tenantId) {
+    return NextResponse.json(
+      jsonErrorStructured("BAD_REQUEST", "Sede non trovata o non appartiene a questo club", requestId),
+      { status: 400 }
     );
   }
 

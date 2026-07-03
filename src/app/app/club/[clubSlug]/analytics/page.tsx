@@ -15,6 +15,7 @@ import {
   getRangeAnalytics,
 } from "@/services/event-analytics.service";
 import { listReconcilableOrdersForClosedEvent } from "@/services/event-orders.service";
+import { listSavedViews } from "@/services/analytics-saved-views.service";
 import { SERATA_OPERATIONAL_ROLES } from "@/lib/session";
 import { AnalyticsClient, type AnalyticsEventOption } from "./AnalyticsClient";
 
@@ -73,6 +74,8 @@ export default async function ClubAnalyticsPage({ params, searchParams }: Props)
       ? await listReconcilableOrdersForClosedEvent(tenant.id, selectedEvent.id)
       : [];
 
+  const savedViews = listSavedViews(tenant.id, session.uid);
+
   const comparison = await compareClosedEvents(tenant.id, 10);
 
   // Aggregati per-serata solo quando NON sono in modalità intervallo.
@@ -106,6 +109,7 @@ export default async function ClubAnalyticsPage({ params, searchParams }: Props)
         consumption={consumption}
         comparison={comparison}
         reconcilableOrders={reconcilableOrders}
+        savedViews={savedViews}
         range={range}
         rangeFrom={from ?? ""}
         rangeTo={to ?? ""}

@@ -1,9 +1,17 @@
 # Tavò — Roadmap Master
 
-**Versione 1.4 — 3 luglio 2026**
+**Versione 1.5 — 3 luglio 2026**
 **Documento di analisi stato + roadmap multi-piattaforma (web, desktop, iOS, Android)**
 **⭐ Fonte di verità unica per lo stato del progetto.** Questo file (e il suo gemello `.docx`) sostituisce ogni altra roadmap: `docs/IMPLEMENTATION_ROADMAP.md` è stato rimosso il 3 lug 2026 perché non più allineato alla realtà (il dettaglio storico degli step resta nella history git). Non esistono più roadmap parallele.
 
+> **Changelog v1.5 (3 lug 2026):** **Analytics (F7) chiuso al 100%.**
+> - **Grafici** a barre inline (volumi/ora, top prodotti, confronto serate), zero dipendenze.
+> - **Fix fuso orario** fasce ordini (Europe/Rome, non più UTC).
+> - **Export PDF** del report serata (oltre al CSV) via `pdf-builder.ts`.
+> - **H.8**: preset rapidi di intervallo (ultimi 7/30 gg, mese, trimestre) + **viste salvate per-utente** (migration 0063 `analytics_saved_views` + API CRUD + UI chip).
+> - **Riconciliazione ordini serata chiusa**: `markOrderDone`/`cancelOrder` esigono serata aperta e una serata chiusa non si riapre → ordini "in lavorazione" restavano appesi. Aggiunta via in-app: la card **"Incasso ordini"** in Analytics diventa cliccabile → modale Termina (scala stock) / Annulla (rilascia riserva). Owner/manager. Fallback CLI `pnpm reconcile:order`. Funzioni `reconcileTerminate/CancelClosedOrder`.
+> - **Migration da applicare:** `0063` con `pnpm db:migrate`.
+>
 > **Changelog v1.4 (3 lug 2026):** **Consolidamento roadmap + allineamento allo stato reale.** Sprint di allineamento dopo la fusione di due stream di sviluppo paralleli (Magazzino/Ordini/Menù lato Omar + Realtime/Analytics/PWA/Hardening/Team lato collaboratore). Le tabelle di stato erano ferme alla v1.3 (8 mag) e dichiaravano 0-30% moduli oggi sostanzialmente completi. Aggiornamento verificato contro il codice (route, service, 64 migration `0000→0062`, 69 file di test).
 > - **Ordini (F3): 30% → ~92%.** Composer unico Serate+Ordini, walk-in, ciclo vita stati, lista ordini per tavolo, storico + chiusura serata, optimistic UI + coda FIFO, idempotency keys su mutazioni.
 > - **Magazzino (F4): 0% → ~95%.** 8 sezioni (Catalogo, Zone, Stock, Categorie, Litraggi, Movimenti, Alert soglia, Report) + magazzino centrale + trasferimenti + storico movimenti + rettifiche + CSV Excel-IT. Migration 0044-0057.
@@ -56,7 +64,7 @@
 
 Tavò è una piattaforma gestionale multi-tenant per locali, discoteche ed eventi, costruita in Next.js 15 + React 19 + Drizzle/SQLite. Il backend ha un'ossatura solida — auth completo (email/password + 2FA TOTP), multi-tenancy con ruoli, lifecycle eventi, prenotazioni, live event come *source of truth*, floorplan con template globali e materializzazione, scaffolding cambusa, controllo concorrenza ottimistica.
 
-**A che punto siamo concretamente (agg. 3 lug 2026):** la "spina dorsale" web è al **~85%** di un MVP commerciabile. Il *core operativo* (serate, tavoli, prenotazioni, live con sync multi-client, floorplan backend) è **solido**. La *gamba commerciale* — che a maggio era "ancora da costruire" — è oggi in larga parte **fatta**: Ordini ~92%, Magazzino ~95%, Menù ~95%, Analytics ~80% (dashboard + report avanzati), OCR bolle ~55% (in calibrazione). Restano indietro: completamento Analytics, editor piantina UI (~40-45%), test E2E e security review formale. La *gamba multi-piattaforma* (desktop scaricabile, iOS/Android pubblicate sugli store) è ancora praticamente intatta, eccetto uno scaffold Expo iniziale per il mobile + PWA installabile ~65%.
+**A che punto siamo concretamente (agg. 3 lug 2026):** la "spina dorsale" web è al **~85%** di un MVP commerciabile. Il *core operativo* (serate, tavoli, prenotazioni, live con sync multi-client, floorplan backend) è **solido**. La *gamba commerciale* — che a maggio era "ancora da costruire" — è oggi in larga parte **fatta**: Ordini ~92%, Magazzino ~95%, Menù ~95%, Analytics 100% (dashboard + report + export CSV/PDF + viste salvate), OCR bolle ~55% (in calibrazione). Restano indietro: completamento Analytics, editor piantina UI (~40-45%), test E2E e security review formale. La *gamba multi-piattaforma* (desktop scaricabile, iOS/Android pubblicate sugli store) è ancora praticamente intatta, eccetto uno scaffold Expo iniziale per il mobile + PWA installabile ~65%.
 
 **Quanto manca per il prodotto pieno (web + desktop + iOS + Android, tutti i moduli):** stima realistica **9–12 mesi** con un team di 2–3 sviluppatori a tempo pieno + 1 designer + 1 QA part-time. Più dettagli sotto, fase per fase.
 
@@ -111,7 +119,7 @@ Decisione presa dopo aver visto: webapp Next.js già matura, `apps/mobile/` con 
 | Menù prodotti | ✅ Solido | 95% | **multi-menù Modello B** (migration 0052 `menus` + `menu_items`), 1 attivo per tenant, prezzo solo da menu_items, composer ordini filtra menu attivo | UI editor avanzato, categorie estese |
 | Magazzino + scorte | ✅ Solido | 95% | **8 sezioni** (Catalogo, Zone, Stock, Categorie, Litraggi, Movimenti, Alert soglia, Report), magazzino centrale, trasferimenti, storico movimenti, rettifiche, CSV Excel-IT (migration 0044-0057) | PDF report serata, integrazione real-time (deferred) |
 | OCR bolle/fatture | 🟡 In corso | 55% | pipeline upload → OCR legge U.M./pack/volume/prezzo, pre-selezione suggested con badge confidence, match prodotti (migration 0048) | Calibrazione su bolle reali, parser fornitore-specific |
-| Analytics / Report | 🟡 Parziale | 80% | dashboard serata v1 + live snapshot, **performance PR (H.3), performance zone/tavoli (H.4), stats ordini (H.5), consumi magazzino (H.6)**, confronto multi-serata (H.2), export CSV (H.7), riconciliazione incassi | Filtri salvati/dashboard personalizzabili (H.8), grafici (oggi solo tabelle), fix fuso orario fasce (usa UTC, va Europe/Rome) |
+| Analytics / Report | ✅ Completo | 100% | dashboard serata v1 + live snapshot, performance PR/zone/tavoli, stats ordini, consumi magazzino, confronto multi-serata, **grafici a barre**, **export CSV + PDF**, **riconciliazione ordini serata chiusa** (card Incasso), **preset intervallo + viste salvate per-utente (H.8)** | Solo evoluzioni future (export XLSX, dashboard drag&drop, E2E) |
 | API contracts standard | ✅ Solido | 98% | envelope ok/error/requestId, structured errors, optimistic codes, **rate limiting** (I.1), **idempotency keys** (0061), **audit log strutturato + viewer** (I.4) | Telemetria errori centralizzata (Sentry) |
 | Test (integration + unit) | 🟡 Parziale | 65% | **69 file test** (51 integration + 17 unit + 1 component): reservations, live, orders, optimistic, auth/2FA/OAuth, idempotency, audit, realtime, cross-tenant | E2E reali (Playwright), coverage magazzino/menù |
 
@@ -185,7 +193,7 @@ La struttura segue le priorità del tuo PDF (P0→P6), arricchita con le fasi mu
 | **F4** | Magazzino + OCR bolle (**post-serata**, **1 Bar di default** rinominabile + bar aggiuntivi opzionali) | P3 | 🟡 80% | Catalogo prodotti, scorta centrale + scorte bar, movimenti, OCR review, riordini — **niente integrazione real-time durante la serata** |
 | **F5** | Menù prodotti come entità | nuovo | 🟡 95% | Catalogo menù evento-scoped + collegamento a Ordini e Magazzino |
 | **F6** | Liste PR + Customer Area completate | P1.5 (recupero) | ✅ 90% | Liste serata-scoped, QR ingresso, Customer area con storico |
-| **F7** | Analytics + report + export | P5 | 🟡 80% | Dashboard serata, storico eventi, performance PR/zone, cambusa, magazzino, customer |
+| **F7** | Analytics + report + export | P5 | ✅ 100% | Dashboard serata, storico eventi, performance PR/zone, cambusa, magazzino, customer |
 | **F8** | Hardening: rate limit, audit viewer, idempotency keys, test E2E, security review | P6 | 🟡 70% | Pronti per traffico vero |
 | **F9** | PWA + release web v1.0 | nuovo | 🟡 65% | Webapp installabile, offline shell, signing dominio, monitoring |
 | **F10** | Desktop Electron Windows + macOS v1.0 | nuovo | 🔴 0% | `.exe` e `.dmg` firmati, auto-update, distribuzione |
@@ -368,7 +376,7 @@ Riferimento: `cambusa-spec.md` §1–9.
 
 ### 6.H — Sotto-roadmap H: Analytics + Report (F7)
 
-**Stato:** 🟡 ~80% (agg. 3 lug 2026, verificato sul codice) — molto più avanti di quanto risultasse dai commit. GIÀ in casa: dashboard serata v1 + live snapshot, performance PR (H.3), performance zone/tavoli (H.4), stats ordini (H.5), consumi magazzino (H.6), confronto multi-serata (H.2), export CSV (H.7), riconciliazione incassi. Restano: filtri salvati/dashboard personalizzabili (H.8), grafici (oggi tutto tabelle HTML + MiniCard), fix fuso orario nelle fasce di `getEventOrdersStats` (usa UTC invece di Europe/Rome).
+**Stato:** ✅ 100% (agg. 3 lug 2026). Tutte le viste H.1-H.8: dashboard serata v1 + live snapshot, performance PR/zone/tavoli, stats ordini, consumi magazzino, confronto multi-serata, grafici a barre inline, export **CSV + PDF** (H.7), preset intervallo rapidi + **viste salvate per-utente** (H.8, migration 0063 `analytics_saved_views`), **riconciliazione ordini rimasti in lavorazione su serate chiuse** (card Incasso cliccabile → Termina/Annulla, o `pnpm reconcile:order`). Fix fuso orario fasce (Europe/Rome). Evoluzioni future non bloccanti: export XLSX, dashboard drag&drop, test E2E.
 
 | # | Task | Stato | Stima |
 |---|---|---|---|

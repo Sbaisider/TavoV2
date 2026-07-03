@@ -13,6 +13,7 @@ import type {
   PrPerformanceRow,
 } from "@/services/event-analytics.service";
 import type { ReconcilableOrder } from "@/services/event-orders.service";
+import type { SavedView } from "@/services/analytics-saved-views.service";
 import { AnalyticsLiveBridge } from "./AnalyticsLiveBridge";
 
 /**
@@ -41,6 +42,26 @@ function formatDuration(seconds: number | null): string {
   const m = Math.floor(seconds / 60);
   const s = seconds % 60;
   return s === 0 ? `${m}m` : `${m}m ${s}s`;
+}
+
+const DAY_MS = 86_400_000;
+/** Data YYYY-MM-DD in fuso Europe/Rome dato un timestamp ms. */
+function romeYmd(ms: number): string {
+  return new Date(ms).toLocaleDateString("en-CA", { timeZone: "Europe/Rome" });
+}
+/** Preset rapidi di intervallo (H.8): ultimi 7/30 gg, questo mese, questo trimestre. */
+function quickRanges(): Array<{ label: string; from: string; to: string }> {
+  const now = Date.now();
+  const today = romeYmd(now);
+  const [y, m] = today.split("-");
+  const monthNum = parseInt(m, 10);
+  const quarterStartMonth = Math.floor((monthNum - 1) / 3) * 3 + 1;
+  return [
+    { label: "Ultimi 7 giorni", from: romeYmd(now - 6 * DAY_MS), to: today },
+    { label: "Ultimi 30 giorni", from: romeYmd(now - 29 * DAY_MS), to: today },
+    { label: "Questo mese", from: `${y}-${m}-01`, to: today },
+    { label: "Questo trimestre", from: `${y}-${String(quarterStartMonth).padStart(2, "0")}-01`, to: today },
+  ];
 }
 
 const ORDER_STATUS_LABELS: Array<{ key: string; label: string }> = [
@@ -670,6 +691,190 @@ function ReconcileModal({
   );
 }
 
+/**
+ * Barra "Viste salvate" (H.8): chip cliccabili che riapplicano una serata o un
+ * intervallo salvato; "+ Salva vista" salva la selezione corrente. Per-utente.
+ */
+function SavedViewsBar({
+  clubSlug,
+  views,
+  currentSerataId,
+  currentFrom,
+  currentTo,
+  isRange,
+}: {
+  clubSlug: string;
+  views: SavedView[];
+  currentSerataId: string | null;
+  currentFrom: string;
+  currentTo: string;
+  isRange: boolean;
+}) {
+  const router = useRouter();
+  const [saving, setSaving] = useState(false);
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  function applyView(v: SavedView) {
+    if (v.serataId) {
+      router.push(`/app/club/${clubSlug}/analytics?serata=${encodeURIComponent(v.serataId)}`);
+    } else if (v.rangeFrom && v.rangeTo) {
+      router.push(`/app/club/${clubSlug}/analytics?from=${v.rangeFrom}&to=${v.rangeTo}`);
+    }
+  }
+
+  async function save() {
+    if (name.trim().length === 0) return;
+    setBusy(true);
+    setError(null);
+    const payload = isRange
+      ? { name, from: currentFrom, to: currentTo }
+      : { name, serataId: currentSerataId };
+    try {
+      const res = await fetch(`/api/club/${clubSlug}/analytics/saved-views`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const json = (await res.json()) as { ok?: boolean; error?: { message?: string } };
+      if (!res.ok || !json.ok) {
+        setError(json?.error?.message ?? "Salvataggio non riuscito.");
+        setBusy(false);
+        return;
+      }
+      setName("");
+      setSaving(false);
+      setBusy(false);
+      router.refresh();
+    } catch {
+      setError("Errore di rete.");
+      setBusy(false);
+    }
+  }
+
+  async function remove(id: string) {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/club/${clubSlug}/analytics/saved-views/${id}`, { method: "DELETE" });
+      const json = (await res.json()) as { ok?: boolean; error?: { message?: string } };
+      if (!res.ok || !json.ok) {
+        setError(json?.error?.message ?? "Eliminazione non riuscita.");
+        setBusy(false);
+        return;
+      }
+      setBusy(false);
+      router.refresh();
+    } catch {
+      setError("Errore di rete.");
+      setBusy(false);
+    }
+  }
+
+  const canSave = isRange ? Boolean(currentFrom && currentTo) : Boolean(currentSerataId);
+
+  return (
+    <div
+      style={{
+        display: "flex",
+        alignItems: "center",
+        gap: "var(--space-2)",
+        flexWrap: "wrap",
+        marginBottom: "var(--space-5)",
+      }}
+    >
+      <span className={styles.pageDesc} style={{ margin: 0 }}>
+        Viste salvate
+      </span>
+      {views.length === 0 ? (
+        <span className={styles.pageDesc} style={{ margin: 0, opacity: 0.7 }}>
+          nessuna
+        </span>
+      ) : (
+        views.map((v) => (
+          <span
+            key={v.id}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 6,
+              border: "1px solid var(--line)",
+              borderRadius: 999,
+              padding: "2px 8px 2px 10px",
+              fontSize: 12,
+            }}
+          >
+            <button
+              type="button"
+              onClick={() => applyView(v)}
+              style={{ font: "inherit", color: "var(--text)", background: "none", border: "none", cursor: "pointer", padding: 0 }}
+            >
+              {v.name}
+            </button>
+            <button
+              type="button"
+              aria-label="Elimina vista"
+              disabled={busy}
+              onClick={() => remove(v.id)}
+              style={{ font: "inherit", color: "var(--muted)", background: "none", border: "none", cursor: "pointer", padding: 0, lineHeight: 1 }}
+            >
+              ×
+            </button>
+          </span>
+        ))
+      )}
+      {saving ? (
+        <span style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
+          <input
+            autoFocus
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="Nome vista"
+            maxLength={80}
+            style={{ background: "var(--bg-elev)", color: "var(--text)", border: "1px solid var(--line)", borderRadius: "var(--r-s)", padding: "var(--space-1) var(--space-2)", fontSize: 12 }}
+          />
+          <button
+            type="button"
+            className={styles.btnSecondary}
+            style={{ fontSize: 12 }}
+            disabled={busy || name.trim().length === 0}
+            onClick={save}
+          >
+            Salva
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setSaving(false);
+              setName("");
+            }}
+            className={styles.pageDesc}
+            style={{ margin: 0, background: "none", border: "none", cursor: "pointer" }}
+          >
+            annulla
+          </button>
+        </span>
+      ) : (
+        <button
+          type="button"
+          className={styles.btnSecondary}
+          style={{ fontSize: 12 }}
+          disabled={!canSave}
+          onClick={() => {
+            setSaving(true);
+            setError(null);
+          }}
+          title={canSave ? "Salva la vista corrente" : "Seleziona una serata o un intervallo"}
+        >
+          + Salva vista
+        </button>
+      )}
+      {error ? <span style={{ color: "#f87171", fontSize: 12 }}>{error}</span> : null}
+    </div>
+  );
+}
+
 export function AnalyticsClient({
   clubSlug,
   events,
@@ -682,6 +887,7 @@ export function AnalyticsClient({
   consumption,
   comparison,
   reconcilableOrders,
+  savedViews,
   range,
   rangeFrom,
   rangeTo,
@@ -697,6 +903,7 @@ export function AnalyticsClient({
   consumption: EventConsumptionStats | null;
   comparison: EventComparisonRow[];
   reconcilableOrders: ReconcilableOrder[];
+  savedViews: SavedView[];
   range: RangeResult | null;
   rangeFrom: string;
   rangeTo: string;
@@ -753,13 +960,22 @@ export function AnalyticsClient({
           ))}
         </select>
         {selectedEventId ? (
-          <a
-            href={`/api/club/${clubSlug}/event-analytics?eventId=${encodeURIComponent(selectedEventId)}&format=csv`}
-            className={styles.btnSecondary}
-            download
-          >
-            Esporta CSV
-          </a>
+          <>
+            <a
+              href={`/api/club/${clubSlug}/event-analytics?eventId=${encodeURIComponent(selectedEventId)}&format=csv`}
+              className={styles.btnSecondary}
+              download
+            >
+              Esporta CSV
+            </a>
+            <a
+              href={`/api/club/${clubSlug}/event-analytics?eventId=${encodeURIComponent(selectedEventId)}&format=pdf`}
+              className={styles.btnSecondary}
+              download
+            >
+              Esporta PDF
+            </a>
+          </>
         ) : null}
       </div>
 
@@ -794,12 +1010,33 @@ export function AnalyticsClient({
         <button type="submit" className={styles.btnSecondary}>
           Applica
         </button>
+        <span className={styles.pageDesc} style={{ margin: 0, opacity: 0.6 }}>|</span>
+        {quickRanges().map((r) => (
+          <button
+            key={r.label}
+            type="button"
+            onClick={() => router.push(`/app/club/${clubSlug}/analytics?from=${r.from}&to=${r.to}`)}
+            className={styles.btnSecondary}
+            style={{ fontSize: 12 }}
+          >
+            {r.label}
+          </button>
+        ))}
         {range ? (
           <a href={`/app/club/${clubSlug}/analytics${selectedEventId ? `?serata=${encodeURIComponent(selectedEventId)}` : ""}`} className={styles.pageDesc} style={{ margin: 0 }}>
             ✕ azzera
           </a>
         ) : null}
       </form>
+
+      <SavedViewsBar
+        clubSlug={clubSlug}
+        views={savedViews}
+        currentSerataId={selectedEventId}
+        currentFrom={rangeFrom}
+        currentTo={rangeTo}
+        isRange={Boolean(range)}
+      />
 
       {range ? (
         <section>

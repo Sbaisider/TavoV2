@@ -8,6 +8,7 @@ import * as tenantsRepo from "@/repos/tenants.repo";
 import * as eventsRepo from "@/repos/events.repo";
 import { getEventAnalytics } from "@/services/event-analytics.service";
 import { toCsv, formatCentsForCsv, sanitizeFilename, type CsvValue } from "@/lib/reports/csv-builder";
+import { buildTextPdf, type PdfTextLine } from "@/lib/reports/pdf-builder";
 
 /**
  * GET /api/club/[clubSlug]/event-analytics?eventId=...&format=json|csv
@@ -101,6 +102,71 @@ export async function GET(
       status: 200,
       headers: {
         "Content-Type": "text/csv; charset=utf-8",
+        "Content-Disposition": `attachment; filename="${filename}"`,
+      },
+    });
+  }
+
+  if (request.nextUrl.searchParams.get("format") === "pdf") {
+    const euro = (cents: number) =>
+      new Intl.NumberFormat("it-IT", { style: "currency", currency: "EUR" }).format(cents / 100);
+    const dateLabel = new Date(event.dateStart).toLocaleDateString("it-IT", {
+      day: "2-digit",
+      month: "long",
+      year: "numeric",
+      timeZone: "Europe/Rome",
+    });
+
+    const lines: PdfTextLine[] = [];
+    lines.push({ text: "Tavo - Report serata", size: 18, bold: true, gap: 4 });
+    lines.push({ text: event.name, size: 13, bold: true });
+    lines.push({ text: dateLabel, size: 10, gap: 12 });
+
+    lines.push({ text: "Incassi & ordini", size: 13, bold: true, gap: 3 });
+    lines.push({ text: `Incasso (ordini terminati): ${euro(analytics.orders.revenueCentsDone)}` });
+    lines.push({ text: `In lavorazione: ${euro(analytics.orders.revenueCentsInProgress)}` });
+    lines.push({ text: `Scontrino medio: ${euro(analytics.orders.avgOrderCentsDone)}` });
+    lines.push({
+      text: `Ordini totali: ${analytics.orders.total} (${analytics.orders.tableCount} tavolo, ${analytics.orders.walkinCount} walk-in)`,
+      gap: 12,
+    });
+
+    lines.push({ text: "Prenotazioni", size: 13, bold: true, gap: 3 });
+    lines.push({
+      text: `Attive: ${analytics.reservations.active} - Cancellate: ${analytics.reservations.cancelled} - No-show: ${analytics.reservations.noShow}`,
+    });
+    lines.push({ text: `Pax attivi: ${analytics.reservations.paxActive}`, gap: 12 });
+
+    lines.push({ text: "Top prodotti", size: 13, bold: true, gap: 3 });
+    if (analytics.topProducts.length === 0) {
+      lines.push({ text: "Nessun prodotto consumato." });
+    } else {
+      for (const p of analytics.topProducts.slice(0, 15)) {
+        lines.push({ text: `${p.name} - ${p.quantity} pz - ${euro(p.revenueCents)}` });
+      }
+    }
+    lines.push({ text: "", gap: 8 });
+
+    lines.push({ text: "Zone", size: 13, bold: true, gap: 3 });
+    if (analytics.zones.length === 0) {
+      lines.push({ text: "Nessun ordine terminato." });
+    } else {
+      for (const z of analytics.zones) {
+        lines.push({ text: `${z.zoneName} - ${z.ordersCount} ordini - ${euro(z.revenueCents)}` });
+      }
+    }
+    lines.push({ text: "", gap: 10 });
+    lines.push({
+      text: `Generato il ${new Date().toLocaleString("it-IT", { timeZone: "Europe/Rome" })}`,
+      size: 9,
+    });
+
+    const pdf = buildTextPdf(lines);
+    const filename = sanitizeFilename(`analytics_${clubSlug}_${event.name}.pdf`);
+    return new NextResponse(Buffer.from(pdf), {
+      status: 200,
+      headers: {
+        "Content-Type": "application/pdf",
         "Content-Disposition": `attachment; filename="${filename}"`,
       },
     });

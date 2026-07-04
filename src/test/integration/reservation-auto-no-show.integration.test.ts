@@ -8,7 +8,7 @@
 import { describe, it, expect, beforeAll } from "vitest";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
-import { auditLog } from "@/db/schema";
+import { auditLog, tableReservations } from "@/db/schema";
 import * as reservationsService from "@/services/reservations.service";
 import * as eventsRepo from "@/repos/events.repo";
 import * as tableReservationsRepo from "@/repos/table-reservations.repo";
@@ -86,6 +86,37 @@ describe("auto no-show sweep (integration)", () => {
         )
       );
     expect(audits.length).toBe(1);
+  });
+
+  it("creata DOPO la deadline (prenotazione a serata avviata) → NON diventa no-show", async () => {
+    const fx = await seedTenantLocationsOpenEventAndVenueTables();
+    const event = await eventsRepo.getById(fx.eventOpenId);
+    if (!event) return;
+
+    const reserved = await reservationsService.createReservation(
+      fx.tenantId,
+      { venueTableId: fx.venueTableAId, eventId: fx.eventOpenId, guestName: "Walk-in", pax: 2 },
+      null
+    );
+    expect(reserved.ok).toBe(true);
+    if (!reserved.ok) return;
+
+    // Simula una prenotazione inserita a serata già avviata: created_at oltre la
+    // deadline (date_start + grace). now della sweep ancora più avanti.
+    const createdAfterDeadline = new Date(Date.parse(event.dateStart) + 2 * HOURS).toISOString();
+    await db
+      .update(tableReservations)
+      .set({ createdAt: createdAfterDeadline })
+      .where(eq(tableReservations.id, reserved.reservation.id));
+
+    const sweepNow = new Date(Date.parse(event.dateStart) + 3 * HOURS).toISOString();
+    const sweep = await reservationsService.autoNoShowOverdueReservations(fx.tenantId, event, {
+      now: sweepNow,
+    });
+    expect(sweep.swept).toBe(0);
+
+    const after = await tableReservationsRepo.getByIdAndTenantId(reserved.reservation.id, fx.tenantId);
+    expect(after?.status).toBe("RESERVED");
   });
 
   it("prima della deadline → nessuna modifica", async () => {

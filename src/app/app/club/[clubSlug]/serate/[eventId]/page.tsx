@@ -103,6 +103,11 @@ export default async function SerateDetailPage({ params }: Props) {
   const ordersCountMap = await eventOrdersService.countOrdersByReservation(tenant.id, event.id);
   const ordersByReservation: Record<string, number> = {};
   for (const [k, v] of ordersCountMap) ordersByReservation[k] = v;
+  // Somma dei totali ordini committati (INVIATO/LETTO/TERMINATO) per prenotazione,
+  // per mostrare il consumato reale sulla card oltre al prezzo prenotazione.
+  const ordersTotalMap = await eventOrdersService.sumOrdersTotalByReservation(tenant.id, event.id);
+  const orderTotalByReservation: Record<string, number> = {};
+  for (const [k, v] of ordersTotalMap) orderTotalByReservation[k] = v;
   const initialVenueReservations: LiveMapReservation[] = reservations.map((r) => ({
     id: r.id,
     venueTableId: r.venueTableId,
@@ -227,6 +232,7 @@ export default async function SerateDetailPage({ params }: Props) {
             reservationsIntegritySummary,
             initialReservations: reservations,
             ordersByReservation,
+            orderTotalByReservation,
             tables,
             canManage: canManageReservationsUi,
             serataIsOpen,
@@ -247,6 +253,7 @@ export default async function SerateDetailPage({ params }: Props) {
               reservationsIntegritySummary={reservationsIntegritySummary}
               initialReservations={reservations}
               ordersByReservation={ordersByReservation}
+              orderTotalByReservation={orderTotalByReservation}
               tables={tables}
               canManage={canManageReservationsUi}
               serataIsOpen={serataIsOpen}

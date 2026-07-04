@@ -5,6 +5,8 @@ import * as eventOrdersRepo from "@/repos/event-orders.repo";
 import * as eventOrderItemsRepo from "@/repos/event-order-items.repo";
 import * as eventsRepo from "@/repos/events.repo";
 import * as tableReservationsRepo from "@/repos/table-reservations.repo";
+import * as userTenantsRepo from "@/repos/userTenants.repo";
+import * as tenantsRepo from "@/repos/tenants.repo";
 import * as productsRepo from "@/repos/products.repo";
 import * as menusRepo from "@/repos/menus.repo";
 import * as menuItemsRepo from "@/repos/menu-items.repo";
@@ -14,6 +16,7 @@ import type { EventOrderSourceUi } from "@/lib/orders/order-source";
 import { ORDER_REQUIRES_OPEN_SERATA_MESSAGE } from "@/lib/orders/order-draft-domain";
 import { LIVE_CONTEXT_CODES } from "@/lib/live-context-codes";
 import { createNotification } from "@/services/notifications.service";
+import { sumPaxPricesFromReservationJson, eurToCents } from "@/lib/pax-prices-total";
 
 // --- Error codes (Fase 1: editing righe BOZZA + scelta zona) ---
 
@@ -37,6 +40,8 @@ export const EVENT_ORDER_ERROR_CODES = {
   STOCK_INSUFFICIENT: "STOCK_INSUFFICIENT",
   CANCEL_REASON_REQUIRED: "CANCEL_REASON_REQUIRED",
   EVENT_NOT_OPEN: "EVENT_NOT_OPEN",
+  /** Tetto morbido: totale ordine oltre il budget del tavolo, serve conferma esplicita per inviare. */
+  OVER_BUDGET: "OVER_BUDGET",
 } as const;
 
 export type EventOrderErrorCode =
@@ -66,6 +71,7 @@ export function getHttpStatusForEventOrderErrorCode(code: EventOrderErrorCode): 
     case EVENT_ORDER_ERROR_CODES.VERSION_CONFLICT:
     case EVENT_ORDER_ERROR_CODES.STOCK_INSUFFICIENT:
     case EVENT_ORDER_ERROR_CODES.EVENT_NOT_OPEN:
+    case EVENT_ORDER_ERROR_CODES.OVER_BUDGET:
       return 409;
     default:
       return 500;
@@ -212,6 +218,17 @@ export async function countOrdersByReservation(
   eventId: string
 ): Promise<Map<string, number>> {
   return eventOrdersRepo.countByEventGroupedByReservation(tenantId, eventId);
+}
+
+/**
+ * Somma i totali (centesimi) degli ordini committati (INVIATO/LETTO/TERMINATO) per ogni
+ * prenotazione di un evento. Map<reservationId, totalCents>. Esclude BOZZA e ANNULLATO.
+ */
+export async function sumOrdersTotalByReservation(
+  tenantId: string,
+  eventId: string
+): Promise<Map<string, number>> {
+  return eventOrdersRepo.sumCommittedTotalsByEventGroupedByReservation(tenantId, eventId);
 }
 
 /**
@@ -633,7 +650,10 @@ export async function getOrderWithItems(tenantId: string, orderId: string) {
     return null;
   }
   const items = await eventOrderItemsRepo.listByOrderId(orderId);
-  return { order, items };
+  // budgetCents: tetto morbido del tavolo (somma prezzi paganti), o null se non applicabile.
+  // Il composer lo usa per mostrare budget/residuo live mentre si compongono le righe.
+  const budgetCents = await getOrderTableBudgetCents(tenantId, order);
+  return { order, items, budgetCents };
 }
 
 /** Sentinel error per forzare rollback transazione su version conflict. */
@@ -689,6 +709,27 @@ async function ensureEventIsOpen(
 }
 
 /**
+ * Budget del tavolo in centesimi = somma dei prezzi paganti (`pax_prices_json`) della
+ * prenotazione collegata. `null` se l'ordine non ha budget applicabile: WALKIN, nessuna
+ * prenotazione, o prezzi paganti non impostati (tavolo senza budget → nessun controllo).
+ */
+export async function getOrderTableBudgetCents(
+  tenantId: string,
+  order: { orderType: string; reservationId: string | null }
+): Promise<number | null> {
+  if (order.orderType !== "TABLE" || !order.reservationId) return null;
+  const reservation = await tableReservationsRepo.getByIdAndTenantId(order.reservationId, tenantId);
+  if (!reservation) return null;
+  const budgetEur = sumPaxPricesFromReservationJson(reservation.paxPricesJson, reservation.pax);
+  if (budgetEur == null) return null;
+  return eurToCents(budgetEur);
+}
+
+function formatEurFromCents(cents: number): string {
+  return (cents / 100).toLocaleString("it-IT", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+/**
  * BOZZA → INVIATO. Scala stock atomicamente: per ogni riga
  *   UPDATE warehouse_stock SET qty_reserved = qty_reserved + N
  *   WHERE zone_id=? AND product_id=? AND (quantity - qty_reserved) >= N
@@ -702,8 +743,10 @@ export async function sendOrder(input: {
   orderId: string;
   expectedVersion: number;
   actorUserId: string;
+  /** Conferma esplicita di invio oltre budget (owner/manager). Senza, over-budget → OVER_BUDGET. */
+  confirmOverBudget?: boolean;
 }): Promise<
-  | { ok: true; newVersion: number; eventId: string }
+  | { ok: true; newVersion: number; eventId: string; overBudget: boolean; overBudgetCents: number }
   | (ServiceFailure & { stockDetail?: StockInsufficientLine })
 > {
   const order = await eventOrdersRepo.getById(input.orderId);
@@ -733,6 +776,30 @@ export async function sendOrder(input: {
       code: EVENT_ORDER_ERROR_CODES.EMPTY_ORDER,
       message: "Aggiungi almeno una riga prima di inviare",
     };
+  }
+
+  // Budget tavolo (tetto MORBIDO): se il totale ordine supera il budget (somma prezzi
+  // paganti della prenotazione), l'invio richiede conferma esplicita. Con conferma
+  // l'ordine parte comunque, marcato over-budget: la differenza va saldata in cassa.
+  // Nessun budget (WALKIN / prezzi paganti non impostati) → nessun controllo.
+  const budgetCents = await getOrderTableBudgetCents(input.tenantId, order);
+  let overBudget = false;
+  let overBudgetCents = 0;
+  if (budgetCents != null && order.totalCents > budgetCents) {
+    overBudget = true;
+    overBudgetCents = order.totalCents - budgetCents;
+    if (!input.confirmOverBudget) {
+      return {
+        ok: false,
+        code: EVENT_ORDER_ERROR_CODES.OVER_BUDGET,
+        message: `Ordine oltre il budget del tavolo: € ${formatEurFromCents(order.totalCents)} su budget € ${formatEurFromCents(
+          budgetCents
+        )} (differenza € ${formatEurFromCents(
+          overBudgetCents
+        )}). Conferma per inviare comunque; la differenza andrà saldata in cassa.`,
+        details: { budgetCents, totalCents: order.totalCents, overBudgetCents },
+      };
+    }
   }
 
   const now = new Date().toISOString();
@@ -777,6 +844,13 @@ export async function sendOrder(input: {
     });
     if (!ok) throw new VersionConflictError();
 
+    // Marca over-budget (default a DB: 0 / false), snapshot della differenza all'invio.
+    if (overBudget) {
+      sqliteDb
+        .prepare(`UPDATE event_orders SET over_budget = 1, over_budget_cents = ? WHERE id = ?`)
+        .run(overBudgetCents, input.orderId);
+    }
+
     insertAuditSync({
       tenantId: input.tenantId,
       actorUserId: input.actorUserId,
@@ -788,6 +862,8 @@ export async function sendOrder(input: {
         zoneId: order.zoneId,
         fromStatus: "BOZZA",
         toStatus: "INVIATO",
+        overBudget,
+        overBudgetCents,
         itemCount: items.length,
         totalCents: order.totalCents,
       },
@@ -816,7 +892,38 @@ export async function sendOrder(input: {
     throw e;
   }
 
-  return { ok: true, newVersion: input.expectedVersion + 1, eventId: order.eventId };
+  // NW: nuovo ordine inviato → avvisa il reparto cambusa (ruolo "cambusa"), in-app + push,
+  // best-effort, escluso chi l'ha inviato. La vista cambusa si aggiorna comunque live via SSE:
+  // la notifica serve quando lo schermo non è in primo piano. Non blocca la risposta.
+  try {
+    // Deep-link alla vista cambusa del club giusto: la riga in-app ricava lo slug dal
+    // meta (clubSlug), il push apre direttamente `url`. Se lo slug manca → fallback "/app".
+    const tenant = await tenantsRepo.findById(input.tenantId);
+    const cambusaUrl = tenant ? `/app/club/${tenant.slug}/cambusa/ordini-serata` : "/app";
+    const members = await userTenantsRepo.listMembersByTenant(input.tenantId);
+    const label = order.orderType === "WALKIN" ? "walk-in" : "tavolo";
+    for (const m of members) {
+      if (m.role !== "cambusa" || m.userId === input.actorUserId) continue;
+      createNotification({
+        userId: m.userId,
+        type: "event_order_new",
+        title: "Nuovo ordine",
+        body: `Ordine ${label} da preparare · € ${formatEurFromCents(order.totalCents)}`,
+        meta: { orderId: input.orderId, eventId: order.eventId, clubSlug: tenant?.slug ?? null },
+        url: cambusaUrl,
+      });
+    }
+  } catch (err) {
+    console.error("[event-orders.service] notify new order failed:", err);
+  }
+
+  return {
+    ok: true,
+    newVersion: input.expectedVersion + 1,
+    eventId: order.eventId,
+    overBudget,
+    overBudgetCents,
+  };
 }
 
 /**

@@ -1221,7 +1221,15 @@ export async function autoNoShowOverdueReservations(
   }
 
   const rows = await tableReservationsRepo.listByEventId(event.id);
-  const overdue = rows.filter((r) => r.status === "RESERVED");
+  // Solo prenotazioni RESERVED **esistenti prima della deadline** sono candidate no-show.
+  // Una prenotazione creata dopo `date_start + grace` (es. inserita a serata già avviata,
+  // per un cliente presente in quel momento) non è per definizione una "mancata
+  // presentazione": senza questo filtro verrebbe marcata NO_SHOW al primo refresh della
+  // pagina serata, perché la deadline — ancorata all'inizio serata — è già passata.
+  const deadlineMs = new Date(deadlineIso).getTime();
+  const overdue = rows.filter(
+    (r) => r.status === "RESERVED" && new Date(r.createdAt).getTime() < deadlineMs
+  );
 
   const sweptIds: string[] = [];
   for (const r of overdue) {

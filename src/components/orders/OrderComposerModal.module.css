@@ -413,6 +413,38 @@
   color: var(--text);
   font-variant-numeric: tabular-nums;
 }
+.budgetHint {
+  font-size: 11px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  margin-top: 2px;
+}
+.budgetHintOver {
+  font-size: 11px;
+  color: #f87171;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  margin-top: 2px;
+}
+.budgetAlert {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0 var(--space-5) var(--space-3);
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: rgba(248, 113, 113, 0.1);
+  border: 1px solid rgba(248, 113, 113, 0.4);
+}
+.budgetAlertTitle {
+  font-weight: 700;
+  font-size: 13px;
+  color: #f87171;
+}
+.budgetAlertBody {
+  font-size: 12px;
+  color: var(--muted);
+}
 .actions {
   display: flex;
   gap: var(--space-2);
@@ -541,6 +573,13 @@
   margin: 0;
   font-size: 12.5px;
   color: var(--muted);
+  line-height: 1.5;
+}
+.subDescDanger {
+  margin: 0;
+  font-size: 12.5px;
+  color: #f87171;
+  font-weight: 600;
   line-height: 1.5;
 }
 .textarea {

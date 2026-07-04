@@ -150,6 +150,14 @@ try {
     bootstrapDb.exec("ALTER TABLE invites ADD COLUMN scope_location_ids_json text");
   }
 
+  // 0064 over-budget: garantisce le colonne su event_orders anche su template anteriori.
+  if (!hasColumn("event_orders", "over_budget")) {
+    bootstrapDb.exec("ALTER TABLE event_orders ADD COLUMN over_budget INTEGER NOT NULL DEFAULT 0");
+  }
+  if (!hasColumn("event_orders", "over_budget_cents")) {
+    bootstrapDb.exec("ALTER TABLE event_orders ADD COLUMN over_budget_cents INTEGER NOT NULL DEFAULT 0");
+  }
+
   // 0061 idempotency_keys: garantisce la tabella anche su template anteriori.
   if (!hasTable("idempotency_keys")) {
     bootstrapDb.exec(

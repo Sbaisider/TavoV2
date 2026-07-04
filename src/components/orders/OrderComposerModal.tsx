@@ -139,6 +139,9 @@ export function OrderComposerModal({
   const [cancelReason, setCancelReason] = useState("");
   const [cancelError, setCancelError] = useState<string | null>(null);
 
+  // Dialog in-app di conferma invio oltre budget (tetto morbido).
+  const [overBudgetConfirmOpen, setOverBudgetConfirmOpen] = useState(false);
+
   const refetchInFlightRef = useRef(false);
 
   // ESC chiude (a meno che non sia attivo il submodale cancel)
@@ -146,6 +149,10 @@ export function OrderComposerModal({
     if (!open) return;
     function onKey(e: KeyboardEvent) {
       if (e.key !== "Escape") return;
+      if (overBudgetConfirmOpen) {
+        setOverBudgetConfirmOpen(false);
+        return;
+      }
       if (cancelOpen) {
         setCancelOpen(false);
         setCancelError(null);
@@ -155,7 +162,7 @@ export function OrderComposerModal({
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open, cancelOpen, actionPhase, onClose]);
+  }, [open, cancelOpen, overBudgetConfirmOpen, actionPhase, onClose]);
 
   const loadOrder = useCallback(async () => {
     if (refetchInFlightRef.current) return;
@@ -290,6 +297,7 @@ export function OrderComposerModal({
     setDetail((d) =>
       d
         ? {
+            ...d,
             order: {
               ...d.order,
               version: d.order.version + 1,
@@ -317,6 +325,7 @@ export function OrderComposerModal({
       setDetail((d) =>
         d
           ? {
+              ...d,
               order: {
                 ...d.order,
                 version: prevVersion,
@@ -334,6 +343,7 @@ export function OrderComposerModal({
     setDetail((d) =>
       d
         ? {
+            ...d,
             order: { ...d.order, version: res.data.newVersion, totalCents: res.data.totalCents },
             items: d.items.map((i) => (i.id === tempId ? { ...i, id: res.data.itemId } : i)),
           }
@@ -353,6 +363,7 @@ export function OrderComposerModal({
     setDetail((d) =>
       d
         ? {
+            ...d,
             order: {
               ...d.order,
               version: d.order.version + 1,
@@ -374,6 +385,7 @@ export function OrderComposerModal({
       setDetail((d) =>
         d
           ? {
+              ...d,
               order: {
                 ...d.order,
                 version: prevVersion,
@@ -403,6 +415,7 @@ export function OrderComposerModal({
     setDetail((d) =>
       d
         ? {
+            ...d,
             order: {
               ...d.order,
               version: d.order.version + 1,
@@ -419,6 +432,7 @@ export function OrderComposerModal({
       setDetail((d) =>
         d
           ? {
+              ...d,
               order: {
                 ...d.order,
                 version: prevVersion,
@@ -483,13 +497,28 @@ export function OrderComposerModal({
     );
   }
 
-  async function handleSend() {
+  async function handleSend(confirmOverBudget = false) {
     if (!detail) return;
+    // Tetto morbido: se il totale supera il budget e non è ancora stato confermato,
+    // apri il dialog IN-APP di conferma invece di inviare (niente window.confirm).
+    if (isOverBudget && !confirmOverBudget) {
+      setOverBudgetConfirmOpen(true);
+      return;
+    }
+    setOverBudgetConfirmOpen(false);
     const { prevStatus, prevVersion, prevCancelledReason } = applyOptimisticStatus("INVIATO");
     setTopError(null);
-    const res = await enqueueMutation(() => sendOrder(clubSlug, orderId, prevVersion, sendIdem.key()));
+    const res = await enqueueMutation(() =>
+      sendOrder(clubSlug, orderId, prevVersion, sendIdem.key(), confirmOverBudget)
+    );
     if (!res.ok) {
       rollbackStatus(prevStatus, prevVersion, prevCancelledReason);
+      // Fallback: il server segnala over-budget (budget lato client non aggiornato).
+      // Riapri il dialog in-app di conferma invece di mostrare un errore.
+      if (res.code === "OVER_BUDGET" && !confirmOverBudget) {
+        setOverBudgetConfirmOpen(true);
+        return;
+      }
       setTopError(res.message);
       if (res.code === "VERSION_CONFLICT" || res.code === "STOCK_INSUFFICIENT") {
         await loadOrder();
@@ -497,7 +526,19 @@ export function OrderComposerModal({
       return;
     }
     sendIdem.reset();
-    setDetail((d) => (d ? { ...d, order: { ...d.order, version: res.data.newVersion } } : d));
+    setDetail((d) =>
+      d
+        ? {
+            ...d,
+            order: {
+              ...d.order,
+              version: res.data.newVersion,
+              overBudget: res.data.overBudget,
+              overBudgetCents: res.data.overBudgetCents,
+            },
+          }
+        : d
+    );
     notifyChange();
   }
 
@@ -607,6 +648,14 @@ export function OrderComposerModal({
   const baseTitle = isFreshlyCreated ? "Nuovo ordine" : "Ordine";
   const titleSuffix = orderType === "WALKIN" ? " — Walk-in" : "";
 
+  // Budget tavolo (tetto morbido): totale righe vs budget (somma prezzi paganti).
+  const orderTotalCents = detail
+    ? detail.items.reduce((sum, i) => sum + i.quantity * i.unitPriceCentsSnapshot, 0)
+    : 0;
+  const budgetCents = detail?.budgetCents ?? null;
+  const isOverBudget = budgetCents != null && orderTotalCents > budgetCents;
+  const overByCents = budgetCents != null ? Math.max(0, orderTotalCents - budgetCents) : 0;
+
   return createPortal(
     <div
       role="presentation"
@@ -680,6 +729,16 @@ export function OrderComposerModal({
               </label>
               {topError ? <p className={styles.errorText}>{topError}</p> : null}
             </div>
+
+            {/* Alert live oltre budget (mentre si compongono le righe in BOZZA). */}
+            {isEditable && isOverBudget ? (
+              <div className={styles.budgetAlert} role="alert">
+                <span className={styles.budgetAlertTitle}>Oltre budget di € {formatEur(overByCents)}</span>
+                <span className={styles.budgetAlertBody}>
+                  Budget € {formatEur(budgetCents ?? 0)} · totale € {formatEur(orderTotalCents)}
+                </span>
+              </div>
+            ) : null}
 
             {/* Body: 2 colonne */}
             <div className={styles.body}>
@@ -832,7 +891,34 @@ export function OrderComposerModal({
             <div className={styles.foot}>
               <div className={styles.totalBox}>
                 <span className={styles.totalLabel}>Totale</span>
-                <span className={styles.totalValue}>€ {formatEur(detail.order.totalCents)}</span>
+                {/* Il Totale è derivato SEMPRE dalla somma delle righe visibili
+                    (quantity × unitPriceCentsSnapshot), non da order.totalCents.
+                    order.totalCents viene riscritto dal server dopo ogni mutazione e,
+                    con più aggiunte ottimistiche ancora in coda (FIFO), rifletterebbe
+                    solo l'ultima mutazione confermata → sfasamento transitorio tra il
+                    Totale in fondo e la somma dei subtotali. Derivandolo dalle righe,
+                    footer e righe coincidono sempre. */}
+                <span className={styles.totalValue}>
+                  € {formatEur(detail.items.reduce((sum, i) => sum + i.quantity * i.unitPriceCentsSnapshot, 0))}
+                </span>
+                {detail.budgetCents != null
+                  ? (() => {
+                      const totalCents = detail.items.reduce(
+                        (sum, i) => sum + i.quantity * i.unitPriceCentsSnapshot,
+                        0
+                      );
+                      const over = totalCents > detail.budgetCents;
+                      const residuoCents = detail.budgetCents - totalCents;
+                      return (
+                        <span className={over ? styles.budgetHintOver : styles.budgetHint}>
+                          Budget € {formatEur(detail.budgetCents)} ·{" "}
+                          {over
+                            ? `oltre di € ${formatEur(-residuoCents)}`
+                            : `residuo € ${formatEur(residuoCents)}`}
+                        </span>
+                      );
+                    })()
+                  : null}
               </div>
               <div className={styles.actions}>
                 {status === "BOZZA" ? (
@@ -957,6 +1043,41 @@ export function OrderComposerModal({
                   disabled={actionPhase === "submitting"}
                 >
                   {actionPhase === "submitting" ? "Annullamento…" : "Conferma annullo"}
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : null}
+
+        {/* Submodale conferma invio oltre budget (tetto morbido) */}
+        {overBudgetConfirmOpen ? (
+          <div
+            className={styles.subBackdrop}
+            onPointerDown={(e) => e.target === e.currentTarget && setOverBudgetConfirmOpen(false)}
+          >
+            <div className={styles.subModal} role="dialog" aria-modal="true" aria-label="Conferma invio oltre budget">
+              <h3 className={styles.subTitle}>Ordine oltre budget</h3>
+              <p className={styles.subDescDanger}>
+                Il totale è € {formatEur(orderTotalCents)} su un budget di € {formatEur(budgetCents ?? 0)}: oltre
+                di € {formatEur(overByCents)}. Puoi inviare comunque, la differenza verrà segnalata in Ordini
+                Serata e andrà saldata in cassa.
+              </p>
+              <div className={styles.subActions}>
+                <button
+                  type="button"
+                  className={styles.btnSecondary}
+                  onClick={() => setOverBudgetConfirmOpen(false)}
+                  disabled={actionPhase === "submitting"}
+                >
+                  Indietro
+                </button>
+                <button
+                  type="button"
+                  className={styles.btnPrimary}
+                  onClick={() => void handleSend(true)}
+                  disabled={actionPhase === "submitting"}
+                >
+                  {actionPhase === "submitting" ? "Invio…" : "Invia comunque"}
                 </button>
               </div>
             </div>

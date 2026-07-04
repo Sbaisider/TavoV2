@@ -40,6 +40,8 @@ export async function listByTenantAndEventId(
       zoneId: eventOrders.zoneId,
       version: eventOrders.version,
       totalCents: eventOrders.totalCents,
+      overBudget: eventOrders.overBudget,
+      overBudgetCents: eventOrders.overBudgetCents,
       statusChangedAt: eventOrders.statusChangedAt,
       statusChangedByUserId: eventOrders.statusChangedByUserId,
       cancelledReason: eventOrders.cancelledReason,
@@ -85,6 +87,38 @@ export async function countByEventGroupedByReservation(
   const map = new Map<string, number>();
   for (const r of rows) {
     if (r.reservationId) map.set(r.reservationId, Number(r.cnt) || 0);
+  }
+  return map;
+}
+
+/**
+ * Somma i totali (total_cents) degli ordini COMMITTATI per ogni reservation_id di un
+ * evento — status INVIATO/LETTO/TERMINATO. Esclude BOZZA (non ancora inviati) e ANNULLATO
+ * (non operativi). Usata per mostrare il consumato reale sulla card prenotazione.
+ * Esclude walk-in (reservation_id IS NULL).
+ */
+export async function sumCommittedTotalsByEventGroupedByReservation(
+  tenantId: string,
+  eventId: string
+): Promise<Map<string, number>> {
+  const rows = await db
+    .select({
+      reservationId: eventOrders.reservationId,
+      total: sql<number>`COALESCE(SUM(${eventOrders.totalCents}), 0)`,
+    })
+    .from(eventOrders)
+    .where(
+      and(
+        eq(eventOrders.tenantId, tenantId),
+        eq(eventOrders.eventId, eventId),
+        sql`${eventOrders.reservationId} IS NOT NULL`,
+        sql`${eventOrders.status} IN ('INVIATO', 'LETTO', 'TERMINATO')`
+      )
+    )
+    .groupBy(eventOrders.reservationId);
+  const map = new Map<string, number>();
+  for (const r of rows) {
+    if (r.reservationId) map.set(r.reservationId, Number(r.total) || 0);
   }
   return map;
 }

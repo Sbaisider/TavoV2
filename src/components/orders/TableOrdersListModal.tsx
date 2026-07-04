@@ -31,6 +31,8 @@ type OrderRow = {
   id: string;
   status: "BOZZA" | "INVIATO" | "LETTO" | "TERMINATO" | "ANNULLATO";
   totalCents: number;
+  overBudget: boolean;
+  overBudgetCents: number;
   createdAt: string;
   creatorDisplayName: string;
 };
@@ -166,6 +168,8 @@ export function TableOrdersListModal({
         id: string;
         status: string;
         totalCents: number | null;
+        overBudget?: boolean | number | null;
+        overBudgetCents?: number | null;
         createdAt: string;
         creatorDisplayName: string;
       };
@@ -174,6 +178,8 @@ export function TableOrdersListModal({
         id: o.id,
         status: o.status as OrderRow["status"],
         totalCents: Number(o.totalCents) || 0,
+        overBudget: o.overBudget === true || o.overBudget === 1,
+        overBudgetCents: Number(o.overBudgetCents) || 0,
         createdAt: o.createdAt,
         creatorDisplayName: o.creatorDisplayName?.trim() || "—",
       }));
@@ -433,6 +439,8 @@ export function TableOrdersListModal({
                         style={{
                           borderTop: "1px solid var(--line)",
                           cursor: "pointer",
+                          // Ordine annullato: dati "oscurati" (non operativo, resta per audit).
+                          opacity: o.status === "ANNULLATO" ? 0.4 : 1,
                         }}
                       >
                         <td style={tdStyle}>
@@ -440,7 +448,21 @@ export function TableOrdersListModal({
                         </td>
                         <td style={tdStyle}>{formatTime(o.createdAt)}</td>
                         <td style={{ ...tdStyle, textAlign: "right" }}>
-                          € {formatEur(o.totalCents)}
+                          <div>€ {formatEur(o.totalCents)}</div>
+                          {o.overBudget ? (
+                            <div
+                              style={{
+                                fontSize: 11,
+                                fontWeight: 600,
+                                color: "#f5b921",
+                                marginTop: 2,
+                                whiteSpace: "nowrap",
+                              }}
+                              title="Ordine oltre il budget del tavolo: differenza da saldare in cassa"
+                            >
+                              +€ {formatEur(o.overBudgetCents)} oltre budget
+                            </div>
+                          ) : null}
                         </td>
                         <td style={tdStyle}>{o.creatorDisplayName}</td>
                         <td style={{ ...tdStyle, textAlign: "right", color: "var(--accent)" }}>

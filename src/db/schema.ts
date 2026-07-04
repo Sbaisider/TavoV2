@@ -791,6 +791,16 @@ export const eventOrders = sqliteTable(
     version: integer("version").notNull().default(1),
     /** Totale ordine in centesimi; denormalizzato, ricalcolato in transazione a ogni mutazione riga. */
     totalCents: integer("total_cents").notNull().default(0),
+    /**
+     * Over-budget (migration 0064): true se all'invio il totale ordine ha superato il
+     * budget del tavolo (somma prezzi paganti della prenotazione). Tetto MORBIDO: l'invio
+     * è consentito con conferma esplicita di owner/manager; il flag segnala che la
+     * differenza va saldata in cassa (badge in lista Ordini Serata). Sempre false per WALKIN
+     * e per tavoli senza budget (prezzi paganti non impostati).
+     */
+    overBudget: integer("over_budget", { mode: "boolean" }).notNull().default(false),
+    /** Differenza (centesimi) totale ordine − budget tavolo, snapshot all'invio. 0 se non over-budget. */
+    overBudgetCents: integer("over_budget_cents").notNull().default(0),
     /** Audit transizioni di stato: timestamp ISO dell'ultima transizione. */
     statusChangedAt: text("status_changed_at"),
     /** Audit transizioni di stato: utente che ha eseguito l'ultima transizione. */

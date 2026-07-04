@@ -376,6 +376,66 @@
   font-size: 12px;
 }
 
+/* ─── Layout standard: gerarchia a 3 livelli ─────────────────────────────
+   Tier 2 — meta (PR / Zona / Pagamento): raggruppati, spaziatura interna
+   stretta così leggono come un unico blocco discreto sotto l'identità. */
+.metaGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  width: 100%;
+  min-width: 0;
+}
+
+/* Tier 3 — banda importi: separata da un hairline, due celle affiancate,
+   importi grandi. È il "punchline" della card. */
+.moneyFooter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  width: 100%;
+  margin-top: 2px;
+  padding-top: var(--space-3);
+  border-top: 1px solid color-mix(in srgb, var(--line) 60%, rgba(255, 255, 255, 0.06));
+}
+
+.moneyStat {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding-right: var(--space-4);
+  min-width: 0;
+}
+
+.moneyStat + .moneyStat {
+  padding-right: 0;
+  padding-left: var(--space-4);
+  border-left: 1px solid color-mix(in srgb, var(--line) 45%, rgba(255, 255, 255, 0.05));
+}
+
+.moneyStatLabel {
+  font-weight: 600;
+  font-size: 0.66rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: color-mix(in srgb, var(--muted) 62%, var(--text) 38%);
+}
+
+.moneyStatAmount {
+  font-size: 1.3rem;
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: 0.01em;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+  text-shadow: 0 0 20px color-mix(in srgb, var(--text) 12%, transparent);
+}
+
+.moneyStatAmountAccent {
+  color: color-mix(in srgb, var(--accent) 90%, var(--text) 10%);
+  text-shadow: 0 0 20px color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
 .actions {
   position: relative;
   z-index: 3;

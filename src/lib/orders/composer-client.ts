@@ -96,6 +96,10 @@ export type OrderDetail = {
     zoneId: string | null;
     version: number;
     totalCents: number;
+    /** Over-budget (marcato all'invio): true se il totale ha superato il budget del tavolo. */
+    overBudget: boolean;
+    /** Differenza (centesimi) totale − budget, snapshot all'invio. 0 se non over-budget. */
+    overBudgetCents: number;
     sourceUi: string;
     createdByUserId: string;
     statusChangedAt: string | null;
@@ -105,6 +109,8 @@ export type OrderDetail = {
     updatedAt: string;
   };
   items: OrderItemRow[];
+  /** Budget tavolo in centesimi (somma prezzi paganti), o null se non applicabile. */
+  budgetCents: number | null;
 };
 
 // --- API calls ---
@@ -196,13 +202,14 @@ export function sendOrder(
   clubSlug: string,
   orderId: string,
   expectedVersion: number,
-  idempotencyKey?: string
+  idempotencyKey?: string,
+  confirmOverBudget?: boolean
 ) {
-  return request<{ newVersion: number }>(
+  return request<{ newVersion: number; overBudget: boolean; overBudgetCents: number }>(
     `/api/club/${clubSlug}/event-orders/${encodeURIComponent(orderId)}/send`,
     {
       method: "POST",
-      body: JSON.stringify({ expectedVersion }),
+      body: JSON.stringify({ expectedVersion, confirmOverBudget: confirmOverBudget === true }),
       headers: idempotencyKey ? { "Idempotency-Key": idempotencyKey } : undefined,
     }
   );

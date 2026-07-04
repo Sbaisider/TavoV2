@@ -11,6 +11,8 @@ type Notification = {
   type: string;
   title: string;
   body: string | null;
+  /** JSON grezzo del meta (es. clubSlug per il deep-link). Può essere null. */
+  metaJson: string | null;
   readAt: string | null;
   createdAt: string;
 };
@@ -152,9 +154,10 @@ function NotifCtas({ n }: { n: Notification }) {
 
 /**
  * Destinazione in-app al click sulla notifica (mirror best-effort degli `url` che i
- * service passano a createNotification). La riga in-app NON persiste l'url — è usato
- * solo nel payload push — quindi qui si ricava dal `type`. `event_opened` usa lo slug
- * del club (non disponibile sulla riga) ⇒ ripiega sull'elenco club. Tipi non mappati ⇒ "/app".
+ * service passano a createNotification). La riga in-app NON persiste l'url — si ricava
+ * dal `type`, oppure dal `meta_json` quando serve un contesto specifico (es.
+ * `event_order_new` → slug del club per il deep-link alla vista cambusa). `event_opened`
+ * non porta lo slug nel meta ⇒ ripiega sull'elenco club. Tipi non mappati ⇒ "/app".
  */
 const URL_BY_TYPE: Record<string, string> = {
   affiliation_approved: "/app",
@@ -168,8 +171,24 @@ const URL_BY_TYPE: Record<string, string> = {
   security_alert: "/app/account/sicurezza",
 };
 
-function urlForNotification(type: string): string {
-  return URL_BY_TYPE[type] ?? "/app";
+/** Estrae `clubSlug` dal meta_json della notifica, se presente e valido. */
+function readClubSlug(metaJson: string | null): string | null {
+  if (!metaJson) return null;
+  try {
+    const m = JSON.parse(metaJson) as Record<string, unknown>;
+    return typeof m.clubSlug === "string" && m.clubSlug ? m.clubSlug : null;
+  } catch {
+    return null;
+  }
+}
+
+function urlForNotification(n: Pick<Notification, "type" | "metaJson">): string {
+  // Nuovo ordine → deep-link alla vista cambusa del club (slug dal meta). Fallback "/app".
+  if (n.type === "event_order_new") {
+    const slug = readClubSlug(n.metaJson);
+    return slug ? `/app/club/${slug}/cambusa/ordini-serata` : "/app";
+  }
+  return URL_BY_TYPE[n.type] ?? "/app";
 }
 
 export default function NotifichePage() {
@@ -393,7 +412,7 @@ export default function NotifichePage() {
                               <div className={styles.feedMain}>
                                 <h3 className={styles.cardTitle}>
                                   <Link
-                                    href={urlForNotification(n.type)}
+                                    href={urlForNotification(n)}
                                     className={styles.titleLink}
                                     onClick={() => {
                                       if (unread) markReadSilently(n.id);

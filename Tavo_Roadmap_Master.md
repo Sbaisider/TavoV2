@@ -1,9 +1,35 @@
 # Tavò — Roadmap Master
 
-**Versione 1.5 — 3 luglio 2026**
+**Versione 1.10 — 4 luglio 2026**
 **Documento di analisi stato + roadmap multi-piattaforma (web, desktop, iOS, Android)**
 **⭐ Fonte di verità unica per lo stato del progetto.** Questo file (e il suo gemello `.docx`) sostituisce ogni altra roadmap: `docs/IMPLEMENTATION_ROADMAP.md` è stato rimosso il 3 lug 2026 perché non più allineato alla realtà (il dettaglio storico degli step resta nella history git). Non esistono più roadmap parallele.
 
+> **Changelog v1.10 (4 lug 2026):** **Ordini (F3) chiuso al 100% — deep-link notifica cambusa.**
+> - La notifica `event_order_new` ora **fa deep-link** alla vista cambusa del club (`/app/club/[slug]/cambusa/ordini-serata`) invece di ripiegare su `/app`: `sendOrder` salva `clubSlug` nel `meta` della notifica e passa l'`url` completo al canale push; la riga in-app ricava lo slug dal `meta_json`. Chiude l'ultimo gap del flusso cameriere→cambusa. Asserzione sul `meta.clubSlug` aggiunta al test d'integrazione. Nessuna migration.
+> - **Ordini passa a 100%**: composer unico Serate+Ordini, walk-in, ciclo vita stati, lista per tavolo, storico + chiusura serata, optimistic UI + coda FIFO, idempotency keys, budget tavolo (tetto morbido), notifica cambusa con deep-link. Restano solo evoluzioni future non bloccanti (hardening edge-case aggiuntivo, apertura diretta del singolo ordine dal deep-link).
+>
+> **Changelog v1.9 (4 lug 2026):** **Ordini — notifica cambusa sul nuovo ordine (chiude il flusso cameriere→cambusa).**
+> - All'invio ordine (BOZZA → INVIATO), `sendOrder` invia una notifica in-app + push (best-effort) ai membri con ruolo **`cambusa`**, **escluso chi l'ha inviato**. Prima la cambusa non riceveva alcun avviso all'arrivo di un ordine (la notifica esisteva solo verso il cameriere a ordine *terminato*, NW4). La vista cambusa si aggiornava già live via SSE (`serata-stream`); la notifica serve quando lo schermo non è in primo piano.
+> - Nuovo tipo notifica `event_order_new` (categoria `club_activity`). Test d'integrazione: notifica al cambusiere, non al mittente né al manager. Nessuna migration.
+> - Nota scope: notificato il solo ruolo `cambusa`. Allargabile a owner/manager se lavorano in cambusa.
+>
+> **Changelog v1.8 (4 lug 2026):** **Ordini — budget tavolo (tetto morbido) + rifiniture lista/card.**
+> - **Budget enforcement (regola).** Il budget di un tavolo = somma dei prezzi paganti della prenotazione (`pax_prices_json`). All'invio ordine, se il totale supera il budget l'invio è consentito solo con **conferma esplicita** e l'ordine resta **marcato over-budget**: la differenza va saldata in cassa. Nessun budget (walk-in / prezzi paganti non impostati) → nessun controllo. `sendOrder` → codice `OVER_BUDGET` + `confirmOverBudget`; `getOrderTableBudgetCents`.
+> - **Migration 0064**: colonne `over_budget` (flag) + `over_budget_cents` (differenza snapshot) su `event_orders`. Riconciliazione in `migrate.ts`: se le colonne esistono già (DB non versionato, drift dopo `git reset --hard`), marca 0064 come applicata invece di ri-eseguire l'ALTER.
+> - **Composer**: alert **rosso live** quando il totale supera il budget mentre si compongono le righe + dialog di **conferma in-app** all'invio (niente `window.confirm` del browser). Riga Budget/residuo sotto il Totale.
+> - **Lista Ordini Serata**: badge `+€ X oltre budget` sugli ordini over-budget; righe **ANNULLATO oscurate** (opacità ridotta).
+> - **Card prenotazione**: nuova riga **"Ordini € X"** = consumato reale (somma ordini committati INVIATO/LETTO/TERMINATO; esclude BOZZA e ANNULLATO), distinta dal prezzo prenotazione.
+> - Test d'integrazione budget (4 casi). Applicare con `pnpm db:migrate` (migration `0064`).
+>
+> **Changelog v1.7 (4 lug 2026):** **Prenotazioni — fix no-show automatico su prenotazioni create a serata avviata (regola funzionale).**
+> - **Bug:** la spazzata auto-no-show (T1, eseguita al load della pagina serata) marcava `NO_SHOW` ogni prenotazione `RESERVED` oltre la deadline `date_start + 90min`. Con la serata avviata da >90 min, ogni **nuova** prenotazione nasceva già oltre la deadline → veniva marcata no-show al primo refresh.
+> - **Fix (regola):** sono candidate al no-show automatico solo le prenotazioni **create prima della deadline** (`createdAt < date_start + grace`). Una prenotazione inserita a serata avviata non è per definizione una mancata presentazione. Le prenotazioni in anticipo che non si presentano restano no-show come prima. `reservations.service.ts` → `autoNoShowOverdueReservations`; test d'integrazione aggiunto.
+> - Nessuna migration.
+>
+> **Changelog v1.6 (3 lug 2026):** **Ordini — fix sfasamento Totale nel composer.**
+> - Il **Totale** in fondo al composer è ora **derivato dalla somma delle righe visibili** (`quantity × unitPriceCentsSnapshot`) invece che da `order.totalCents`. Quest'ultimo viene riscritto dal server dopo ogni mutazione e, con più aggiunte ottimistiche ancora in coda (FIFO), rifletteva solo l'ultima mutazione confermata → il Totale in fondo divergeva transitoriamente dalla somma dei subtotali di riga. Ora footer e righe coincidono sempre. `order.totalCents` resta la fonte autoritativa per invio/versione (nessuna modifica alla logica di salvataggio).
+> - Nessuna migration.
+>
 > **Changelog v1.5 (3 lug 2026):** **Analytics (F7) chiuso al 100%.**
 > - **Grafici** a barre inline (volumi/ora, top prodotti, confronto serate), zero dipendenze.
 > - **Fix fuso orario** fasce ordini (Europe/Rome, non più UTC).
@@ -64,7 +90,7 @@
 
 Tavò è una piattaforma gestionale multi-tenant per locali, discoteche ed eventi, costruita in Next.js 15 + React 19 + Drizzle/SQLite. Il backend ha un'ossatura solida — auth completo (email/password + 2FA TOTP), multi-tenancy con ruoli, lifecycle eventi, prenotazioni, live event come *source of truth*, floorplan con template globali e materializzazione, scaffolding cambusa, controllo concorrenza ottimistica.
 
-**A che punto siamo concretamente (agg. 3 lug 2026):** la "spina dorsale" web è al **~85%** di un MVP commerciabile. Il *core operativo* (serate, tavoli, prenotazioni, live con sync multi-client, floorplan backend) è **solido**. La *gamba commerciale* — che a maggio era "ancora da costruire" — è oggi in larga parte **fatta**: Ordini ~92%, Magazzino ~95%, Menù ~95%, Analytics 100% (dashboard + report + export CSV/PDF + viste salvate), OCR bolle ~55% (in calibrazione). Restano indietro: completamento Analytics, editor piantina UI (~40-45%), test E2E e security review formale. La *gamba multi-piattaforma* (desktop scaricabile, iOS/Android pubblicate sugli store) è ancora praticamente intatta, eccetto uno scaffold Expo iniziale per il mobile + PWA installabile ~65%.
+**A che punto siamo concretamente (agg. 3 lug 2026):** la "spina dorsale" web è al **~85%** di un MVP commerciabile. Il *core operativo* (serate, tavoli, prenotazioni, live con sync multi-client, floorplan backend) è **solido**. La *gamba commerciale* — che a maggio era "ancora da costruire" — è oggi in larga parte **fatta**: Ordini 100%, Magazzino ~95%, Menù ~95%, Analytics 100% (dashboard + report + export CSV/PDF + viste salvate), OCR bolle ~55% (in calibrazione). Restano indietro: completamento Analytics, editor piantina UI (~40-45%), test E2E e security review formale. La *gamba multi-piattaforma* (desktop scaricabile, iOS/Android pubblicate sugli store) è ancora praticamente intatta, eccetto uno scaffold Expo iniziale per il mobile + PWA installabile ~65%.
 
 **Quanto manca per il prodotto pieno (web + desktop + iOS + Android, tutti i moduli):** stima realistica **9–12 mesi** con un team di 2–3 sviluppatori a tempo pieno + 1 designer + 1 QA part-time. Più dettagli sotto, fase per fase.
 
@@ -114,7 +140,7 @@ Decisione presa dopo aver visto: webapp Next.js già matura, `apps/mobile/` con 
 | Live event (event_table_live) | ✅ Solido | 95% | source of truth live, expectedUpdatedAt, patch semantics, sync gate, **sync multi-client via SSE (B.9): `serata-stream` + bus in-memory + watchdog polling** | Polish UX live |
 | Floorplan / Piantina backend | ✅ Solido | 92% | global layouts, assignments, materializzazione, request flow, layout v1 | — |
 | Floorplan editor UI | 🟡 In corso | 45% | editor binario A (`floorplan-editor`): canvas, drag, resize, rotate, polygon, label, sfondo, history, library, assignment | Rifinitura bridge editorial→operational, test E2E flusso completo |
-| Ordini (ordini serata) | ✅ Solido | 92% | composer unico Serate+Ordini, walk-in, ciclo vita stati, lista ordini per tavolo, storico + chiusura, optimistic UI + coda FIFO, **idempotency keys** (0061) | Budget enforcement avanzato, notifiche real-time cameriere↔cambusa via SSE, coverage edge case |
+| Ordini (ordini serata) | ✅ Completo | 100% | composer unico Serate+Ordini, walk-in, ciclo vita stati, lista ordini per tavolo, storico + chiusura, optimistic UI + coda FIFO, **idempotency keys** (0061), **budget tavolo tetto morbido** (0064), **notifica cambusa con deep-link** (`event_order_new`) | Solo evoluzioni future: hardening edge-case aggiuntivo, apertura diretta del singolo ordine dal deep-link |
 | Liste PR | ✅ Solido | 90% | prLists, prListEntries, API entries/checkin, **gestione staff completa, QR ingresso + scan da fotocamera in cassa (F6)**, migration 0053 | one-list-per-event, storico ingressi customer |
 | Menù prodotti | ✅ Solido | 95% | **multi-menù Modello B** (migration 0052 `menus` + `menu_items`), 1 attivo per tenant, prezzo solo da menu_items, composer ordini filtra menu attivo | UI editor avanzato, categorie estese |
 | Magazzino + scorte | ✅ Solido | 95% | **8 sezioni** (Catalogo, Zone, Stock, Categorie, Litraggi, Movimenti, Alert soglia, Report), magazzino centrale, trasferimenti, storico movimenti, rettifiche, CSV Excel-IT (migration 0044-0057) | PDF report serata, integrazione real-time (deferred) |
@@ -189,7 +215,7 @@ La struttura segue le priorità del tuo PDF (P0→P6), arricchita con le fasi mu
 | **F0** | Fondamenta tecniche stabili | P0 | ✅ 98% | API contracts, envelope, requestId, optimistic concurrency, RBAC base, schema solido, rate limiting, idempotency keys, audit viewer |
 | **F1** | Core operativo serata: serate + tavoli + prenotazioni + live | P1 | ✅ 93% | Una serata gestibile dall'apertura alla chiusura, su web |
 | **F2** | Floorplan editor UI completo (**feature opzionale del piano premium**, l'admin disegna zone/bancone/dancefloor/decorazioni — **non i tavoli**, che li aggiunge il locale) | P4 (anticipato) | 🟡 45% | Admin può disegnare/pubblicare layout di sala, club li vede in piantina live; locali senza piantina usano comunque tutto il resto via `table_requests` |
-| **F3** | Ordini completa secondo spec 142 KB | P2 | ✅ 92% | Ordini serata stabili: stati, lock, budget, idempotenza, storico, bozza con TTL |
+| **F3** | Ordini completa secondo spec 142 KB | P2 | ✅ 100% | Ordini serata stabili: stati, lock, budget, idempotenza, storico, bozza con TTL, notifica cambusa con deep-link |
 | **F4** | Magazzino + OCR bolle (**post-serata**, **1 Bar di default** rinominabile + bar aggiuntivi opzionali) | P3 | 🟡 80% | Catalogo prodotti, scorta centrale + scorte bar, movimenti, OCR review, riordini — **niente integrazione real-time durante la serata** |
 | **F5** | Menù prodotti come entità | nuovo | 🟡 95% | Catalogo menù evento-scoped + collegamento a Ordini e Magazzino |
 | **F6** | Liste PR + Customer Area completate | P1.5 (recupero) | ✅ 90% | Liste serata-scoped, QR ingresso, Customer area con storico |
@@ -285,7 +311,7 @@ Ogni sotto-roadmap include: stato corrente, deliverable per uscire dalla fase, t
 
 ### 6.D — Sotto-roadmap D: Ordini completa (F3)
 
-**Stato:** ✅ ~92% (agg. 3 lug 2026) — modulo sostanzialmente completo: composer unico Serate+Ordini, walk-in, ciclo vita stati, lista ordini per tavolo, storico + chiusura serata, optimistic UI + coda FIFO, idempotency keys (0061). Le righe sottostanti sono la **pianificazione originale (storica)**: la maggior parte è fatta. Restano: budget enforcement avanzato, notifiche real-time cameriere↔cambusa via SSE, coverage edge case.
+**Stato:** ✅ 100% (agg. 4 lug 2026) — modulo completo: composer unico Serate+Ordini, walk-in, ciclo vita stati, lista ordini per tavolo, storico + chiusura serata, optimistic UI + coda FIFO, idempotency keys (0061). **Fix v1.6:** Totale composer derivato dalla somma delle righe. **v1.8:** budget tavolo tetto morbido (migration 0064, over-budget con conferma in-app + badge in lista), righe ANNULLATO oscurate, riga "Ordini" (consumato committato) sulla card prenotazione. **v1.9:** notifica cambusa sul nuovo ordine inviato (`event_order_new`, ruolo cambusa, escluso mittente) — la vista cambusa era già live via SSE. **v1.10:** deep-link della notifica cambusa alla vista `ordini-serata` (slug del club nel `meta`). Le righe sottostanti sono la **pianificazione originale (storica)**: tutta fatta. Evoluzioni future non bloccanti: hardening edge-case aggiuntivo, apertura diretta del singolo ordine dal deep-link.
 
 Riferimento: `cambusa-spec.md` §1–9.
 

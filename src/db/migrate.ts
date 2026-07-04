@@ -4,6 +4,7 @@ import { drizzle } from "drizzle-orm/better-sqlite3";
 import * as schema from "./schema";
 import fs from "fs";
 import path from "path";
+import { createHash } from "crypto";
 
 function getDbPath(): string {
   const url = process.env.DATABASE_URL;
@@ -63,12 +64,47 @@ function ensureGlobalFloorplanSnapshotMetadataMigrationRecorded(): void {
   }
 }
 
+/**
+ * 0064 over-budget: le colonne `over_budget` / `over_budget_cents` su event_orders
+ * possono già esistere nel DB anche senza record in `__drizzle_migrations` — es. dopo
+ * un `git reset --hard` che annulla codice e file di migration ma NON il database sqlite
+ * (non versionato). In quel caso il primo ALTER fallirebbe con "duplicate column".
+ * Se le colonne ci sono già, assicura entrambe e marca 0064 come applicata (hash calcolato
+ * dal file, così combacia con quello che userebbe Drizzle) invece di ri-eseguirla.
+ */
+function ensureOverBudgetColumnsMigrationRecorded(): void {
+  const journalTable = sqlite
+    .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = '__drizzle_migrations'")
+    .get();
+  if (!journalTable) return; // DB fresco → Drizzle crea la tabella ed esegue 0064 normalmente.
+
+  const cols = (
+    sqlite.prepare("PRAGMA table_info(event_orders)").all() as { name: string }[]
+  ).map((r) => r.name);
+  if (!cols.includes("over_budget")) return; // Non ancora applicata → lascia fare a Drizzle.
+
+  if (!cols.includes("over_budget_cents")) {
+    sqlite.exec("ALTER TABLE event_orders ADD COLUMN over_budget_cents INTEGER NOT NULL DEFAULT 0");
+  }
+
+  const sqlPath = path.join(migrationsFolder, "0064_event_orders_over_budget.sql");
+  const hash = createHash("sha256").update(fs.readFileSync(sqlPath).toString()).digest("hex");
+  const already = sqlite.prepare("SELECT 1 FROM __drizzle_migrations WHERE hash = ?").get(hash);
+  if (already) return;
+  // created_at = `when` della entry 0064 nel journal: rende quel timestamp il massimo
+  // registrato, così Drizzle non considera 0064 come pendente.
+  sqlite
+    .prepare("INSERT INTO __drizzle_migrations (hash, created_at) VALUES (?, ?)")
+    .run(hash, 1783123200000);
+}
+
 // Drizzle runs each migration batch inside BEGIN/COMMIT. SQLite ignores PRAGMA
 // foreign_keys changes while a transaction is open, so 0026 cannot toggle FK in-SQL.
 // Incoming FKs (table_reservations, event_table_live, …) block DROP venue_tables if ON.
 sqlite.pragma("foreign_keys = OFF");
 try {
   ensureGlobalFloorplanSnapshotMetadataMigrationRecorded();
+  ensureOverBudgetColumnsMigrationRecorded();
   const db = drizzle(sqlite, { schema });
   migrate(db, { migrationsFolder });
   console.log("Migrations complete.");

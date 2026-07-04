@@ -72,6 +72,8 @@ export async function POST(
   }
   const rec = body !== null && typeof body === "object" && !Array.isArray(body) ? (body as Record<string, unknown>) : {};
   const expectedVersion = typeof rec.expectedVersion === "number" ? rec.expectedVersion : NaN;
+  // Conferma esplicita di invio oltre budget (tetto morbido). Default false.
+  const confirmOverBudget = rec.confirmOverBudget === true;
   if (!Number.isFinite(expectedVersion)) {
     return NextResponse.json(
       jsonErrorStructured("BAD_REQUEST", "expectedVersion è obbligatorio", requestId),
@@ -94,16 +96,22 @@ export async function POST(
         orderId,
         expectedVersion,
         actorUserId: auth.session.uid,
+        confirmOverBudget,
       });
 
       if (!result.ok) {
         const status = getHttpStatusForEventOrderErrorCode(result.code);
-        const payload =
+        // OVER_BUDGET porta `details` (budgetCents/totalCents/overBudgetCents) per il dialog
+        // di conferma; STOCK_INSUFFICIENT porta `stockDetail`.
+        const extra: Record<string, unknown> | undefined =
           "stockDetail" in result && result.stockDetail
-            ? jsonErrorStructured(result.code, result.message, requestId, {
-                stockDetail: result.stockDetail,
-              })
-            : jsonErrorStructured(result.code, result.message, requestId);
+            ? { stockDetail: result.stockDetail }
+            : result.details && typeof result.details === "object"
+              ? (result.details as Record<string, unknown>)
+              : undefined;
+        const payload = extra
+          ? jsonErrorStructured(result.code, result.message, requestId, extra)
+          : jsonErrorStructured(result.code, result.message, requestId);
         return NextResponse.json(payload, { status });
       }
 
@@ -111,7 +119,16 @@ export async function POST(
       // stato live nella vista Ordini serata; sul lato Serate si aggiornano i badge conteggio.
       publishSerataSync(tenant.id, result.eventId, ["orders"]);
 
-      return NextResponse.json(jsonSuccess({ newVersion: result.newVersion }, requestId));
+      return NextResponse.json(
+        jsonSuccess(
+          {
+            newVersion: result.newVersion,
+            overBudget: result.overBudget,
+            overBudgetCents: result.overBudgetCents,
+          },
+          requestId
+        )
+      );
     }
   );
 }

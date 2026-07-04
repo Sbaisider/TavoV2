@@ -217,6 +217,12 @@ type Props = {
    * Default vuoto se non fornito (badge mostrerà "0" o solo "Ordini").
    */
   ordersByReservation?: Record<string, number>;
+  /**
+   * Somma totali (centesimi) degli ordini committati (INVIATO/LETTO/TERMINATO) per
+   * prenotazione. Map<reservationId, totalCents>. Mostrata sulla card come consumato
+   * reale, distinto dal prezzo prenotazione (prezzi paganti). Default vuoto.
+   */
+  orderTotalByReservation?: Record<string, number>;
 };
 
 function formatPaxPaymentsSummary(
@@ -252,6 +258,7 @@ export function EventTavoliSection({
   reservationsIntegritySummary,
   initialReservations,
   ordersByReservation,
+  orderTotalByReservation,
   tables,
   canManage,
   serataIsOpen,
@@ -477,6 +484,8 @@ export function EventTavoliSection({
       r.pax > 0 ? `${countPaxPaidFromJson(r.paxPaidJson ?? null, r.pax)}/${r.pax} pagato` : null;
     const paymentDisplay = [paySummary, paidFragment].filter(Boolean).join(" · ") || null;
     const priceTotal = sumPaxPricesFromReservationJson(r.paxPricesJson ?? null, r.pax);
+    // Consumato reale: somma ordini committati del tavolo (in EUR), 0 se nessuno.
+    const ordersTotalEur = (orderTotalByReservation?.[r.id] ?? 0) / 100;
     const statusLabel = reservationStatusLabel(r.status);
     const tableCode = tables.find((t) => t.id === r.venueTableId)?.code ?? r.venueTableId;
     const rootTone =
@@ -498,7 +507,7 @@ export function EventTavoliSection({
         className={`${cardStyles.root} ${rootTone} ${elencoStackedLayout ? cardStyles.rootElenco : ""}`}
       >
         <div aria-hidden className={`${cardStyles.accentRail} ${accentRailTone}`} />
-        <div className={cardStyles.row}>
+        <div className={`${cardStyles.row} ${elencoStackedLayout ? "" : cardStyles.rowStacked}`}>
           <div
             className={`${cardStyles.main} ${elencoStackedLayout ? cardStyles.mainElenco : ""}`}
           >
@@ -589,22 +598,36 @@ export function EventTavoliSection({
                     </div>
                   </div>
                 ) : null}
-                {priceTotal != null ? (
+                {priceTotal != null || ordersTotalEur > 0 ? (
                   <div className={cardStyles.elencoHSeg}>
                     <span className={cardStyles.elencoIconWrap}>
                       <ElencoIconTotal />
                     </span>
                     <div className={cardStyles.elencoSegBody}>
-                      <div className={`${cardStyles.totalRow} ${cardStyles.totalRowElencoH}`}>
-                        <span className={cardStyles.totalLabel}>Prezzo totale</span>
-                        <span className={cardStyles.totalAmount}>
-                          €{" "}
-                          {priceTotal.toLocaleString("it-IT", {
-                            minimumFractionDigits: 2,
-                            maximumFractionDigits: 2,
-                          })}
-                        </span>
-                      </div>
+                      {priceTotal != null ? (
+                        <div className={`${cardStyles.totalRow} ${cardStyles.totalRowElencoH}`}>
+                          <span className={cardStyles.totalLabel}>Prezzo totale</span>
+                          <span className={cardStyles.totalAmount}>
+                            €{" "}
+                            {priceTotal.toLocaleString("it-IT", {
+                              minimumFractionDigits: 2,
+                              maximumFractionDigits: 2,
+                            })}
+                          </span>
+                        </div>
+                      ) : null}
+                      {ordersTotalEur > 0 ? (
+                        <div className={`${cardStyles.totalRow} ${cardStyles.totalRowElencoH}`}>
+                          <span className={cardStyles.totalLabel}>Ordini</span>
+                          <span className={cardStyles.totalAmount}>
+                            €{" "}
+                            {ordersTotalEur.toLocaleString("it-IT", {
+                              minimumFractionDigits: 2,
+                              maximumFractionDigits: 2,
+                            })}
+                          </span>
+                        </div>
+                      ) : null}
                     </div>
                   </div>
                 ) : null}
@@ -658,46 +681,57 @@ export function EventTavoliSection({
                     ) : null}
                   </div>
                 </div>
-                {r.prName || r.zone ? (
-                  <div className={tierWrap}>
-                    <div className={cardStyles.secondaryRow}>
-                      {r.prName ? (
-                        <span className={cardStyles.secondaryPair}>
-                          <span className={cardStyles.secondaryLabel}>PR</span>
-                          <span className={cardStyles.secondaryValue}>{r.prName}</span>
-                        </span>
-                      ) : null}
-                      {r.prName && r.zone ? (
-                        <span className={cardStyles.softSep} aria-hidden>
-                          ·
-                        </span>
-                      ) : null}
-                      {r.zone ? (
-                        <span className={cardStyles.secondaryPair}>
-                          <span className={cardStyles.secondaryLabel}>Zona</span>
-                          <span className={cardStyles.secondaryValue}>{r.zone}</span>
-                        </span>
-                      ) : null}
-                    </div>
+                {r.prName || r.zone || paymentDisplay ? (
+                  <div className={cardStyles.metaGroup}>
+                    {r.prName || r.zone ? (
+                      <div className={cardStyles.secondaryRow}>
+                        {r.prName ? (
+                          <span className={cardStyles.secondaryPair}>
+                            <span className={cardStyles.secondaryLabel}>PR</span>
+                            <span className={cardStyles.secondaryValue}>{r.prName}</span>
+                          </span>
+                        ) : null}
+                        {r.prName && r.zone ? (
+                          <span className={cardStyles.softSep} aria-hidden>
+                            ·
+                          </span>
+                        ) : null}
+                        {r.zone ? (
+                          <span className={cardStyles.secondaryPair}>
+                            <span className={cardStyles.secondaryLabel}>Zona</span>
+                            <span className={cardStyles.secondaryValue}>{r.zone}</span>
+                          </span>
+                        ) : null}
+                      </div>
+                    ) : null}
+                    {paymentDisplay ? (
+                      <div className={cardStyles.paymentRow}>
+                        <span className={cardStyles.paymentLabel}>Pagamento pax</span>
+                        <span className={cardStyles.paymentValue}>{paymentDisplay}</span>
+                      </div>
+                    ) : null}
                   </div>
                 ) : null}
-                {paymentDisplay ? (
-                  <div className={tierWrap}>
-                    <div className={cardStyles.paymentRow}>
-                      <span className={cardStyles.paymentLabel}>Pagamento pax</span>
-                      <span className={cardStyles.paymentValue}>{paymentDisplay}</span>
-                    </div>
-                  </div>
-                ) : null}
-                {priceTotal != null ? (
-                  <div className={tierWrap}>
-                    <div className={cardStyles.totalRow}>
-                      <span className={cardStyles.totalLabel}>Prezzo totale</span>
-                      <span className={cardStyles.totalAmount}>
-                        €{" "}
-                        {priceTotal.toLocaleString("it-IT", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                      </span>
-                    </div>
+                {priceTotal != null || ordersTotalEur > 0 ? (
+                  <div className={cardStyles.moneyFooter}>
+                    {priceTotal != null ? (
+                      <div className={cardStyles.moneyStat}>
+                        <span className={cardStyles.moneyStatLabel}>Prezzo totale</span>
+                        <span className={cardStyles.moneyStatAmount}>
+                          €{" "}
+                          {priceTotal.toLocaleString("it-IT", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        </span>
+                      </div>
+                    ) : null}
+                    {ordersTotalEur > 0 ? (
+                      <div className={cardStyles.moneyStat}>
+                        <span className={cardStyles.moneyStatLabel}>Ordini</span>
+                        <span className={`${cardStyles.moneyStatAmount} ${cardStyles.moneyStatAmountAccent}`}>
+                          €{" "}
+                          {ordersTotalEur.toLocaleString("it-IT", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        </span>
+                      </div>
+                    ) : null}
                   </div>
                 ) : null}
                 {(r.operationalMatter === "HISTORICAL" || r.operationalMatter === "CANCELLED") && (

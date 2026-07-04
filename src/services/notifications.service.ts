@@ -55,6 +55,8 @@ const TYPE_TO_CATEGORY: Record<string, NotificationCategory> = {
   event_opened: "club_activity",
   // Ordine terminato dalla cambusa: avviso al cameriere creatore (NW4).
   event_order_done: "club_activity",
+  // Nuovo ordine inviato: avviso al reparto cambusa (ruolo "cambusa").
+  event_order_new: "club_activity",
   security_alert: "security",
   password_changed: "security",
   login_new_device: "security",

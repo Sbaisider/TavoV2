@@ -3,7 +3,6 @@ import {
   sqliteTable,
   text,
   integer,
-  primaryKey,
   index,
   uniqueIndex,
 } from "drizzle-orm/sqlite-core";

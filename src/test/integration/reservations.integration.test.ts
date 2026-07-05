@@ -20,7 +20,6 @@ import {
   seedTenantLocationsOpenEventAndVenueTables,
   seedMaterializedOperationalTableOnA,
   moveVenueTableToLocation,
-  deleteReservationsForEvent,
 } from "./reservations-domain.fixtures";
 
 describe("reservations + live + location integrity (integration)", () => {

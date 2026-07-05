@@ -29,9 +29,7 @@ import {
   sendEmailChangeVerificationEmail,
 } from "@/lib/mailer";
 import type { OAuthProvider } from "@/lib/oauth/providers";
-import { db, sqliteDb } from "@/db";
-import { users, tenants, memberships, pendingUsers, emailVerificationTokens } from "@/db/schema";
-import { eq } from "drizzle-orm";
+import { sqliteDb } from "@/db";
 
 const SALT_ROUNDS = 10;
 

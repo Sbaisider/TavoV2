@@ -1,15 +1,7 @@
 import { db, sqliteDb, dbPathForLogging } from "@/db";
 import { randomUUID } from "crypto";
-import {
-  accessRequests,
-  tenants,
-  locations,
-  memberships,
-  publicClubProfiles,
-  auditLog,
-  users,
-} from "@/db/schema";
-import { and, eq, sql, desc } from "drizzle-orm";
+import { accessRequests, memberships } from "@/db/schema";
+import { and, eq, sql } from "drizzle-orm";
 import { sendAffiliationRejectionEmail, sendAffiliationApprovalEmail } from "@/lib/mailer";
 import * as usersRepo from "@/repos/users.repo";
 import { createNotification, channelEnabled } from "@/services/notifications.service";

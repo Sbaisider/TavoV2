@@ -1,6 +1,8 @@
 import { and, desc, eq, gte, inArray, lte, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { hourKeyRome } from "@/lib/events/rules";
+import { parsePaxPricesArrayFromJson, eurToCents } from "@/lib/pax-prices-total";
+import { parsePaxPaidFromJson } from "@/lib/pax-paid";
 import {
   eventOrderItems,
   eventOrders,
@@ -19,9 +21,15 @@ import {
  * Analytics di serata (F7 v1, 2026-06-12). Aggregati read-only su dati già
  * esistenti: prenotazioni, ordini e righe ordine della singola serata.
  *
- * Semantica ricavi:
- *   - revenueCentsDone       = somma total_cents degli ordini TERMINATO (consumato davvero)
- *   - revenueCentsInProgress = somma total_cents di INVIATO + LETTO (impegnato, non ancora chiuso)
+ * Semantica ricavi (modello a "pavimento tavolo", 2026-07-05):
+ *   - revenueCentsDone = INCASSO. Per ogni TAVOLO conta max(consumo ordini TERMINATO,
+ *     prezzo dei paganti che hanno CONFERMATO il pagamento `pax_paid`). I WALK-IN
+ *     aggiungono il loro totale ordini TERMINATO. Così: pagare il tavolo aggiorna
+ *     l'incasso anche senza ordini; se consumano oltre il budget conta il consumo
+ *     (niente doppio conteggio). Vedi {@link computeDoneIncassoByEvent}.
+ *   - revenueCentsInProgress = somma total_cents di INVIATO + LETTO (impegnato, non chiuso).
+ *   - avgOrderCentsDone = media sul solo ricavo ORDINI terminati (il pavimento tavolo
+ *     non è legato a un ordine, quindi resta fuori dalla media per-ordine).
  *   - le BOZZA e gli ANNULLATO non contano mai come ricavo.
  * Top prodotti e breakdown zone usano SOLO ordini TERMINATO, coerenti con il
  * consumo fisico dello stock (markOrderDone).
@@ -121,6 +129,118 @@ export async function getRangeAnalytics(
 }
 
 /**
+ * Pavimento incasso (centesimi) di una prenotazione: somma dei prezzi dei SOLI
+ * paganti che hanno confermato il pagamento (`pax_paid`). Pagamento parziale →
+ * conta solo la quota pagata. `pax_prices` sono in EUR, si convertono in centesimi.
+ */
+function paidFloorCents(
+  paxPricesJson: string | null,
+  paxPaidJson: string | null,
+  pax: number
+): number {
+  const prices = parsePaxPricesArrayFromJson(paxPricesJson, pax);
+  const paid = parsePaxPaidFromJson(paxPaidJson, pax);
+  let eur = 0;
+  for (let i = 0; i < pax; i++) {
+    if (paid[i]) eur += prices[i] ?? 0;
+  }
+  return eurToCents(eur);
+}
+
+/**
+ * INCASSO "done" (centesimi) per evento — modello a pavimento tavolo (2026-07-05):
+ *   - TAVOLO → max(consumo ordini TERMINATO del tavolo, pavimento pagato del tavolo)
+ *   - WALK-IN → totale ordini TERMINATO
+ * Prenotazioni CANCELLED/NO_SHOW: nessun pavimento; un eventuale ordine TERMINATO
+ * residuo conta comunque a consumo (non si perde incasso già servito).
+ * Ritorna Map<eventId, incassoCents> (0 se l'evento non ha nulla).
+ */
+async function computeDoneIncassoByEvent(
+  tenantId: string,
+  eventIds: string[]
+): Promise<Map<string, number>> {
+  const out = new Map<string, number>();
+  if (eventIds.length === 0) return out;
+  for (const id of eventIds) out.set(id, 0);
+
+  // Ordini TERMINATO: consumo tavolo per prenotazione + walk-in per evento.
+  const orders = await db
+    .select({
+      eventId: eventOrders.eventId,
+      reservationId: eventOrders.reservationId,
+      orderType: eventOrders.orderType,
+      totalCents: eventOrders.totalCents,
+    })
+    .from(eventOrders)
+    .where(
+      and(
+        eq(eventOrders.tenantId, tenantId),
+        eq(eventOrders.status, "TERMINATO"),
+        inArray(eventOrders.eventId, eventIds)
+      )
+    );
+
+  const consumoByRes = new Map<string, number>();
+  const walkinByEvent = new Map<string, number>();
+  const resIdsWithOrdersByEvent = new Map<string, Set<string>>();
+  for (const o of orders) {
+    if (o.orderType === "WALKIN" || !o.reservationId) {
+      walkinByEvent.set(o.eventId, (walkinByEvent.get(o.eventId) ?? 0) + o.totalCents);
+    } else {
+      consumoByRes.set(o.reservationId, (consumoByRes.get(o.reservationId) ?? 0) + o.totalCents);
+      if (!resIdsWithOrdersByEvent.has(o.eventId)) resIdsWithOrdersByEvent.set(o.eventId, new Set());
+      resIdsWithOrdersByEvent.get(o.eventId)!.add(o.reservationId);
+    }
+  }
+
+  // Prenotazioni: prezzi + pagato, per calcolare il pavimento.
+  const resRows = await db
+    .select({
+      id: tableReservations.id,
+      eventId: tableReservations.eventId,
+      status: tableReservations.status,
+      pax: tableReservations.pax,
+      paxPricesJson: tableReservations.paxPricesJson,
+      paxPaidJson: tableReservations.paxPaidJson,
+    })
+    .from(tableReservations)
+    .where(
+      and(eq(tableReservations.tenantId, tenantId), inArray(tableReservations.eventId, eventIds))
+    );
+
+  const resById = new Map(resRows.map((r) => [r.id, r]));
+  // Prenotazioni da considerare per evento = attive + quelle con ordini TERMINATO.
+  const resToConsiderByEvent = new Map<string, Set<string>>();
+  const addRes = (eventId: string, resId: string) => {
+    if (!resToConsiderByEvent.has(eventId)) resToConsiderByEvent.set(eventId, new Set());
+    resToConsiderByEvent.get(eventId)!.add(resId);
+  };
+  for (const r of resRows) {
+    if (r.status === "CANCELLED" || r.status === "NO_SHOW") continue;
+    addRes(r.eventId, r.id);
+  }
+  for (const [evId, set] of resIdsWithOrdersByEvent) {
+    for (const rid of set) addRes(evId, rid);
+  }
+
+  for (const evId of eventIds) {
+    let total = walkinByEvent.get(evId) ?? 0;
+    const set = resToConsiderByEvent.get(evId);
+    if (set) {
+      for (const rid of set) {
+        const consumo = consumoByRes.get(rid) ?? 0;
+        const r = resById.get(rid);
+        const active = r != null && r.status !== "CANCELLED" && r.status !== "NO_SHOW";
+        const floor = active && r ? paidFloorCents(r.paxPricesJson, r.paxPaidJson, r.pax) : 0;
+        total += Math.max(consumo, floor);
+      }
+    }
+    out.set(evId, total);
+  }
+  return out;
+}
+
+/**
  * Calcolo aggregato condiviso da {@link getEventAnalytics} (1 serata) e
  * {@link getRangeAnalytics} (N serate in un intervallo). `eventIds` vuoto →
  * tutti zeri (nessuna serata nello scope).
@@ -172,7 +292,9 @@ async function computeAnalytics(
   const byStatus: Record<string, number> = {};
   let tableCount = 0;
   let walkinCount = 0;
-  let revenueCentsDone = 0;
+  // Ricavo dei soli ordini TERMINATO (serve per la media per-ordine). L'INCASSO
+  // mostrato (revenueCentsDone) applica invece il pavimento tavolo, sotto.
+  let orderRevenueDoneCents = 0;
   let revenueCentsInProgress = 0;
   let doneCount = 0;
   for (const o of orderRows) {
@@ -180,12 +302,17 @@ async function computeAnalytics(
     if (o.orderType === "WALKIN") walkinCount += 1;
     else tableCount += 1;
     if (o.status === "TERMINATO") {
-      revenueCentsDone += o.totalCents;
+      orderRevenueDoneCents += o.totalCents;
       doneCount += 1;
     } else if (REVENUE_IN_PROGRESS_STATUSES.has(o.status)) {
       revenueCentsInProgress += o.totalCents;
     }
   }
+
+  // INCASSO (modello a pavimento tavolo): per tavolo max(consumo, prezzo pagato) + walk-in.
+  const incassoMap = await computeDoneIncassoByEvent(tenantId, eventIds);
+  let revenueCentsDone = 0;
+  for (const v of incassoMap.values()) revenueCentsDone += v;
 
   // 3. Top prodotti su ordini TERMINATO (snapshot nome/prezzo congelati all'aggiunta).
   const topProducts = await db
@@ -237,7 +364,7 @@ async function computeAnalytics(
       walkinCount,
       revenueCentsDone,
       revenueCentsInProgress,
-      avgOrderCentsDone: doneCount > 0 ? Math.round(revenueCentsDone / doneCount) : 0,
+      avgOrderCentsDone: doneCount > 0 ? Math.round(orderRevenueDoneCents / doneCount) : 0,
     },
     topProducts: topProducts.map((p) => ({
       productId: p.productId,
@@ -269,7 +396,7 @@ export type EventComparisonRow = {
 
 /**
  * Ultime N serate chiuse con i KPI principali, più recente prima.
- * Stessa semantica ricavi di getEventAnalytics: solo ordini TERMINATO.
+ * Stessa semantica incasso di getEventAnalytics (pavimento tavolo).
  */
 export async function compareClosedEvents(
   tenantId: string,
@@ -320,6 +447,9 @@ export async function compareClosedEvents(
 
   const ordersByEvent = new Map(orderAgg.map((r) => [r.eventId, r]));
   const resByEvent = new Map(resAgg.map((r) => [r.eventId, r]));
+  // INCASSO col pavimento tavolo (coerente con dashboard e live). `revenue` (ricavo
+  // ordini) resta per la media per-ordine.
+  const incassoMap = await computeDoneIncassoByEvent(tenantId, ids);
 
   return closed.map((e) => {
     const o = ordersByEvent.get(e.id);
@@ -333,7 +463,7 @@ export async function compareClosedEvents(
       reservationsActive: Number(r?.cnt) || 0,
       paxActive: Number(r?.pax) || 0,
       ordersDone,
-      revenueCentsDone: revenue,
+      revenueCentsDone: incassoMap.get(e.id) ?? 0,
       avgOrderCentsDone: ordersDone > 0 ? Math.round(revenue / ordersDone) : 0,
     };
   });
@@ -433,12 +563,10 @@ export async function getEventLiveSnapshot(
     .where(and(eq(eventOrders.tenantId, tenantId), eq(eventOrders.eventId, eventId)));
   let open = 0;
   let done = 0;
-  let revenueCentsDone = 0;
   let revenueCentsInProgress = 0;
   for (const o of orderRows) {
     if (o.status === "TERMINATO") {
       done += 1;
-      revenueCentsDone += o.totalCents;
     } else if (o.status === "INVIATO" || o.status === "LETTO") {
       open += 1;
       revenueCentsInProgress += o.totalCents;
@@ -446,6 +574,10 @@ export async function getEventLiveSnapshot(
       open += 1;
     }
   }
+  // INCASSO live col pavimento tavolo: pagare un tavolo aggiorna la cifra anche
+  // senza ordini terminati. Coerente con dashboard e confronto.
+  const incassoMap = await computeDoneIncassoByEvent(tenantId, [eventId]);
+  const revenueCentsDone = incassoMap.get(eventId) ?? 0;
 
   return {
     tables: { total, free, reserved, active },
@@ -648,8 +780,8 @@ export type EventTablePerformance = {
 /**
  * AN3 — Performance per tavolo della serata. Universo = tavoli attivi della sede
  * dell'evento + eventuali tavoli `live_event` creati per la serata. Il ricavo per
- * tavolo arriva dagli ordini TERMINATO collegati alla prenotazione del tavolo
- * (gli ordini WALKIN non hanno tavolo e non concorrono).
+ * tavolo usa il modello a pavimento: max(consumo ordini TERMINATO, prezzo dei
+ * paganti che hanno pagato). Gli ordini WALKIN non hanno tavolo e non concorrono.
  */
 export async function getEventTablePerformance(
   tenantId: string,
@@ -691,35 +823,69 @@ export async function getEventTablePerformance(
     .groupBy(tableReservations.venueTableId);
   const resByTable = new Map(resAgg.map((r) => [r.venueTableId, r]));
 
-  const ordAgg = await db
+  // INCASSO per tavolo col pavimento: si aggrega per PRENOTAZIONE (max(consumo, pavimento
+  // pagato)) e si somma sul tavolo. Così la somma per-tavolo torna col totale dashboard.
+  const resFull = await db
     .select({
+      id: tableReservations.id,
       venueTableId: tableReservations.venueTableId,
+      pax: tableReservations.pax,
+      paxPricesJson: tableReservations.paxPricesJson,
+      paxPaidJson: tableReservations.paxPaidJson,
+    })
+    .from(tableReservations)
+    .where(
+      and(
+        eq(tableReservations.tenantId, tenantId),
+        eq(tableReservations.eventId, eventId),
+        sql`${tableReservations.status} NOT IN ('CANCELLED', 'NO_SHOW')`
+      )
+    );
+
+  const ordByRes = await db
+    .select({
+      reservationId: eventOrders.reservationId,
       ordersDone: sql<number>`COUNT(*)`,
       revenue: sql<number>`COALESCE(SUM(${eventOrders.totalCents}), 0)`,
     })
     .from(eventOrders)
-    .innerJoin(tableReservations, eq(eventOrders.reservationId, tableReservations.id))
     .where(
       and(
         eq(eventOrders.tenantId, tenantId),
         eq(eventOrders.eventId, eventId),
-        eq(eventOrders.status, "TERMINATO")
+        eq(eventOrders.status, "TERMINATO"),
+        sql`${eventOrders.reservationId} IS NOT NULL`
       )
     )
-    .groupBy(tableReservations.venueTableId);
-  const ordByTable = new Map(ordAgg.map((r) => [r.venueTableId, r]));
+    .groupBy(eventOrders.reservationId);
+  const ordByResMap = new Map(ordByRes.map((r) => [r.reservationId, r]));
+
+  const incassoByTable = new Map<string, number>();
+  const ordersDoneByTable = new Map<string, number>();
+  for (const r of resFull) {
+    const o = ordByResMap.get(r.id);
+    const consumo = Number(o?.revenue) || 0;
+    const floor = paidFloorCents(r.paxPricesJson, r.paxPaidJson, r.pax);
+    incassoByTable.set(
+      r.venueTableId,
+      (incassoByTable.get(r.venueTableId) ?? 0) + Math.max(consumo, floor)
+    );
+    ordersDoneByTable.set(
+      r.venueTableId,
+      (ordersDoneByTable.get(r.venueTableId) ?? 0) + (Number(o?.ordersDone) || 0)
+    );
+  }
 
   const tables: TablePerformanceRow[] = tableRows.map((t) => {
     const res = resByTable.get(t.id);
-    const ord = ordByTable.get(t.id);
     return {
       venueTableId: t.id,
       code: t.code,
       name: t.name,
       reservationsActive: Number(res?.cnt) || 0,
       paxActive: Number(res?.pax) || 0,
-      ordersDone: Number(ord?.ordersDone) || 0,
-      revenueCentsDone: Number(ord?.revenue) || 0,
+      ordersDone: ordersDoneByTable.get(t.id) ?? 0,
+      revenueCentsDone: incassoByTable.get(t.id) ?? 0,
     };
   });
 

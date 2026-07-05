@@ -508,9 +508,12 @@ export function OrderComposerModal({
     setOverBudgetConfirmOpen(false);
     const { prevStatus, prevVersion, prevCancelledReason } = applyOptimisticStatus("INVIATO");
     setTopError(null);
+    // Blocca i bottoni azione durante la mutation in volo (feedback "Invio…" + niente doppio invio).
+    setActionPhase("submitting");
     const res = await enqueueMutation(() =>
       sendOrder(clubSlug, orderId, prevVersion, sendIdem.key(), confirmOverBudget)
     );
+    setActionPhase("idle");
     if (!res.ok) {
       rollbackStatus(prevStatus, prevVersion, prevCancelledReason);
       // Fallback: il server segnala over-budget (budget lato client non aggiornato).
@@ -546,7 +549,9 @@ export function OrderComposerModal({
     if (!detail) return;
     const { prevStatus, prevVersion, prevCancelledReason } = applyOptimisticStatus("LETTO");
     setTopError(null);
+    setActionPhase("submitting");
     const res = await enqueueMutation(() => markOrderRead(clubSlug, orderId, prevVersion, readIdem.key()));
+    setActionPhase("idle");
     if (!res.ok) {
       rollbackStatus(prevStatus, prevVersion, prevCancelledReason);
       setTopError(res.message);
@@ -562,7 +567,9 @@ export function OrderComposerModal({
     if (!detail) return;
     const { prevStatus, prevVersion, prevCancelledReason } = applyOptimisticStatus("TERMINATO");
     setTopError(null);
+    setActionPhase("submitting");
     const res = await enqueueMutation(() => markOrderDone(clubSlug, orderId, prevVersion, doneIdem.key()));
+    setActionPhase("idle");
     if (!res.ok) {
       rollbackStatus(prevStatus, prevVersion, prevCancelledReason);
       setTopError(res.message);
@@ -586,7 +593,9 @@ export function OrderComposerModal({
     setCancelOpen(false);
     const { prevStatus, prevVersion, prevCancelledReason } = applyOptimisticStatus("ANNULLATO", reason);
 
+    setActionPhase("submitting");
     const res = await enqueueMutation(() => cancelOrder(clubSlug, orderId, prevVersion, reason));
+    setActionPhase("idle");
     if (!res.ok) {
       rollbackStatus(prevStatus, prevVersion, prevCancelledReason);
       setTopError(res.message);
@@ -625,7 +634,9 @@ export function OrderComposerModal({
     // Vuota → cancel diretto. Reason non richiesta, ma il backend la accetta.
     setTopError(null);
     const prevVersion = detail.order.version;
+    setActionPhase("submitting");
     const res = await enqueueMutation(() => cancelOrder(clubSlug, orderId, prevVersion, ""));
+    setActionPhase("idle");
     if (!res.ok) {
       setTopError(res.message);
       if (res.code === "VERSION_CONFLICT") await loadOrder();

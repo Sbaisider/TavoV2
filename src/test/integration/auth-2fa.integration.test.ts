@@ -26,7 +26,6 @@ import {
   verify2fa,
   generateRecoveryCodes,
   countRecoveryCodes,
-  AuthError,
   AuthErrorCode,
 } from "@/services/auth.service";
 import { POST as verify2faRoute } from "@/app/api/auth/2fa/verify/route";

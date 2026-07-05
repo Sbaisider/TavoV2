@@ -4,7 +4,7 @@ import { getOrCreateRequestId } from "@/lib/request-id";
 import { requireFreshAuth } from "@/lib/auth-guards";
 import { requireVerifiedEmail } from "@/lib/policies";
 import * as usersRepo from "@/repos/users.repo";
-import { twoFASetup, AuthError, AuthErrorCode } from "@/services/auth.service";
+import { twoFASetup, AuthError } from "@/services/auth.service";
 import QRCode from "qrcode";
 
 export async function GET(request: NextRequest) {

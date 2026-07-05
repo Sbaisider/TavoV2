@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { jsonSuccess, jsonErrorStructured, jsonError } from "@/lib/api-response";
 import { getOrCreateRequestId } from "@/lib/request-id";
 import { requireAuth } from "@/lib/auth";
-import { resendVerificationEmail, resendVerificationEmailByEmail, AuthError, AuthErrorCode } from "@/services/auth.service";
+import { resendVerificationEmail, resendVerificationEmailByEmail, AuthError } from "@/services/auth.service";
 
 export async function POST(request: NextRequest) {
   const requestId = getOrCreateRequestId(request.headers);

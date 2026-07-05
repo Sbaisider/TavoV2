@@ -291,7 +291,7 @@ function AnalyticsCore({
             }}
             title="Ci sono ordini rimasti in lavorazione: clicca per terminarli o annullarli"
           >
-            <div className={styles.kpiCardTitle}>Incasso ordini</div>
+            <div className={styles.kpiCardTitle}>Incasso</div>
             <div className={styles.kpiCardValue}>{formatEuro(a.orders.revenueCentsDone)}</div>
             <div className={styles.kpiCardHint} style={{ color: "var(--accent)", fontWeight: 600 }}>
               + {formatEuro(a.orders.revenueCentsInProgress)} in lavorazione · {reconcilableCount}{" "}
@@ -300,12 +300,12 @@ function AnalyticsCore({
           </button>
         ) : (
           <div className={styles.kpiCard}>
-            <div className={styles.kpiCardTitle}>Incasso ordini</div>
+            <div className={styles.kpiCardTitle}>Incasso</div>
             <div className={styles.kpiCardValue}>{formatEuro(a.orders.revenueCentsDone)}</div>
             <div className={styles.kpiCardHint}>
               {a.orders.revenueCentsInProgress > 0
                 ? `+ ${formatEuro(a.orders.revenueCentsInProgress)} in lavorazione`
-                : "solo ordini terminati"}
+                : "tavoli pagati + ordini terminati"}
             </div>
           </div>
         )}

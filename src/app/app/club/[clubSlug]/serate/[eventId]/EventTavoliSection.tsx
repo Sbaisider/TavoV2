@@ -103,6 +103,67 @@ function ElencoIconAlert() {
   );
 }
 
+const fmtEur = (n: number) =>
+  n.toLocaleString("it-IT", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+/**
+ * Blocco denaro della card prenotazione (mini-conto). Budget e Consumato non vanno
+ * MAI sommati: l'incasso del tavolo = max(budget, consumato) (regola pavimento tavolo).
+ * Con entrambe le voci presenti mostra il conto + riga "Da incassare" + chip over-budget;
+ * con una sola voce mostra una riga singola (nessun rischio di somma).
+ */
+function MoneyBlock({
+  priceTotal,
+  ordersTotalEur,
+}: {
+  priceTotal: number | null;
+  ordersTotalEur: number;
+}) {
+  const hasBudget = priceTotal != null && priceTotal > 0;
+  const hasOrders = ordersTotalEur > 0;
+  if (!hasBudget && !hasOrders) return null;
+
+  if (hasBudget && hasOrders) {
+    const budget = priceTotal as number;
+    const consumo = ordersTotalEur;
+    const incasso = Math.max(budget, consumo);
+    const over = consumo > budget ? consumo - budget : 0;
+    return (
+      <div className={cardStyles.miniConto}>
+        <div className={cardStyles.miniContoRow}>
+          <span className={cardStyles.miniContoLabel}>Budget tavolo</span>
+          <span className={cardStyles.miniContoValue}>€ {fmtEur(budget)}</span>
+        </div>
+        <div className={cardStyles.miniContoRow}>
+          <span className={cardStyles.miniContoLabel}>Consumato</span>
+          <span className={cardStyles.miniContoValue}>€ {fmtEur(consumo)}</span>
+        </div>
+        <div className={cardStyles.miniContoTotalRow}>
+          <span className={cardStyles.miniContoTotalLabel}>Da incassare</span>
+          <span className={cardStyles.miniContoTotalRight}>
+            {over > 0 ? (
+              <span className={cardStyles.overBudgetChip}>+{fmtEur(over)} oltre budget</span>
+            ) : null}
+            <span className={cardStyles.miniContoTotalValue}>€ {fmtEur(incasso)}</span>
+          </span>
+        </div>
+      </div>
+    );
+  }
+
+  // Una sola voce: riga singola, niente totale (nessuna ambiguità di somma).
+  const soloLabel = hasBudget ? "Prezzo tavolo" : "Consumato";
+  const soloValue = hasBudget ? (priceTotal as number) : ordersTotalEur;
+  return (
+    <div className={cardStyles.miniConto}>
+      <div className={cardStyles.miniContoSoloRow}>
+        <span className={cardStyles.miniContoTotalLabel}>{soloLabel}</span>
+        <span className={cardStyles.miniContoSoloValue}>€ {fmtEur(soloValue)}</span>
+      </div>
+    </div>
+  );
+}
+
 type Reservation = {
   id: string;
   eventId: string;
@@ -322,11 +383,12 @@ export function EventTavoliSection({
     reservationId: string;
     tableLabel: string;
   } | null>(null);
-  // Map locale del contatore ordini per reservation_id: aggiornata via onChange
-  // del modale (ottimistico) e iniziata da `ordersByReservation` props server-side.
-  const [orderCountByRes, setOrderCountByRes] = useState<Record<string, number>>(
-    ordersByReservation ?? {}
-  );
+  // Contatore ordini per reservation_id: letto DIRETTAMENTE dalla prop server-side.
+  // La prop resta fresca perché il modale chiama `router.refresh()` ad ogni cambiamento
+  // (ricalcolo del count dalla DB). Niente state locale: uno useState inizializzato una
+  // sola volta dalla prop resterebbe fermo dopo il refresh (badge stale). Coerente con la
+  // decisione 2026-06-01 di NON bumpare il contatore in modo ottimistico.
+  const orderCountByRes = ordersByReservation ?? {};
 
   useEffect(() => setModalMounted(true), []);
   useBodyScrollLock(createModalOpen);
@@ -604,30 +666,7 @@ export function EventTavoliSection({
                       <ElencoIconTotal />
                     </span>
                     <div className={cardStyles.elencoSegBody}>
-                      {priceTotal != null ? (
-                        <div className={`${cardStyles.totalRow} ${cardStyles.totalRowElencoH}`}>
-                          <span className={cardStyles.totalLabel}>Prezzo totale</span>
-                          <span className={cardStyles.totalAmount}>
-                            €{" "}
-                            {priceTotal.toLocaleString("it-IT", {
-                              minimumFractionDigits: 2,
-                              maximumFractionDigits: 2,
-                            })}
-                          </span>
-                        </div>
-                      ) : null}
-                      {ordersTotalEur > 0 ? (
-                        <div className={`${cardStyles.totalRow} ${cardStyles.totalRowElencoH}`}>
-                          <span className={cardStyles.totalLabel}>Ordini</span>
-                          <span className={cardStyles.totalAmount}>
-                            €{" "}
-                            {ordersTotalEur.toLocaleString("it-IT", {
-                              minimumFractionDigits: 2,
-                              maximumFractionDigits: 2,
-                            })}
-                          </span>
-                        </div>
-                      ) : null}
+                      <MoneyBlock priceTotal={priceTotal} ordersTotalEur={ordersTotalEur} />
                     </div>
                   </div>
                 ) : null}
@@ -714,24 +753,7 @@ export function EventTavoliSection({
                 ) : null}
                 {priceTotal != null || ordersTotalEur > 0 ? (
                   <div className={cardStyles.moneyFooter}>
-                    {priceTotal != null ? (
-                      <div className={cardStyles.moneyStat}>
-                        <span className={cardStyles.moneyStatLabel}>Prezzo totale</span>
-                        <span className={cardStyles.moneyStatAmount}>
-                          €{" "}
-                          {priceTotal.toLocaleString("it-IT", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                        </span>
-                      </div>
-                    ) : null}
-                    {ordersTotalEur > 0 ? (
-                      <div className={cardStyles.moneyStat}>
-                        <span className={cardStyles.moneyStatLabel}>Ordini</span>
-                        <span className={`${cardStyles.moneyStatAmount} ${cardStyles.moneyStatAmountAccent}`}>
-                          €{" "}
-                          {ordersTotalEur.toLocaleString("it-IT", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                        </span>
-                      </div>
-                    ) : null}
+                    <MoneyBlock priceTotal={priceTotal} ordersTotalEur={ordersTotalEur} />
                   </div>
                 ) : null}
                 {(r.operationalMatter === "HISTORICAL" || r.operationalMatter === "CANCELLED") && (
@@ -758,7 +780,7 @@ export function EventTavoliSection({
             )}
           </div>
           {(r.operationalMatter === "ACTIVE" || canManage) && (
-            <div className={cardStyles.actions}>
+            <div className={`${cardStyles.actions} ${elencoStackedLayout ? "" : cardStyles.actionsBar}`}>
               <span className={serateDash.cellActions}>
                 {/* Ondata 2A (2026-06-01): «Ordini (N)» sostituisce «Crea ordine».
                     Visibile sempre (anche serata chiusa) per consentire visione
@@ -818,7 +840,7 @@ export function EventTavoliSection({
                     )}
                     <button
                       type="button"
-                      className={`btn small ${serateDash.actDanger}`}
+                      className={`btn small ${serateDash.actDanger} ${cardStyles.dangerSpacer}`}
                       onClick={() => void handleDeleteReservation(r.id)}
                       disabled={submitting}
                     >

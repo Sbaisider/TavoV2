@@ -1,9 +1,15 @@
 # Tavò — Roadmap Master
 
-**Versione 1.10 — 4 luglio 2026**
+**Versione 1.11 — 5 luglio 2026**
 **Documento di analisi stato + roadmap multi-piattaforma (web, desktop, iOS, Android)**
 **⭐ Fonte di verità unica per lo stato del progetto.** Questo file (e il suo gemello `.docx`) sostituisce ogni altra roadmap: `docs/IMPLEMENTATION_ROADMAP.md` è stato rimosso il 3 lug 2026 perché non più allineato alla realtà (il dettaglio storico degli step resta nella history git). Non esistono più roadmap parallele.
 
+> **Changelog v1.11 (5 lug 2026):** **Incasso — modello "pavimento tavolo" (regola funzionale fondante) + card prenotazione riorganizzata.**
+> - **Regola incasso (fondante).** L'incasso di serata NON è più la sola somma degli ordini TERMINATO. Ogni **tavolo** incassa `max(consumo ordini TERMINATO, prezzo dei paganti che hanno CONFERMATO il pagamento)`; i **walk-in** aggiungono il loro totale TERMINATO. Conseguenze: pagare un tavolo aggiorna l'incasso anche senza ordini; se il tavolo consuma oltre il budget conta il consumo (niente doppio conteggio col prezzo tavolo). Prima il prezzo tavolo pagato era **invisibile** in Analytics. Pavimento calcolato **per-pagante** (`pax_paid_json` × `pax_prices_json`), quindi gestisce anche i pagamenti parziali.
+> - **Dove.** Helper condiviso `computeDoneIncassoByEvent` in `event-analytics.service.ts`, innestato in 4 viste per coerenza: dashboard serata + intervallo, snapshot **live**, confronto multi-serata, performance **per-tavolo** (AN3). `avgOrderCentsDone` resta sul solo ricavo ordini. Grafico incasso-per-ora e "fatturato indotto PR" restano metriche di consumo (il pavimento non si scompone per ora/PR). Label "Incasso ordini" → **"Incasso"**; CSV/PDF aggiornati. 6 test d'integrazione (consumo sopra/sotto budget, non pagato, parziale, pagato senza ordini via live, walk-in sommato).
+> - **Card prenotazione (UI).** Le due cifre "Prezzo totale" e "Ordini" affiancate inducevano a **sommarle** (300+450). Ora **mini-conto**: Budget + Consumato come righe, poi riga **"Da incassare" = max(...)** con chip "+X oltre budget". Componente condiviso `MoneyBlock` nei due layout della card. Con una sola voce → riga singola. Solo UI, nessun cambio dati.
+> - **Fix test AN4** (stat ordini per ora): era orfano del fix v1.5 UTC→Europe/Rome (si aspettava ore UTC). Riallineati gli input all'ora di Roma. Nessuna migration in tutta la v1.11.
+>
 > **Changelog v1.10 (4 lug 2026):** **Ordini (F3) chiuso al 100% — deep-link notifica cambusa.**
 > - La notifica `event_order_new` ora **fa deep-link** alla vista cambusa del club (`/app/club/[slug]/cambusa/ordini-serata`) invece di ripiegare su `/app`: `sendOrder` salva `clubSlug` nel `meta` della notifica e passa l'`url` completo al canale push; la riga in-app ricava lo slug dal `meta_json`. Chiude l'ultimo gap del flusso cameriere→cambusa. Asserzione sul `meta.clubSlug` aggiunta al test d'integrazione. Nessuna migration.
 > - **Ordini passa a 100%**: composer unico Serate+Ordini, walk-in, ciclo vita stati, lista per tavolo, storico + chiusura serata, optimistic UI + coda FIFO, idempotency keys, budget tavolo (tetto morbido), notifica cambusa con deep-link. Restano solo evoluzioni future non bloccanti (hardening edge-case aggiuntivo, apertura diretta del singolo ordine dal deep-link).
@@ -402,7 +408,7 @@ Riferimento: `cambusa-spec.md` §1–9.
 
 ### 6.H — Sotto-roadmap H: Analytics + Report (F7)
 
-**Stato:** ✅ 100% (agg. 3 lug 2026). Tutte le viste H.1-H.8: dashboard serata v1 + live snapshot, performance PR/zone/tavoli, stats ordini, consumi magazzino, confronto multi-serata, grafici a barre inline, export **CSV + PDF** (H.7), preset intervallo rapidi + **viste salvate per-utente** (H.8, migration 0063 `analytics_saved_views`), **riconciliazione ordini rimasti in lavorazione su serate chiuse** (card Incasso cliccabile → Termina/Annulla, o `pnpm reconcile:order`). Fix fuso orario fasce (Europe/Rome). Evoluzioni future non bloccanti: export XLSX, dashboard drag&drop, test E2E.
+**Stato:** ✅ 100% (agg. 5 lug 2026). Tutte le viste H.1-H.8: dashboard serata v1 + live snapshot, performance PR/zone/tavoli, stats ordini, consumi magazzino, confronto multi-serata, grafici a barre inline, export **CSV + PDF** (H.7), preset intervallo rapidi + **viste salvate per-utente** (H.8, migration 0063 `analytics_saved_views`), **riconciliazione ordini rimasti in lavorazione su serate chiuse** (card Incasso cliccabile → Termina/Annulla, o `pnpm reconcile:order`). Fix fuso orario fasce (Europe/Rome). **Incasso: modello "pavimento tavolo" (v1.11)** — ogni tavolo incassa `max(consumo ordini TERMINATO, prezzo dei paganti che hanno pagato)` + walk-in; pagare un tavolo aggiorna l'incasso, niente doppio conteggio col prezzo tavolo. Applicato a dashboard/range/live/confronto/per-tavolo via `computeDoneIncassoByEvent`. Evoluzioni future non bloccanti: export XLSX, dashboard drag&drop, test E2E.
 
 | # | Task | Stato | Stima |
 |---|---|---|---|

@@ -10,7 +10,6 @@ import {
   IconTables,
   IconLocations,
   IconFloorplan,
-  IconLayoutRequest,
   IconCambusa,
   IconWarehouse,
   IconAnalytics,

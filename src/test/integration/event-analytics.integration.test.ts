@@ -577,18 +577,19 @@ describe("event analytics avanzate (integration)", () => {
     const fx = await seedTenantLocationsOpenEventAndVenueTables();
     const userId = await seedUser();
 
-    // 2 terminati (120s e 60s), 1 annullato. Volumi: ora 22 → 2 ordini, ora 23 → 1.
+    // 2 terminati (120s e 60s), 1 annullato. Volumi per ORA DI ROMA (hourKeyRome):
+    // ora 22 → 2 ordini, ora 23 → 1. Timestamp in UTC = ora Roma − 2h (DST giugno).
     await insertRawOrder({
       tenantId: fx.tenantId, eventId: fx.eventOpenId, userId, status: "TERMINATO", totalCents: 10000,
-      createdAt: "2026-06-15T22:00:00.000Z", statusChangedAt: "2026-06-15T22:02:00.000Z",
+      createdAt: "2026-06-15T20:00:00.000Z", statusChangedAt: "2026-06-15T20:02:00.000Z",
     });
     await insertRawOrder({
       tenantId: fx.tenantId, eventId: fx.eventOpenId, userId, status: "TERMINATO", totalCents: 5000,
-      createdAt: "2026-06-15T22:30:00.000Z", statusChangedAt: "2026-06-15T22:31:00.000Z",
+      createdAt: "2026-06-15T20:30:00.000Z", statusChangedAt: "2026-06-15T20:31:00.000Z",
     });
     await insertRawOrder({
       tenantId: fx.tenantId, eventId: fx.eventOpenId, userId, status: "ANNULLATO",
-      createdAt: "2026-06-15T23:00:00.000Z",
+      createdAt: "2026-06-15T21:00:00.000Z",
     });
 
     const stats = await getEventOrdersStats(fx.tenantId, fx.eventOpenId);
@@ -674,5 +675,117 @@ describe("event analytics avanzate (integration)", () => {
     expect(empty.eventCount).toBe(0);
     expect(empty.analytics.orders.total).toBe(0);
     expect(empty.analytics.orders.revenueCentsDone).toBe(0);
+  });
+});
+
+// --- Incasso: modello a pavimento tavolo (2026-07-05) ---
+// Ogni tavolo incassa max(consumo ordini TERMINATO, prezzo dei paganti che hanno
+// confermato il pagamento). I walk-in si sommano. Prezzi in EUR (×100 = centesimi).
+
+async function insertReservationWithPrices(input: {
+  tenantId: string;
+  eventId: string;
+  venueTableId: string;
+  pax: number;
+  pricesEur: number[];
+  paid: boolean[];
+  status?: "RESERVED" | "SEATED" | "CANCELLED" | "NO_SHOW";
+}): Promise<string> {
+  const id = crypto.randomUUID();
+  const t = now();
+  await db.insert(schema.tableReservations).values({
+    id,
+    tenantId: input.tenantId,
+    eventId: input.eventId,
+    venueTableId: input.venueTableId,
+    guestName: "Floor test",
+    pax: input.pax,
+    status: input.status ?? "SEATED",
+    notes: null,
+    prName: null,
+    paxPricesJson: JSON.stringify(input.pricesEur),
+    paxPaidJson: JSON.stringify(input.paid),
+    createdAt: t,
+    updatedAt: t,
+  });
+  return id;
+}
+
+describe("event analytics — incasso modello a pavimento tavolo", () => {
+  beforeAll(() => {
+    const url = process.env.DATABASE_URL ?? "";
+    if (!url.includes("tavo-reservations-integration")) {
+      throw new Error("Expected DATABASE_URL from vitest-setup.");
+    }
+  });
+
+  it("consumo sopra il budget + tavolo pagato → incassa il consumo (max)", async () => {
+    const fx = await seedTenantLocationsOpenEventAndVenueTables();
+    const userId = await seedUser();
+    const resId = await insertReservationWithPrices({
+      tenantId: fx.tenantId, eventId: fx.eventOpenId, venueTableId: fx.venueTableAId,
+      pax: 2, pricesEur: [150, 150], paid: [true, true],
+    });
+    await insertRawOrder({ tenantId: fx.tenantId, eventId: fx.eventOpenId, userId, status: "TERMINATO", totalCents: 45000, reservationId: resId });
+    const a = await getEventAnalytics(fx.tenantId, fx.eventOpenId);
+    expect(a.orders.revenueCentsDone).toBe(45000); // max(45000, pavimento 30000)
+  });
+
+  it("consumo sotto il budget + tavolo pagato → incassa il pavimento (max)", async () => {
+    const fx = await seedTenantLocationsOpenEventAndVenueTables();
+    const userId = await seedUser();
+    const resId = await insertReservationWithPrices({
+      tenantId: fx.tenantId, eventId: fx.eventOpenId, venueTableId: fx.venueTableAId,
+      pax: 2, pricesEur: [150, 150], paid: [true, true],
+    });
+    await insertRawOrder({ tenantId: fx.tenantId, eventId: fx.eventOpenId, userId, status: "TERMINATO", totalCents: 10000, reservationId: resId });
+    const a = await getEventAnalytics(fx.tenantId, fx.eventOpenId);
+    expect(a.orders.revenueCentsDone).toBe(30000); // max(10000, pavimento 30000)
+  });
+
+  it("tavolo NON pagato → pavimento 0, incassa solo il consumo", async () => {
+    const fx = await seedTenantLocationsOpenEventAndVenueTables();
+    const userId = await seedUser();
+    const resId = await insertReservationWithPrices({
+      tenantId: fx.tenantId, eventId: fx.eventOpenId, venueTableId: fx.venueTableAId,
+      pax: 2, pricesEur: [150, 150], paid: [false, false],
+    });
+    await insertRawOrder({ tenantId: fx.tenantId, eventId: fx.eventOpenId, userId, status: "TERMINATO", totalCents: 10000, reservationId: resId });
+    const a = await getEventAnalytics(fx.tenantId, fx.eventOpenId);
+    expect(a.orders.revenueCentsDone).toBe(10000);
+  });
+
+  it("pagamento parziale + nessun ordine → incassa solo la quota pagata", async () => {
+    const fx = await seedTenantLocationsOpenEventAndVenueTables();
+    await insertReservationWithPrices({
+      tenantId: fx.tenantId, eventId: fx.eventOpenId, venueTableId: fx.venueTableAId,
+      pax: 2, pricesEur: [150, 150], paid: [true, false],
+    });
+    const a = await getEventAnalytics(fx.tenantId, fx.eventOpenId);
+    expect(a.orders.revenueCentsDone).toBe(15000); // solo 1 pagante su 2
+  });
+
+  it("tavolo pagato senza ordini → incasso live = pavimento (pagare aggiorna analytics)", async () => {
+    const fx = await seedTenantLocationsOpenEventAndVenueTables();
+    await insertReservationWithPrices({
+      tenantId: fx.tenantId, eventId: fx.eventOpenId, venueTableId: fx.venueTableAId,
+      pax: 2, pricesEur: [150, 150], paid: [true, true],
+    });
+    const live = await getEventLiveSnapshot(fx.tenantId, fx.eventOpenId);
+    expect(live.orders.revenueCentsDone).toBe(30000);
+    expect(live.orders.done).toBe(0);
+  });
+
+  it("walk-in si somma all'incasso tavoli", async () => {
+    const fx = await seedTenantLocationsOpenEventAndVenueTables();
+    const userId = await seedUser();
+    const resId = await insertReservationWithPrices({
+      tenantId: fx.tenantId, eventId: fx.eventOpenId, venueTableId: fx.venueTableAId,
+      pax: 2, pricesEur: [150, 150], paid: [true, true],
+    });
+    await insertRawOrder({ tenantId: fx.tenantId, eventId: fx.eventOpenId, userId, status: "TERMINATO", totalCents: 10000, reservationId: resId }); // tavolo max(10000,30000)=30000
+    await insertRawOrder({ tenantId: fx.tenantId, eventId: fx.eventOpenId, userId, status: "TERMINATO", totalCents: 5000, orderType: "WALKIN" }); // +5000
+    const a = await getEventAnalytics(fx.tenantId, fx.eventOpenId);
+    expect(a.orders.revenueCentsDone).toBe(35000);
   });
 });

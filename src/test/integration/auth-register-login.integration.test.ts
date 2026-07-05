@@ -28,7 +28,6 @@ vi.mock("@/lib/mailer", () => ({
 import { db } from "@/db";
 import { users, pendingUsers, emailVerificationTokens, tenants, memberships } from "@/db/schema";
 import * as authService from "@/services/auth.service";
-import { AuthError } from "@/services/auth.service";
 import * as usersRepo from "@/repos/users.repo";
 import { hashToken } from "@/lib/tokens";
 import { resetRateLimits } from "@/lib/rate-limit";

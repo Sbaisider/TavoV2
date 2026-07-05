@@ -1,7 +1,6 @@
 import { db } from "@/db";
 import { platformAdmins } from "@/db/schema";
 import { eq } from "drizzle-orm";
-import type { NewPlatformAdmin } from "@/db/schema";
 
 export async function isPlatformAdmin(userId: string): Promise<boolean> {
   const row = await db.query.platformAdmins.findFirst({

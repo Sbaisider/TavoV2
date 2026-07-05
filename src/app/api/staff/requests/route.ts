@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { jsonSuccess, jsonError } from "@/lib/api-response";
 import { getOrCreateRequestId } from "@/lib/request-id";
 import { requireAuth } from "@/lib/auth";
-import { requireMembership, requireApproverRole } from "@/lib/rbac";
+import { requireApproverRole } from "@/lib/rbac";
 import { db } from "@/db";
 import { memberships } from "@/db/schema";
 import { and, eq, sql } from "drizzle-orm";

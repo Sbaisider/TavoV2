@@ -7,7 +7,6 @@ import * as locationsRepo from "@/repos/locations.repo";
 import { getFloorplanCapabilityForTenant } from "@/services/floorplan-capabilities.service";
 import { PiantineListClient } from "./PiantineListClient";
 import { PiantineHeader } from "./PiantineHeader";
-import styles from "../../club.module.css";
 
 type Props = { params: Promise<{ clubSlug: string }> };
 

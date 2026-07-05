@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { jsonSuccess, jsonErrorStructured } from "@/lib/api-response";
+import { jsonSuccess } from "@/lib/api-response";
 import { getOrCreateRequestId } from "@/lib/request-id";
 import { listClubs } from "@/services/public.service";
 

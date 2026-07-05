@@ -80,7 +80,7 @@ export async function GET(
     rows.push(["KPI", "Ordini totali", analytics.orders.total, ""]);
     rows.push(["KPI", "Ordini tavolo", analytics.orders.tableCount, ""]);
     rows.push(["KPI", "Ordini walk-in", analytics.orders.walkinCount, ""]);
-    rows.push(["KPI", "Incasso terminati (EUR)", formatCentsForCsv(analytics.orders.revenueCentsDone), ""]);
+    rows.push(["KPI", "Incasso (EUR)", formatCentsForCsv(analytics.orders.revenueCentsDone), ""]);
     rows.push(["KPI", "In lavorazione (EUR)", formatCentsForCsv(analytics.orders.revenueCentsInProgress), ""]);
     rows.push(["KPI", "Scontrino medio (EUR)", formatCentsForCsv(analytics.orders.avgOrderCentsDone), ""]);
     rows.push([]);
@@ -123,7 +123,7 @@ export async function GET(
     lines.push({ text: dateLabel, size: 10, gap: 12 });
 
     lines.push({ text: "Incassi & ordini", size: 13, bold: true, gap: 3 });
-    lines.push({ text: `Incasso (ordini terminati): ${euro(analytics.orders.revenueCentsDone)}` });
+    lines.push({ text: `Incasso (tavoli pagati + ordini): ${euro(analytics.orders.revenueCentsDone)}` });
     lines.push({ text: `In lavorazione: ${euro(analytics.orders.revenueCentsInProgress)}` });
     lines.push({ text: `Scontrino medio: ${euro(analytics.orders.avgOrderCentsDone)}` });
     lines.push({

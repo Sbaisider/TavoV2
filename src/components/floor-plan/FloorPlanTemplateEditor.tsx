@@ -19,7 +19,6 @@ import {
   clampObject,
   clampPolygonPoints,
   constrainPoint,
-  SAFE_MARGIN,
 } from "@/lib/floorPlanDocument";
 
 const HANDLE_WORLD = 5;

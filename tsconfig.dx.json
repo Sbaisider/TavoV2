@@ -5,6 +5,8 @@
     "apps/mobile",
     "KEWOS",
     "src/components/floor-plan/**",
-    "src/app/app/admin/floorplans/**"
+    "src/app/app/admin/floorplans/**",
+    "e2e",
+    "playwright.config.ts"
   ]
 }

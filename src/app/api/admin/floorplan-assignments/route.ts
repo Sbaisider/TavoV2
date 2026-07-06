@@ -15,6 +15,9 @@ function mapAssignmentErrorToStatus(code: string): number {
   if (code === assignmentsService.ADMIN_ASSIGNMENT_CODES.ASSIGNMENT_FAILED) {
     return 500;
   }
+  if (code === assignmentsService.ADMIN_ASSIGNMENT_CODES.EVENT_OPEN) {
+    return 409;
+  }
   return 400;
 }
 

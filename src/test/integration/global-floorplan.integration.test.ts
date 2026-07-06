@@ -565,4 +565,138 @@ describe("global floorplan domain (integration)", () => {
 
     assertTenantCoherence(fx.tenantId);
   });
+
+  it("7) GUARD serata aperta: ASSIGN bloccato (EVENT_OPEN), UNASSIGN consentito (Opzione A)", async () => {
+    const fx = await seedClubWithTwoLocations();
+    const layout = await createGlobalLayout("Guard serata", buildDoc({ w: 900, h: 600, objectCount: 1 }));
+
+    // Serata APERTA sulla sede A.
+    const now = new Date().toISOString();
+    await db.insert(schema.events).values({
+      id: crypto.randomUUID(),
+      tenantId: fx.tenantId,
+      formatId: null,
+      locationId: fx.locationAId,
+      name: "Serata aperta",
+      dateStart: now,
+      dateEnd: now,
+      status: "open",
+      visibility: "PRIVATE",
+      currency: "EUR",
+      createdAt: now,
+    });
+
+    // Assign sulla sede A (con serata aperta) → bloccato.
+    const blockedAssign = await adminAssignment.assignLayoutToLocation({
+      clubSlug: fx.clubSlug,
+      locationId: fx.locationAId,
+      layoutId: layout.id,
+    });
+    expect(blockedAssign.ok).toBe(false);
+    if (!blockedAssign.ok) expect(blockedAssign.code).toBe("EVENT_OPEN");
+
+    // Sede B (nessun evento) → assign consentito: il guard è per-sede, non per-tenant.
+    const okAssignB = await adminAssignment.assignLayoutToLocation({
+      clubSlug: fx.clubSlug,
+      locationId: fx.locationBId,
+      layoutId: layout.id,
+    });
+    expect(okAssignB.ok).toBe(true);
+
+    // Unassign sulla sede A (serata aperta) → CONSENTITO (Opzione A): la rimozione è
+    // sicura anche a serata avviata; il guard vale solo per assign/reassign.
+    const unassignA = await adminAssignment.unassignLayoutFromLocation({
+      clubSlug: fx.clubSlug,
+      locationId: fx.locationAId,
+    });
+    expect(unassignA.ok).toBe(true);
+
+    assertTenantCoherence(fx.tenantId);
+  });
+
+  it("8) UNASSIGN ibrido: materializzato senza prenotazioni cancellato, con prenotazioni detach", async () => {
+    const fx = await seedClubWithTwoLocations();
+    const layout = await createGlobalLayout("Con tavolo", buildDocWithOperationalTable({ w: 800, h: 600 }));
+
+    // Sede A: materializza (1 venue_table dal TABLE object), nessuna prenotazione.
+    expect(
+      (
+        await adminAssignment.assignLayoutToLocation({
+          clubSlug: fx.clubSlug,
+          locationId: fx.locationAId,
+          layoutId: layout.id,
+        })
+      ).ok
+    ).toBe(true);
+    const tablesA = sqliteDb
+      .prepare(`SELECT id FROM venue_tables WHERE tenant_id = ? AND location_id = ?`)
+      .all(fx.tenantId, fx.locationAId) as Array<{ id: string }>;
+    expect(tablesA.length).toBe(1);
+
+    // Sede B: materializza + una prenotazione sul tavolo (storico da preservare).
+    expect(
+      (
+        await adminAssignment.assignLayoutToLocation({
+          clubSlug: fx.clubSlug,
+          locationId: fx.locationBId,
+          layoutId: layout.id,
+        })
+      ).ok
+    ).toBe(true);
+    const tableB = sqliteDb
+      .prepare(`SELECT id FROM venue_tables WHERE tenant_id = ? AND location_id = ?`)
+      .get(fx.tenantId, fx.locationBId) as { id: string } | undefined;
+    expect(tableB).toBeTruthy();
+    const now = new Date().toISOString();
+    const eventId = crypto.randomUUID();
+    await db.insert(schema.events).values({
+      id: eventId,
+      tenantId: fx.tenantId,
+      formatId: null,
+      locationId: fx.locationBId,
+      name: "Serata",
+      dateStart: now,
+      dateEnd: now,
+      status: "scheduled",
+      visibility: "PRIVATE",
+      currency: "EUR",
+      createdAt: now,
+    });
+    await db.insert(schema.tableReservations).values({
+      id: crypto.randomUUID(),
+      tenantId: fx.tenantId,
+      eventId,
+      venueTableId: tableB!.id,
+      guestName: "Rossi",
+      pax: 2,
+      status: "RESERVED",
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    // Unassign A → tavolo SENZA prenotazioni cancellato.
+    expect(
+      (await adminAssignment.unassignLayoutFromLocation({ clubSlug: fx.clubSlug, locationId: fx.locationAId })).ok
+    ).toBe(true);
+    const afterA = sqliteDb
+      .prepare(`SELECT id FROM venue_tables WHERE tenant_id = ? AND location_id = ?`)
+      .all(fx.tenantId, fx.locationAId);
+    expect(afterA.length).toBe(0);
+
+    // Unassign B → tavolo CON prenotazione detach (esiste ancora, floorplan_id/object NULL).
+    expect(
+      (await adminAssignment.unassignLayoutFromLocation({ clubSlug: fx.clubSlug, locationId: fx.locationBId })).ok
+    ).toBe(true);
+    const afterB = sqliteDb
+      .prepare(
+        `SELECT id, floorplan_id AS fp, floorplan_object_id AS fo
+         FROM venue_tables WHERE tenant_id = ? AND location_id = ?`
+      )
+      .all(fx.tenantId, fx.locationBId) as Array<{ id: string; fp: string | null; fo: string | null }>;
+    expect(afterB.length).toBe(1);
+    expect(afterB[0]!.fp).toBeNull();
+    expect(afterB[0]!.fo).toBeNull();
+
+    assertTenantCoherence(fx.tenantId);
+  });
 });

@@ -278,17 +278,20 @@ export function syncOperationalTablesFromAssignedLayout(input: {
 }
 
 /**
- * Step 3 — unassign sede: rimuove tavoli materializzati (derivati layout) per location.
+ * Step 3 — unassign sede: pulizia IBRIDA dei tavoli materializzati (floorplan_id NOT NULL)
+ * per location. Cablato in `unassignLayoutFromLocation` (2026-07-05).
  *
- * [LIFECYCLE_HOOK_UNWIRED — non dead code]
- * Stato: nessun caller nel repo; hook previsto per il flusso unassign/clear materializzati quando sarà cablato.
- * Policy: `docs/event-table-live-exceptions-policy.md` (matrice “bulk delete pre venue_tables”).
- * Non rimuovere senza sostituire il wiring o aggiornare la policy.
+ * IBRIDO (decisione Omar 2026-07-05): i tavoli materializzati SENZA prenotazioni si
+ * CANCELLANO (nessuno storico da preservare) insieme alle loro righe live; quelli CON
+ * prenotazioni si DETACH-ano (floorplan_id/floorplan_object_id = NULL → restano come
+ * tavoli manuali), così non si perde storico e non si viola la FK NOT NULL
+ * `table_reservations.venue_table_id`.
+ * Policy: `docs/event-table-live-exceptions-policy.md` (bulk delete pre venue_tables).
  */
 export async function clearMaterializedOperationalTablesForLocation(input: {
   tenantId: string;
   locationId: string;
-}): Promise<{ removedCount: number }> {
+}): Promise<{ removedCount: number; detachedCount: number }> {
   const rows = sqliteDb
     .prepare(
       `SELECT id
@@ -297,14 +300,34 @@ export async function clearMaterializedOperationalTablesForLocation(input: {
     )
     .all(input.tenantId, input.locationId) as Array<{ id: string }>;
 
-  await liveTableService.deleteLiveRowsForTenantAndVenueTableIds(
-    input.tenantId,
-    rows.map((r) => r.id)
+  // Partiziona: con prenotazioni → detach (preserva storico + FK); senza → delete.
+  const hasReservation = sqliteDb.prepare(
+    `SELECT 1 FROM table_reservations WHERE venue_table_id = ? LIMIT 1`
   );
-
-  const del = sqliteDb.prepare(`DELETE FROM venue_tables WHERE id = ?`);
+  const toDelete: string[] = [];
+  const toDetach: string[] = [];
   for (const row of rows) {
-    del.run(row.id);
+    if (hasReservation.get(row.id)) toDetach.push(row.id);
+    else toDelete.push(row.id);
   }
-  return { removedCount: rows.length };
+
+  // Righe live SOLO dei tavoli da cancellare (orchestrazione consentita: il service live).
+  if (toDelete.length > 0) {
+    await liveTableService.deleteLiveRowsForTenantAndVenueTableIds(input.tenantId, toDelete);
+  }
+
+  const now = new Date().toISOString();
+  const tx = sqliteDb.transaction(() => {
+    const del = sqliteDb.prepare(`DELETE FROM venue_tables WHERE id = ?`);
+    for (const id of toDelete) del.run(id);
+    const detach = sqliteDb.prepare(
+      `UPDATE venue_tables
+       SET floorplan_id = NULL, floorplan_object_id = NULL, updated_at = ?
+       WHERE id = ?`
+    );
+    for (const id of toDetach) detach.run(now, id);
+  });
+  tx();
+
+  return { removedCount: toDelete.length, detachedCount: toDetach.length };
 }

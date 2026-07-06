@@ -8,6 +8,8 @@ import {
   materializeGlobalLayoutSnapshot,
   unassignAndRemoveSnapshot,
 } from "@/services/global-floorplan-materialization.service";
+import { clearMaterializedOperationalTablesForLocation } from "@/services/floorplan-materialization.service";
+import { getActiveEventForTenant } from "@/lib/active-event";
 
 export const ADMIN_ASSIGNMENT_CODES = {
   CLUB_NOT_FOUND: "CLUB_NOT_FOUND",
@@ -15,7 +17,32 @@ export const ADMIN_ASSIGNMENT_CODES = {
   LAYOUT_NOT_FOUND: "LAYOUT_NOT_FOUND",
   LOCATION_NOT_IN_CLUB: "LOCATION_NOT_IN_CLUB",
   ASSIGNMENT_FAILED: "ASSIGNMENT_FAILED",
+  /** La sede ha una serata aperta: modificare la piantina la destabilizzerebbe in corsa. */
+  EVENT_OPEN: "EVENT_OPEN",
 } as const;
+
+/**
+ * Guard #3 (bridge, Opzione A): vieta ASSIGN/REASSIGN piantina se la sede ha una serata
+ * APERTA (sostituire la piantina sotto una serata live la destabilizza). NON si applica
+ * all'unassign, che è una rimozione sicura consentita anche a serata avviata.
+ * Il vincolo "1 serata aperta per tenant" garantisce al più un evento open; blocca solo
+ * se quell'evento è proprio su questa sede. Ritorna null se via libera.
+ */
+async function openEventOnLocationFailure(
+  tenantId: string,
+  locationId: string
+): Promise<{ ok: false; code: AdminAssignmentCode; message: string } | null> {
+  const openEvent = await getActiveEventForTenant(tenantId);
+  if (openEvent && openEvent.locationId === locationId) {
+    return {
+      ok: false,
+      code: ADMIN_ASSIGNMENT_CODES.EVENT_OPEN,
+      message:
+        "La sede ha una serata aperta. Chiudi la serata prima di assegnare o rimuovere la piantina.",
+    };
+  }
+  return null;
+}
 
 export type AdminAssignmentCode =
   (typeof ADMIN_ASSIGNMENT_CODES)[keyof typeof ADMIN_ASSIGNMENT_CODES];
@@ -222,6 +249,9 @@ export async function assignLayoutToLocation(input: {
     };
   }
 
+  const assignGuard = await openEventOnLocationFailure(club.id, location.id);
+  if (assignGuard) return assignGuard;
+
   try {
     await materializeGlobalLayoutSnapshot({
       tenantId: club.id,
@@ -290,7 +320,18 @@ export async function unassignLayoutFromLocation(input: {
     };
   }
 
+  // Nota (Opzione A, 2026-07-05): NIENTE guard "serata aperta" sull'unassign. Togliere la
+  // piantina a serata avviata è una capacità voluta e sicura (stacca → list-mode, tavoli/live
+  // preservati; vedi reservations.integration Test 4). Il guard resta solo su assign/reassign,
+  // dove il pericolo è sostituire la piantina sotto una serata in corso.
   try {
+    // Bridge #2 (ibrido): prima pulisci i tavoli materializzati — delete quelli senza
+    // prenotazioni, detach quelli con storico. Va PRIMA di rimuovere floorplan/oggetti,
+    // così le survivor hanno già floorplan_object_id = NULL (nessuna FK violata al DELETE).
+    await clearMaterializedOperationalTablesForLocation({
+      tenantId: club.id,
+      locationId: location.id,
+    });
     await unassignAndRemoveSnapshot({ tenantId: club.id, locationId: location.id });
     // Cleanup aggiuntivo: floorplans "legacy" (creati via flusso richiesta approvata)
     // non hanno una riga di assignment, quindi unassignAndRemoveSnapshot non li

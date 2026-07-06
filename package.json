@@ -27,6 +27,8 @@
     "db:studio": "drizzle-kit studio",
     "wipe:discoteche": "tsx scripts/wipe-discoteche.ts",
     "test:integration": "vitest run --config vitest.config.mjs",
+    "test:e2e": "playwright test",
+    "test:e2e:ui": "playwright test --ui",
     "mobile:dev": "pnpm --filter mobile dev",
     "mobile:android": "pnpm --filter mobile android",
     "mobile:ios": "pnpm --filter mobile ios"
@@ -55,6 +57,7 @@
   "devDependencies": {
     "@eslint/js": "^9.39.4",
     "@next/bundle-analyzer": "^15.5.19",
+    "@playwright/test": "^1.49.1",
     "@testing-library/dom": "^10.4.0",
     "@testing-library/react": "^16.3.0",
     "@types/bcryptjs": "^2.4.6",

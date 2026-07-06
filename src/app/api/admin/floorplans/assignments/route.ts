@@ -152,9 +152,14 @@ export async function DELETE(request: NextRequest) {
 
   const clubSlug = typeof body.clubSlug === "string" ? body.clubSlug.trim() : "";
   const locationId = typeof body.locationId === "string" ? body.locationId.trim() : "";
-  if (!clubSlug || !locationId) {
+  const floorplanId = typeof body.floorplanId === "string" ? body.floorplanId.trim() : "";
+  if (!clubSlug || !locationId || !floorplanId) {
     return NextResponse.json(
-      jsonErrorStructured("BAD_REQUEST", "clubSlug e locationId sono obbligatori", requestId),
+      jsonErrorStructured(
+        "BAD_REQUEST",
+        "clubSlug, locationId e floorplanId sono obbligatori",
+        requestId
+      ),
       { status: 400 }
     );
   }
@@ -162,6 +167,7 @@ export async function DELETE(request: NextRequest) {
   const result = await assignmentsService.unassignLayoutFromLocation({
     clubSlug,
     locationId,
+    floorplanId,
   });
   if (!result.ok) {
     return NextResponse.json(

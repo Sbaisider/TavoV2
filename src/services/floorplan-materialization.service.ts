@@ -291,14 +291,24 @@ export function syncOperationalTablesFromAssignedLayout(input: {
 export async function clearMaterializedOperationalTablesForLocation(input: {
   tenantId: string;
   locationId: string;
+  /** Multi-piantina: se presente, limita la pulizia ai tavoli di QUELLA stanza (floorplan). */
+  floorplanId?: string;
 }): Promise<{ removedCount: number; detachedCount: number }> {
-  const rows = sqliteDb
-    .prepare(
-      `SELECT id
-       FROM venue_tables
-       WHERE tenant_id = ? AND location_id = ? AND floorplan_id IS NOT NULL`
-    )
-    .all(input.tenantId, input.locationId) as Array<{ id: string }>;
+  const rows = (
+    input.floorplanId
+      ? sqliteDb
+          .prepare(
+            `SELECT id FROM venue_tables
+             WHERE tenant_id = ? AND location_id = ? AND floorplan_id = ?`
+          )
+          .all(input.tenantId, input.locationId, input.floorplanId)
+      : sqliteDb
+          .prepare(
+            `SELECT id FROM venue_tables
+             WHERE tenant_id = ? AND location_id = ? AND floorplan_id IS NOT NULL`
+          )
+          .all(input.tenantId, input.locationId)
+  ) as Array<{ id: string }>;
 
   // Partiziona: con prenotazioni → detach (preserva storico + FK); senza → delete.
   const hasReservation = sqliteDb.prepare(

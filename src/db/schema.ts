@@ -147,9 +147,11 @@ export const floorplanAssignments = sqliteTable(
     updatedAt: text("updated_at").notNull(),
   },
   (table) => ({
-    tenantLocationUdx: uniqueIndex("floorplan_assignments_tenant_location_uidx").on(
+    // Multi-piantina (0065): una assegnazione per (sede, layout) → una stanza per layout.
+    tenantLocationLayoutUdx: uniqueIndex("floorplan_assignments_tenant_location_layout_uidx").on(
       table.tenantId,
-      table.locationId
+      table.locationId,
+      table.layoutId
     ),
   })
 );

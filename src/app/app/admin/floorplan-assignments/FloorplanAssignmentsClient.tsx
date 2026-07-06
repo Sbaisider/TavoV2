@@ -4,21 +4,25 @@ import { useCallback, useEffect, useState } from "react";
 import styles from "../admin.module.css";
 
 type Club = { id: string; slug: string; name: string };
-type AssignmentStatus = "assigned" | "legacy" | "not_assigned";
+
+// Multi-piantina: una sede ha una LISTA di stanze (piantine), assegnate o legacy.
+type RoomAssignment = {
+  status: "assigned" | "legacy";
+  layoutId: string | null;
+  layoutName: string | null;
+  sourceLayoutUpdatedAt: string | null;
+  materializedFloorplanId: string | null;
+  /** Chiave per rimuovere la stanza. */
+  floorplanId: string | null;
+  /** Bridge #1: template modificato dopo l'assegnazione → snapshot da ri-applicare. */
+  stale: boolean;
+};
+
+type LocationRow = { id: string; name: string; rooms: RoomAssignment[] };
+
 type SelectedClubSnapshot = {
   club: Club;
-  locations: Array<{
-    id: string;
-    name: string;
-    assignment: {
-      status: AssignmentStatus;
-      layoutId: string | null;
-      layoutName: string | null;
-      sourceLayoutUpdatedAt: string | null;
-      materializedFloorplanId: string | null;
-      floorplanId: string | null;
-    };
-  }>;
+  locations: LocationRow[];
   layouts: Array<{ id: string; name: string }>;
 };
 
@@ -103,21 +107,11 @@ export function FloorplanAssignmentsClient() {
     void loadAssignments(selectedClubSlug);
   };
 
+  // Multi-piantina: assegnare una piantina AGGIUNGE una stanza alla sede (nessun blocco
+  // "una sola"). Ri-assegnare lo stesso layout = ri-materializzazione di quella stanza.
   const requestAssign = () => {
     if (!selectedClubSlug || !selectedLocationId || !assignLayoutId) {
       setError("Seleziona discoteca, sede e piantina.");
-      return;
-    }
-    // Regola: una sede può avere una sola piantina assegnata. Se ne ha già una
-    // (assigned o legacy), blocco con messaggio chiaro. L'admin deve prima
-    // rimuovere quella esistente dalla tabella "Piantine assegnate".
-    const target = selectedClub?.locations.find((l) => l.id === selectedLocationId);
-    if (target && target.assignment.status !== "not_assigned") {
-      const existingName = target.assignment.layoutName ?? "una piantina";
-      setError(
-        `La sede «${target.name}» ha già assegnata «${existingName}». ` +
-          `Rimuovila prima dalla tabella «Piantine assegnate», poi assegna la nuova.`
-      );
       return;
     }
     void performAssign({
@@ -169,9 +163,9 @@ export function FloorplanAssignmentsClient() {
     }
   };
 
-  const unassign = async (locationIdOverride?: string) => {
-    const targetLocationId = locationIdOverride ?? selectedLocationId;
-    if (!selectedClubSlug || !targetLocationId) return;
+  // Multi-piantina: la rimozione è PER STANZA (floorplanId), non per sede.
+  const unassign = async (locationId: string, floorplanId: string) => {
+    if (!selectedClubSlug || !locationId || !floorplanId) return;
     setLoading(true);
     setError(null);
     setSuccess(null);
@@ -180,10 +174,7 @@ export function FloorplanAssignmentsClient() {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
         credentials: "same-origin",
-        body: JSON.stringify({
-          clubSlug: selectedClubSlug,
-          locationId: targetLocationId,
-        }),
+        body: JSON.stringify({ clubSlug: selectedClubSlug, locationId, floorplanId }),
       });
       const data = (await res.json()) as {
         ok?: boolean;
@@ -191,12 +182,12 @@ export function FloorplanAssignmentsClient() {
         error?: { message?: string };
       };
       if (!res.ok || !data?.ok) {
-        setError(data?.error?.message ?? "Disassegnazione non riuscita");
+        setError(data?.error?.message ?? "Rimozione non riuscita");
         return;
       }
       const d = data.data;
       if (d?.locationName && d?.clubName) {
-        setSuccess(`Piantina rimossa da «${d.locationName}» (${d.clubName})`);
+        setSuccess(`Stanza rimossa da «${d.locationName}» (${d.clubName})`);
       }
       await loadAssignments(selectedClubSlug);
     } finally {
@@ -204,14 +195,14 @@ export function FloorplanAssignmentsClient() {
     }
   };
 
-  // Sia "assigned" (assegnazioni nuovo flusso) sia "legacy" (floorplan creato via
-  // richiesta approvata, senza riga in floorplan_assignments) sono piantine
-  // visibili lato club → devono essere listate ed eliminabili dall'admin.
-  const assignedLocations = selectedClub?.locations.filter(
-    (loc) => loc.assignment.status !== "not_assigned"
-  ) ?? [];
+  // Righe tabella "appiattite": una per (sede, stanza).
+  const roomRows =
+    selectedClub?.locations.flatMap((loc) =>
+      loc.rooms.map((room) => ({ locationId: loc.id, locationName: loc.name, room }))
+    ) ?? [];
 
-  const currentLocationAssignment = selectedClub?.locations.find((l) => l.id === selectedLocationId);
+  const currentLocation = selectedClub?.locations.find((l) => l.id === selectedLocationId);
+  const currentRooms = currentLocation?.rooms ?? [];
   const hasLayouts = (selectedClub?.layouts.length ?? 0) > 0;
 
   return (
@@ -267,7 +258,7 @@ export function FloorplanAssignmentsClient() {
 
       {selectedClub && (
         <div style={{ marginTop: "var(--space-5)" }}>
-          {/* Piantine già assegnate alle sedi del club selezionato */}
+          {/* Stanze (piantine) già assegnate alle sedi del club selezionato */}
           <div style={{ marginBottom: "var(--space-5)" }}>
             <h2
               style={{
@@ -280,9 +271,9 @@ export function FloorplanAssignmentsClient() {
                 marginBottom: "var(--space-2)",
               }}
             >
-              Piantine assegnate
+              Stanze assegnate
             </h2>
-            {assignedLocations.length === 0 ? (
+            {roomRows.length === 0 ? (
               <p className={styles.pageDesc} style={{ fontSize: 13, margin: 0 }}>
                 Nessuna piantina ancora assegnata alle sedi di {selectedClub.club.name}.
               </p>
@@ -292,17 +283,17 @@ export function FloorplanAssignmentsClient() {
                   <thead>
                     <tr>
                       <th>Sede</th>
-                      <th>Piantina</th>
+                      <th>Stanza (piantina)</th>
                       <th className={styles.thActions}>Azioni</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {assignedLocations.map((loc) => (
-                      <tr key={loc.id}>
-                        <td className={styles.tdStrong}>{loc.name}</td>
+                    {roomRows.map(({ locationId, locationName, room }) => (
+                      <tr key={room.floorplanId ?? `${locationId}-${room.layoutId}`}>
+                        <td className={styles.tdStrong}>{locationName}</td>
                         <td>
-                          {loc.assignment.layoutName ?? "—"}
-                          {loc.assignment.status === "legacy" ? (
+                          {room.layoutName ?? "—"}
+                          {room.status === "legacy" ? (
                             <span
                               style={{
                                 marginLeft: 8,
@@ -321,22 +312,66 @@ export function FloorplanAssignmentsClient() {
                               Legacy
                             </span>
                           ) : null}
+                          {room.stale ? (
+                            <span
+                              style={{
+                                marginLeft: 8,
+                                fontSize: 11,
+                                padding: "2px 6px",
+                                borderRadius: 6,
+                                background: "color-mix(in srgb, var(--warning, #f5b921) 14%, transparent)",
+                                color: "var(--warning, #f5b921)",
+                                border: "1px solid color-mix(in srgb, var(--warning, #f5b921) 40%, var(--line))",
+                                textTransform: "uppercase",
+                                letterSpacing: "0.04em",
+                                fontWeight: 600,
+                              }}
+                              title="Il template è stato modificato dopo l'assegnazione: ri-applica per rigenerare la stanza dalla versione attuale."
+                            >
+                              Template aggiornato
+                            </span>
+                          ) : null}
                         </td>
                         <td>
                           <div className={styles.rowActions}>
+                            {room.stale && room.layoutId ? (
+                              <button
+                                type="button"
+                                className={styles.btnApprove}
+                                disabled={loading}
+                                onClick={() =>
+                                  setPendingConfirm({
+                                    title: "Ri-applicare il template aggiornato?",
+                                    message: `Il template «${room.layoutName ?? ""}» è cambiato dopo l'assegnazione. Ri-applicandolo, la stanza «${room.layoutName ?? ""}» di «${locationName}» verrà rigenerata dalla versione attuale del template.`,
+                                    confirmLabel: "Ri-applica",
+                                    tone: "primary",
+                                    onConfirm: () => {
+                                      setPendingConfirm(null);
+                                      void performAssign({
+                                        clubSlug: selectedClubSlug,
+                                        locationId,
+                                        layoutId: room.layoutId as string,
+                                      });
+                                    },
+                                  })
+                                }
+                              >
+                                Ri-applica
+                              </button>
+                            ) : null}
                             <button
                               type="button"
                               className={styles.btnGhost}
-                              disabled={loading}
+                              disabled={loading || !room.floorplanId}
                               onClick={() =>
                                 setPendingConfirm({
-                                  title: "Rimuovere la piantina?",
-                                  message: `Stai per rimuovere «${loc.assignment.layoutName ?? "la piantina"}» dalla sede «${loc.name}». L'azione è definitiva.`,
+                                  title: "Rimuovere la stanza?",
+                                  message: `Stai per rimuovere la stanza «${room.layoutName ?? "la piantina"}» dalla sede «${locationName}». Le altre stanze restano. L'azione è definitiva.`,
                                   confirmLabel: "Rimuovi",
                                   tone: "danger",
                                   onConfirm: () => {
                                     setPendingConfirm(null);
-                                    void unassign(loc.id);
+                                    if (room.floorplanId) void unassign(locationId, room.floorplanId);
                                   },
                                 })
                               }
@@ -364,7 +399,7 @@ export function FloorplanAssignmentsClient() {
               marginBottom: "var(--space-2)",
             }}
           >
-            Nuova assegnazione
+            Aggiungi stanza
           </h2>
 
           {/* Sede selector */}
@@ -390,23 +425,18 @@ export function FloorplanAssignmentsClient() {
             </select>
           </div>
 
-          {selectedLocationId && currentLocationAssignment && (
-            <p
-              className={styles.pageDesc}
-              style={{ marginTop: "var(--space-2)", fontSize: 13 }}
-            >
-              {currentLocationAssignment.assignment.status === "assigned"
-                ? `Assegnata: ${currentLocationAssignment.assignment.layoutName ?? "—"}`
-                : currentLocationAssignment.assignment.status === "legacy"
-                  ? `Piantina presente (legacy): ${currentLocationAssignment.assignment.layoutName ?? "—"}`
-                  : "Nessuna piantina assegnata"}
+          {selectedLocationId && currentLocation && (
+            <p className={styles.pageDesc} style={{ marginTop: "var(--space-2)", fontSize: 13 }}>
+              {currentRooms.length === 0
+                ? "Nessuna stanza assegnata a questa sede."
+                : `Stanze presenti: ${currentRooms.map((r) => r.layoutName ?? "—").join(", ")}`}
             </p>
           )}
 
           {/* Piantina selector */}
           <div className={styles.field} style={{ marginTop: "var(--space-4)", maxWidth: 420 }}>
             <label className={styles.fieldLabel} htmlFor="layoutSelect">
-              Piantina
+              Piantina (stanza)
             </label>
             {!hasLayouts ? (
               <p className={styles.pageDesc} style={{ fontSize: 13 }}>
@@ -429,55 +459,15 @@ export function FloorplanAssignmentsClient() {
             )}
           </div>
 
-          {/* Azioni */}
+          {/* Azione */}
           <div style={{ display: "flex", gap: "var(--space-2)", marginTop: "var(--space-4)" }}>
             <button
               type="button"
               className={styles.btnApprove}
-              disabled={
-                loading ||
-                !selectedLocationId ||
-                !assignLayoutId ||
-                !hasLayouts ||
-                // Blocca se la sede ha già una piantina: prima va rimossa.
-                (currentLocationAssignment?.assignment.status === "assigned" ||
-                  currentLocationAssignment?.assignment.status === "legacy")
-              }
-              title={
-                currentLocationAssignment?.assignment.status === "assigned" ||
-                currentLocationAssignment?.assignment.status === "legacy"
-                  ? "La sede ha già una piantina assegnata. Rimuovila prima per assegnarne un'altra."
-                  : undefined
-              }
+              disabled={loading || !selectedLocationId || !assignLayoutId || !hasLayouts}
               onClick={() => requestAssign()}
             >
-              Assegna
-            </button>
-            <button
-              type="button"
-              className={styles.btnGhost}
-              disabled={
-                loading ||
-                !selectedLocationId ||
-                !currentLocationAssignment ||
-                currentLocationAssignment.assignment.status === "not_assigned"
-              }
-              onClick={() => {
-                const name = currentLocationAssignment?.assignment.layoutName ?? "la piantina";
-                const locName = currentLocationAssignment?.name ?? "questa sede";
-                setPendingConfirm({
-                  title: "Rimuovere la piantina?",
-                  message: `Stai per rimuovere «${name}» dalla sede «${locName}». L'azione è definitiva.`,
-                  confirmLabel: "Rimuovi",
-                  tone: "danger",
-                  onConfirm: () => {
-                    setPendingConfirm(null);
-                    void unassign();
-                  },
-                });
-              }}
-            >
-              Rimuovi
+              Aggiungi stanza
             </button>
           </div>
         </div>

@@ -2,6 +2,9 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { db, sqliteDb } from "@/db";
 import * as schema from "@/db/schema";
 import * as adminAssignment from "@/services/admin-floorplan-assignment.service";
+import * as reservationsService from "@/services/reservations.service";
+import * as liveTableService from "@/services/live-table.service";
+import { getFloorplanMapReadinessForLocation } from "@/services/floorplan-map-readiness.service";
 import * as globalLayoutsRepo from "@/repos/global-floorplan-layouts.repo";
 import { and, eq } from "drizzle-orm";
 import {
@@ -696,6 +699,116 @@ describe("global floorplan domain (integration)", () => {
     expect(afterB.length).toBe(1);
     expect(afterB[0]!.fp).toBeNull();
     expect(afterB[0]!.fo).toBeNull();
+
+    assertTenantCoherence(fx.tenantId);
+  });
+
+  it("9) STALE (bridge #1): update template → assegnazione stale; re-assign la riallinea", async () => {
+    const fx = await seedClubWithTwoLocations();
+    const layout = await createGlobalLayout("V1", buildDoc({ w: 800, h: 600, objectCount: 1 }));
+    expect(
+      (
+        await adminAssignment.assignLayoutToLocation({
+          clubSlug: fx.clubSlug,
+          locationId: fx.locationAId,
+          layoutId: layout.id,
+        })
+      ).ok
+    ).toBe(true);
+
+    const rowA = async () => {
+      const snap = await adminAssignment.listLocationsForClub(fx.clubSlug);
+      if (!snap.ok) throw new Error("snapshot non ok");
+      return snap.snapshot.locations.find((l) => l.id === fx.locationAId)!;
+    };
+
+    // Subito dopo l'assegnazione: allineata.
+    const r1 = await rowA();
+    expect(r1.assignment.status).toBe("assigned");
+    expect(r1.assignment.stale).toBe(false);
+
+    // Update del template (updatedAt cambia) → stale.
+    await globalLayoutsRepo.updateById(layout.id, {
+      updatedAt: new Date(Date.now() + 1000).toISOString(),
+    });
+    expect((await rowA()).assignment.stale).toBe(true);
+
+    // Ri-applica (re-assign stesso layout) → riallineata, non più stale.
+    expect(
+      (
+        await adminAssignment.assignLayoutToLocation({
+          clubSlug: fx.clubSlug,
+          locationId: fx.locationAId,
+          layoutId: layout.id,
+        })
+      ).ok
+    ).toBe(true);
+    expect((await rowA()).assignment.stale).toBe(false);
+
+    assertTenantCoherence(fx.tenantId);
+  });
+
+  it("10) FLUSSO COMPLETO: crea template → assegna → materializza → readiness → prenota → live", async () => {
+    const fx = await seedClubWithTwoLocations();
+    const layout = await createGlobalLayout("Sala", buildDocWithOperationalTable({ w: 800, h: 600 }));
+
+    // 1) Assegna → materializza (nessuna serata aperta ancora: assign consentito).
+    expect(
+      (
+        await adminAssignment.assignLayoutToLocation({
+          clubSlug: fx.clubSlug,
+          locationId: fx.locationAId,
+          layoutId: layout.id,
+        })
+      ).ok
+    ).toBe(true);
+
+    // 2) Il tavolo del template è materializzato e collegato 1:1 (floorplan + object).
+    const vt = sqliteDb
+      .prepare(
+        `SELECT id, floorplan_id AS fp, floorplan_object_id AS fo
+         FROM venue_tables WHERE tenant_id = ? AND location_id = ?`
+      )
+      .all(fx.tenantId, fx.locationAId) as Array<{ id: string; fp: string | null; fo: string | null }>;
+    expect(vt.length).toBe(1);
+    expect(vt[0]!.fp).not.toBeNull();
+    expect(vt[0]!.fo).not.toBeNull();
+    const venueTableId = vt[0]!.id;
+
+    // 3) Readiness mappa: attiva (1 tavolo 1:1, nessun orfano).
+    const readiness = await getFloorplanMapReadinessForLocation(fx.tenantId, fx.locationAId);
+    expect(readiness.mapEnabled).toBe(true);
+    expect(readiness.tableObjectCount).toBe(1);
+    expect(readiness.linkedPairsCount).toBe(1);
+
+    // 4) Serata aperta + prenotazione sul tavolo → riga live riconciliata.
+    const now = new Date().toISOString();
+    const eventId = crypto.randomUUID();
+    await db.insert(schema.events).values({
+      id: eventId,
+      tenantId: fx.tenantId,
+      formatId: null,
+      locationId: fx.locationAId,
+      name: "Serata",
+      dateStart: now,
+      dateEnd: now,
+      status: "open",
+      visibility: "PRIVATE",
+      currency: "EUR",
+      createdAt: now,
+    });
+    const created = await reservationsService.createReservation(
+      fx.tenantId,
+      { venueTableId, eventId, pax: 2 },
+      "audit-actor-test"
+    );
+    expect(created.ok).toBe(true);
+
+    // 5) La vista live vede il tavolo prenotato.
+    const live = await liveTableService.getLiveStateForEvent(fx.tenantId, eventId);
+    expect(live.ok).toBe(true);
+    if (!live.ok) return;
+    expect(live.liveRows.some((r) => r.venueTableId === venueTableId)).toBe(true);
 
     assertTenantCoherence(fx.tenantId);
   });

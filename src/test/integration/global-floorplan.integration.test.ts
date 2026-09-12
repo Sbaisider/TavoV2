@@ -307,7 +307,7 @@ describe("global floorplan domain (integration)", () => {
     assertTenantCoherence(fx.tenantId);
   });
 
-  it("2) REPLACE: nuovo assign sulla stessa sede sostituisce snapshot precedente senza orfani", async () => {
+  it("2) MULTI-STANZA: secondo layout aggiunge stanza; re-assign stesso layout sostituisce solo il proprio snapshot senza orfani", async () => {
     const fx = await seedClubWithTwoLocations();
     const layoutA = await createGlobalLayout("Replace A", buildDoc({ w: 1000, h: 800, objectCount: 1 }));
     const layoutB = await createGlobalLayout("Replace B", buildDoc({ w: 1400, h: 900, objectCount: 2 }));
@@ -318,15 +318,17 @@ describe("global floorplan domain (integration)", () => {
       layoutId: layoutA.id,
     });
     expect(first.ok).toBe(true);
-    const before = await db.query.floorplanAssignments.findFirst({
+    const rowA1 = await db.query.floorplanAssignments.findFirst({
       where: and(
         eq(schema.floorplanAssignments.tenantId, fx.tenantId),
-        eq(schema.floorplanAssignments.locationId, fx.locationAId)
+        eq(schema.floorplanAssignments.locationId, fx.locationAId),
+        eq(schema.floorplanAssignments.layoutId, layoutA.id)
       ),
     });
-    const oldMat = before?.materializedFloorplanId;
+    const oldMat = rowA1?.materializedFloorplanId;
     expect(oldMat).toBeTruthy();
 
+    // Multi-piantina: layoutB sulla stessa sede AGGIUNGE una stanza; quella di layoutA resta.
     const second = await adminAssignment.assignLayoutToLocation({
       clubSlug: fx.clubSlug,
       locationId: fx.locationAId,
@@ -334,17 +336,43 @@ describe("global floorplan domain (integration)", () => {
     });
     expect(second.ok).toBe(true);
 
-    const after = await db.query.floorplanAssignments.findFirst({
+    const rowB = await db.query.floorplanAssignments.findFirst({
       where: and(
         eq(schema.floorplanAssignments.tenantId, fx.tenantId),
-        eq(schema.floorplanAssignments.locationId, fx.locationAId)
+        eq(schema.floorplanAssignments.locationId, fx.locationAId),
+        eq(schema.floorplanAssignments.layoutId, layoutB.id)
       ),
     });
-    expect(after?.layoutId).toBe(layoutB.id);
-    expect(after?.sourceLayoutId).toBe(layoutB.id);
-    expect(after?.materializedFloorplanId).toBeTruthy();
-    expect(after?.materializedFloorplanId).not.toBe(oldMat);
+    expect(rowB?.materializedFloorplanId).toBeTruthy();
+    expect(rowB?.materializedFloorplanId).not.toBe(oldMat);
+    const fpAStill = await db.query.floorplans.findFirst({
+      where: eq(schema.floorplans.id, oldMat!),
+    });
+    expect(fpAStill).toBeDefined();
 
+    // Re-assign di layoutA dopo update del template → rimaterializza SOLO la sua stanza.
+    await globalLayoutsRepo.updateById(layoutA.id, {
+      updatedAt: new Date(Date.now() + 1000).toISOString(),
+      data: documentToJson(buildDoc({ w: 1100, h: 850, objectCount: 3 })),
+    });
+    const third = await adminAssignment.assignLayoutToLocation({
+      clubSlug: fx.clubSlug,
+      locationId: fx.locationAId,
+      layoutId: layoutA.id,
+    });
+    expect(third.ok).toBe(true);
+
+    const rowA2 = await db.query.floorplanAssignments.findFirst({
+      where: and(
+        eq(schema.floorplanAssignments.tenantId, fx.tenantId),
+        eq(schema.floorplanAssignments.locationId, fx.locationAId),
+        eq(schema.floorplanAssignments.layoutId, layoutA.id)
+      ),
+    });
+    expect(rowA2?.materializedFloorplanId).toBeTruthy();
+    expect(rowA2?.materializedFloorplanId).not.toBe(oldMat);
+
+    // Vecchio snapshot di layoutA eliminato senza orfani; stanza di layoutB intatta.
     const oldFp = await db.query.floorplans.findFirst({
       where: eq(schema.floorplans.id, oldMat!),
     });
@@ -358,13 +386,17 @@ describe("global floorplan domain (integration)", () => {
     const newObjects = await db
       .select()
       .from(schema.floorplanObjects)
-      .where(eq(schema.floorplanObjects.floorplanId, after!.materializedFloorplanId!));
-    expect(newObjects.length).toBe(2);
+      .where(eq(schema.floorplanObjects.floorplanId, rowA2!.materializedFloorplanId!));
+    expect(newObjects.length).toBe(3);
+    const fpB = await db.query.floorplans.findFirst({
+      where: eq(schema.floorplans.id, rowB!.materializedFloorplanId!),
+    });
+    expect(fpB).toBeDefined();
 
     assertTenantCoherence(fx.tenantId);
   });
 
-  it("3) UNASSIGN: disattiva assignment e rimuove/spegne snapshot senza riferimenti residui", async () => {
+  it("3) UNASSIGN: elimina assignment e snapshot della stanza senza riferimenti residui", async () => {
     const fx = await seedClubWithTwoLocations();
     const layout = await createGlobalLayout("Unassign L", buildDoc({ w: 1100, h: 700, objectCount: 1 }));
 
@@ -386,18 +418,18 @@ describe("global floorplan domain (integration)", () => {
     const unassigned = await adminAssignment.unassignLayoutFromLocation({
       clubSlug: fx.clubSlug,
       locationId: fx.locationAId,
+      floorplanId: matId!,
     });
     expect(unassigned.ok).toBe(true);
 
+    // Multi-piantina: l'unassign elimina la riga di assegnazione della stanza (non la disattiva).
     const after = await db.query.floorplanAssignments.findFirst({
       where: and(
         eq(schema.floorplanAssignments.tenantId, fx.tenantId),
         eq(schema.floorplanAssignments.locationId, fx.locationAId)
       ),
     });
-    expect(after?.isActive).toBe(false);
-    expect(after?.layoutId).toBeNull();
-    expect(after?.materializedFloorplanId).toBeNull();
+    expect(after).toBeFalsy();
 
     const oldFp = await db.query.floorplans.findFirst({
       where: eq(schema.floorplans.id, matId!),
@@ -573,6 +605,23 @@ describe("global floorplan domain (integration)", () => {
     const fx = await seedClubWithTwoLocations();
     const layout = await createGlobalLayout("Guard serata", buildDoc({ w: 900, h: 600, objectCount: 1 }));
 
+    // Assign sulla sede A PRIMA della serata: consentito. Serve una stanza materializzata
+    // per poter poi esercitare l'unassign (che ora richiede floorplanId).
+    const okAssignA = await adminAssignment.assignLayoutToLocation({
+      clubSlug: fx.clubSlug,
+      locationId: fx.locationAId,
+      layoutId: layout.id,
+    });
+    expect(okAssignA.ok).toBe(true);
+    const rowA = await db.query.floorplanAssignments.findFirst({
+      where: and(
+        eq(schema.floorplanAssignments.tenantId, fx.tenantId),
+        eq(schema.floorplanAssignments.locationId, fx.locationAId)
+      ),
+    });
+    const matA = rowA?.materializedFloorplanId;
+    expect(matA).toBeTruthy();
+
     // Serata APERTA sulla sede A.
     const now = new Date().toISOString();
     await db.insert(schema.events).values({
@@ -589,7 +638,7 @@ describe("global floorplan domain (integration)", () => {
       createdAt: now,
     });
 
-    // Assign sulla sede A (con serata aperta) → bloccato.
+    // Assign/reassign sulla sede A (con serata aperta) → bloccato.
     const blockedAssign = await adminAssignment.assignLayoutToLocation({
       clubSlug: fx.clubSlug,
       locationId: fx.locationAId,
@@ -611,6 +660,7 @@ describe("global floorplan domain (integration)", () => {
     const unassignA = await adminAssignment.unassignLayoutFromLocation({
       clubSlug: fx.clubSlug,
       locationId: fx.locationAId,
+      floorplanId: matA!,
     });
     expect(unassignA.ok).toBe(true);
 
@@ -678,8 +728,21 @@ describe("global floorplan domain (integration)", () => {
     });
 
     // Unassign A → tavolo SENZA prenotazioni cancellato.
+    const assignA = await db.query.floorplanAssignments.findFirst({
+      where: and(
+        eq(schema.floorplanAssignments.tenantId, fx.tenantId),
+        eq(schema.floorplanAssignments.locationId, fx.locationAId)
+      ),
+    });
+    expect(assignA?.materializedFloorplanId).toBeTruthy();
     expect(
-      (await adminAssignment.unassignLayoutFromLocation({ clubSlug: fx.clubSlug, locationId: fx.locationAId })).ok
+      (
+        await adminAssignment.unassignLayoutFromLocation({
+          clubSlug: fx.clubSlug,
+          locationId: fx.locationAId,
+          floorplanId: assignA!.materializedFloorplanId!,
+        })
+      ).ok
     ).toBe(true);
     const afterA = sqliteDb
       .prepare(`SELECT id FROM venue_tables WHERE tenant_id = ? AND location_id = ?`)
@@ -687,8 +750,21 @@ describe("global floorplan domain (integration)", () => {
     expect(afterA.length).toBe(0);
 
     // Unassign B → tavolo CON prenotazione detach (esiste ancora, floorplan_id/object NULL).
+    const assignB = await db.query.floorplanAssignments.findFirst({
+      where: and(
+        eq(schema.floorplanAssignments.tenantId, fx.tenantId),
+        eq(schema.floorplanAssignments.locationId, fx.locationBId)
+      ),
+    });
+    expect(assignB?.materializedFloorplanId).toBeTruthy();
     expect(
-      (await adminAssignment.unassignLayoutFromLocation({ clubSlug: fx.clubSlug, locationId: fx.locationBId })).ok
+      (
+        await adminAssignment.unassignLayoutFromLocation({
+          clubSlug: fx.clubSlug,
+          locationId: fx.locationBId,
+          floorplanId: assignB!.materializedFloorplanId!,
+        })
+      ).ok
     ).toBe(true);
     const afterB = sqliteDb
       .prepare(
@@ -722,16 +798,17 @@ describe("global floorplan domain (integration)", () => {
       return snap.snapshot.locations.find((l) => l.id === fx.locationAId)!;
     };
 
-    // Subito dopo l'assegnazione: allineata.
+    // Subito dopo l'assegnazione: allineata. Multi-piantina: una sola stanza per la sede.
     const r1 = await rowA();
-    expect(r1.assignment.status).toBe("assigned");
-    expect(r1.assignment.stale).toBe(false);
+    expect(r1.rooms).toHaveLength(1);
+    expect(r1.rooms[0]!.status).toBe("assigned");
+    expect(r1.rooms[0]!.stale).toBe(false);
 
     // Update del template (updatedAt cambia) → stale.
     await globalLayoutsRepo.updateById(layout.id, {
       updatedAt: new Date(Date.now() + 1000).toISOString(),
     });
-    expect((await rowA()).assignment.stale).toBe(true);
+    expect((await rowA()).rooms[0]!.stale).toBe(true);
 
     // Ri-applica (re-assign stesso layout) → riallineata, non più stale.
     expect(
@@ -743,7 +820,7 @@ describe("global floorplan domain (integration)", () => {
         })
       ).ok
     ).toBe(true);
-    expect((await rowA()).assignment.stale).toBe(false);
+    expect((await rowA()).rooms[0]!.stale).toBe(false);
 
     assertTenantCoherence(fx.tenantId);
   });

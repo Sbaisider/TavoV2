@@ -43,7 +43,28 @@ if (!fs.existsSync(templateDb)) {
   );
 }
 
+// Checkpoint del template: con il dev server aperto in WAL, migrazioni appena applicate
+// possono vivere solo in `data/sqlite.db-wal`. Copiare solo il file principale produrrebbe
+// un clone con lo schema vecchio. Il checkpoint può tornare busy (writer attivo): in quel
+// caso copiamo anche i sidecar così l'open del clone recupera i frame WAL pendenti.
+try {
+  const template = new BetterSqlite3(templateDb);
+  try {
+    template.pragma("wal_checkpoint(TRUNCATE)");
+  } finally {
+    template.close();
+  }
+} catch {
+  /* template lockato: ripieghiamo sulla copia dei sidecar qui sotto */
+}
+
 fs.copyFileSync(templateDb, dbPath);
+for (const suffix of ["-wal", "-shm"]) {
+  const src = templateDb + suffix;
+  if (fs.existsSync(src)) {
+    fs.copyFileSync(src, dbPath + suffix);
+  }
+}
 process.env.DATABASE_URL = `file:${dbPath}`;
 
 // Keep integration DB schema deterministic across machines/runs.

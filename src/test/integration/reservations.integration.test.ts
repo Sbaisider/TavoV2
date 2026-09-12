@@ -133,6 +133,7 @@ describe("reservations + live + location integrity (integration)", () => {
     const unassign1 = await adminAssignment.unassignLayoutFromLocation({
       clubSlug: fx.clubSlug,
       locationId: fx.locationAId,
+      floorplanId: fx.floorplanId,
     });
     expect(unassign1.ok).toBe(true);
     if (!unassign1.ok) return;
@@ -161,6 +162,7 @@ describe("reservations + live + location integrity (integration)", () => {
     const unassign2 = await adminAssignment.unassignLayoutFromLocation({
       clubSlug: fx.clubSlug,
       locationId: fx.locationAId,
+      floorplanId: fx.floorplanId,
     });
     expect(unassign2.ok).toBe(true);
   });

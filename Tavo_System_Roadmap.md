@@ -1,6 +1,6 @@
 # Tavo System — Roadmap di trasformazione in piattaforma modulare
 
-**Versione:** 1.0
+**Versione:** 1.0.1
 **Data:** 14 settembre 2026
 **Owner:** Omar (founder, product owner e sviluppatore), con assistenza AI (Claude Code)
 **Baseline del codice analizzato:** branch `main`, commit `b06060a` (13 settembre 2026)
@@ -13,12 +13,12 @@ La strategia adottata è "value-first con fondamenta non rinviabili": il Club re
 
 | Fase | Nome | Stato | % | Inizio | Fine prevista | Note |
 |---|---|---|---|---|---|---|
-| TS-0 | Messa in sicurezza, rete di test, fonte di verità | In avvio | 0% | 14/09/2026 | 02/10/2026 | Hotfix privilegi e sessioni in produzione entro il 18/09/2026; LOI del pilota entro il 02/10/2026 |
+| TS-0 | Messa in sicurezza, rete di test, fonte di verità | In avvio | 0% | 14/09/2026 | 02/10/2026 | Hotfix privilegi e sessioni sull'ambiente oggi in uso entro il 18/09/2026 (una produzione non esiste ancora); LOI del pilota entro il 02/10/2026 |
 | TS-1 | Core minimo nel monolite: entitlement, stato tenant, gateway in-process, confini | Non iniziata | 0% | 05/10/2026 | 30/10/2026 | Richiede la decisione sullo schema URL (05/10/2026); nessun cambio di URL |
 | TS-2 | AI Gateway v0 e Club pronto per il pilota | Non iniziata | 0% | 02/11/2026 | 20/11/2026 | Richiede la decisione sull'OCR con provider esterno (02/11/2026) |
 | TS-3 | PostgreSQL: data access async, schema pg con campi standard, ETL | Non iniziata | 0% | 23/11/2026 | 22/01/2027 | 7 settimane di lavoro effettivo; pausa natalizia 21/12/2026–01/01/2027; freeze delle feature Club |
 | TS-4 | Cloud UE e go-live pilota Tavo x Club | Non iniziata | 0% | 25/01/2027 | 19/02/2027 | Milestone M1: prima serata reale del pilota il 27/02/2027 |
-| TS-5 | Pilota in esercizio: ricavi, RLS, permessi, worker | Non iniziata | 0% | 22/02/2027 | 09/04/2027 | Milestone M2: pilota pagante e 3 club attivi; gate LOI Restaurant |
+| TS-5 | Pilota in esercizio: ricavi, RLS, permessi, worker | Non iniziata | 0% | 22/02/2027 | 09/04/2027 | Milestone M2: pilota pagante e almeno 2 club attivi; gate LOI Restaurant e gate di misura "3 club attivi" (o deroga registrata) prima di TS-6 |
 | TS-6 | Fondamenta multi-verticale | Non iniziata | 0% | 12/04/2027 | 28/05/2027 | Parte solo con la LOI del design partner Restaurant firmata |
 | TS-7 | Tavo x Restaurant MVP | Non iniziata | 0% | 31/05/2027 | 03/09/2027 | Sviluppo 31/05–30/07; pausa estiva 02/08–20/08; pilota dal 23/08; M3 il 03/09/2027 |
 | TS-8 | Tavo x Hotel MVP (resort-first) | Non iniziata | 0% | 06/09/2027 | 26/11/2027 | Milestone M4: pilota resort con 3 moduli attivo entro il 17/12/2027 |
@@ -55,7 +55,7 @@ Il rapporto tra i due documenti è il seguente:
 
 1. **Fino al completamento di TS-0.4** la Roadmap Master resta il riferimento per il dettaglio funzionale storico dei moduli Club (tabelle del suo §6), mentre questo documento prevale su tutto ciò che riguarda architettura, sequenza di lavoro, priorità e decisioni tecniche. In caso di conflitto vale questo documento, e il conflitto va annotato nel §7.2.
 2. **In TS-0.4** la Roadmap Master v1.12, il suo `.docx` e `Tavo_funzionamento_completo_a_z.md` vengono congelati e spostati in `docs/legacy/club/` con una nota di supersessione. Questo file viene spostato in `docs/TAVO_SYSTEM_ROADMAP.md` e diventa l'unica fonte di verità. `docs/TAVO_SYSTEM_SPEC.md` viene marcata come specifica del verticale Club, e le decisioni superate vengono elencate in `docs/adr/ADR-001-tavo-system.md`.
-3. **Nessun lavoro residuo della Roadmap Master va perso.** Ogni voce aperta (F1 residui, F2, F4, F5, F6, F8, F9, F10, F11, F12, decisioni §8.3 e §8.4) è rimappata su un'epica TS nel §7.1. I principi architetturali della Master che restano validi (separazione front-end/logica, envelope API, concorrenza ottimistica, idempotenza, Definition of Done) sono recepiti nei §2 e §9.
+3. **Nessun lavoro residuo della Roadmap Master va perso.** Ogni voce aperta (F1 residui, F2, F4, F5, F6, F8, F9, F10, F11, F12, decisioni §8.3 e §8.4, voci della colonna "Cosa manca" della tabella dei moduli nel suo §3.1) è rimappata su un'epica TS o sul backlog con triage di TS-5.1 nel §7.1. I principi architetturali della Master che restano validi (separazione front-end/logica, envelope API, concorrenza ottimistica, idempotenza, Definition of Done) sono recepiti nei §2 e §9.
 
 Questo documento, nella sua versione in root, non modifica la Roadmap Master: la sostituzione avviene solo con le PR di TS-0.4.
 
@@ -69,7 +69,7 @@ Questo documento, nella sua versione in root, non modifica la Roadmap Master: la
 ### 0.3 Come si aggiorna lo stato
 
 - **Chi aggiorna.** L'owner della roadmap (oggi Omar) aggiorna la tabella di avanzamento; Claude Code può proporre l'aggiornamento nella PR che chiude un'epica, ma la modifica va approvata come qualsiasi altra PR.
-- **Quando.** La riga di una fase si aggiorna alla chiusura di ogni epica e a fine fase, non a ogni PR. Una fase passa a *Completata* solo quando tutti i criteri di accettazione delle sue epiche sono verificati e il tag di rilascio indicato (per esempio `club-v1.13`) è stato creato.
+- **Quando.** La riga di una fase si aggiorna alla chiusura di ogni epica e a fine fase, non a ogni PR. Una fase passa a *Completata* solo quando tutti i criteri di accettazione delle sue epiche sono verificati e il tag di rilascio indicato (per esempio `club-v1.13.0`) è stato creato. I tag seguono una numerazione semver monotona per verticale (`club-vX.Y.Z`, `restaurant-vX.Y.Z`, `hotel-vX.Y.Z`): una versione successiva non può mai essere minore di una già rilasciata.
 - **Come si calcola la percentuale.** La percentuale di una fase è il rapporto tra i task completati e i task totali delle sue epiche, arrotondato al 5%. Un task è completato quando è mergiato su `main` con CI verde; un'epica è completata quando, oltre ai task, sono verificati i suoi criteri di accettazione e l'esito dei comandi è riportato nella descrizione della PR di chiusura.
 - **Date.** La colonna "Fine prevista" si modifica solo aggiungendo nella colonna "Note" la causa dello slittamento. Le date originali restano come baseline nel §6.4, così è sempre possibile confrontare piano e realtà.
 - **Tracciabilità.** Ogni PR e ogni commit citano l'ID dell'epica (`TS-n.m`) nel titolo. Le decisioni chiuse del §8 vengono trasformate in ADR in `docs/adr/` e la riga della decisione viene aggiornata con il link all'ADR. Nuovi rischi emersi si aggiungono al §10.
@@ -81,7 +81,7 @@ Questo documento, nella sua versione in root, non modifica la Roadmap Master: la
 - `TS-n` identifica una fase, `TS-n.m` un'epica. Gli ID e i nomi di fasi ed epiche sono stabili e non vanno rinumerati: se un'epica viene abbandonata si marca come *Rinviata* o *Annullata*.
 - I percorsi sono relativi alla root del repository. I numeri di riga (per esempio `src/middleware.ts:25`) si riferiscono al commit di baseline `b06060a` e possono spostarsi nel tempo: servono a ritrovare il punto, non come riferimento contrattuale.
 - I file o le tabelle indicati come **(nuovo)** non esistono ancora e verranno creati dall'epica indicata.
-- Gli script citati nei criteri sono quelli definiti in `package.json`: `pnpm typecheck`, `pnpm lint`, `pnpm test:integration`, `pnpm test:e2e`, `pnpm build`, `pnpm db:migrate`, `pnpm db:verify`, `pnpm db:backup`. I controlli testuali si esprimono con `git grep`, che funziona identico su Windows e in CI.
+- Gli script citati nei criteri sono quelli definiti in `package.json`: `pnpm typecheck`, `pnpm lint`, `pnpm test:integration`, `pnpm test:e2e`, `pnpm build`, `pnpm db:migrate`, `pnpm db:verify`, `pnpm db:backup`. I controlli testuali si esprimono con `git grep`. In Git Bash su Windows gli argomenti che iniziano con `/` vengono convertiti in percorsi Windows dal livello MSYS, quindi per esempio `git grep -o "/api/club/" -- src` restituisce 0 righe invece di 289: i controlli si eseguono sempre con `MSYS_NO_PATHCONV=1` (per esempio `MSYS_NO_PATHCONV=1 git grep -n "/app/club/" -- src`), variabile che in CI su Linux non ha alcun effetto.
 - Effort: **S** fino a 2 giorni, **M** da 3 a 7 giorni, **L** da 2 a 4 settimane, **XL** oltre un mese. Le stime in settimane sono calcolate per 1 sviluppatore con assistenza AI, salvo dove indicato.
 
 ---
@@ -222,7 +222,7 @@ tenant:
     limits: { monthly_budget_cents: 5000 }
 ```
 
-In TS-1.1 questa struttura diventa concreta con le tabelle `plans`, `plan_modules`, `plan_features`, `tenant_modules`, `tenant_feature_overrides` e con un registro tipizzato di chiavi (`club.floorplan`, `club.ocr_bolle`, `core.analytics.export`, `ai.enabled`, `ai.provider.*`, `users.max`, `locations.max`, `staff.max`, `ai.monthly_budget_cents`).
+In TS-1.1 questa struttura diventa concreta con le tabelle `plans`, `plan_modules`, `plan_features`, `tenant_modules`, `tenant_feature_overrides` e con un registro tipizzato di chiavi (`club.floorplan`, `club.ocr_bolle`, `core.analytics.export`, `ai.enabled`, `ai.provider.*`, `users.max`, `locations.max`, `staff.max`, `reservations.monthly_max`, `events.monthly_max`, `storage.max_mb`, `ai.monthly_budget_cents`), che copre tutti i limiti elencati nello schema: utenti, sedi, staff, prenotazioni, eventi e storage.
 
 ### 1.8 Struttura backend consigliata (sezione 8 dello schema)
 
@@ -239,6 +239,21 @@ E un'evoluzione in tre fasi:
 - **Fase 3 — infrastruttura enterprise:** cluster, multi-region, repliche, disaster recovery, SLA, monitoring avanzato.
 
 In questa roadmap la Fase 1 si realizza con i moduli in `src/modules/*` dentro l'unica app Next.js (costo minimo, stesso alias `@/*`); `packages/*` e `apps/web-admin`/`apps/web-public` vengono estratti in TS-9.1, quando esiste un secondo consumer reale (l'app mobile). Una cartella `/modules` di primo livello ha senso solo in Fase 2.
+
+La tabella seguente indica dove finisce ciascun nome della sezione 8 dello schema, così nessuna voce resta senza collocazione. I pacchetti che non hanno ancora un secondo consumer restano cartelle interne all'app e diventano pacchetti solo con un ADR (G-23).
+
+| Nome nello schema | Realizzazione in questa roadmap | Epica |
+|---|---|---|
+| `apps/web-admin`, `apps/web-public` | Stessi nomi | TS-9.1 |
+| `apps/mobile-app` | `apps/mobile`, cioè la cartella Expo già esistente, di cui si conserva il nome | TS-9.1, TS-9.2 |
+| `apps/desktop-app` | `apps/desktop`, creata solo se l'ADR F10 individua periferiche che la PWA non gestisce | TS-5.5 (ADR), TS-9.3 |
+| `packages/shared-types`, `packages/validation`, api client | `packages/shared-types`, `packages/validation`, `packages/api-client`; la gestione dei token bearer sta nell'api client, senza un `packages/auth` separato | TS-9.1 |
+| `packages/ui` | `src/ui` in Fase 1; `packages/ui` solo quando `apps/web-admin` e `apps/web-public` condividono davvero i primitivi | TS-6.4, TS-9.1 |
+| `packages/database` | `src/db` in Fase 1; `packages/database` quando un servizio separato deve accedere allo stesso schema | TS-3.1, TS-10.1 |
+| `packages/ai-gateway` | `src/modules/core/ai` in Fase 1; pacchetto o servizio al momento dell'estrazione | TS-2.1, TS-10.1 |
+| `packages/utils` | `src/shared` in Fase 1; pacchetto solo al secondo consumer | TS-6.2, TS-9.1 |
+| `/modules/core`, `club`, `restaurant`, `hotel` | `src/modules/core` (da TS-1.1), `src/modules/club` (da TS-1.3, codice esistente in TS-6.2), `src/modules/restaurant` (TS-7), `src/modules/hotel` (TS-8) | TS-1.1..TS-8.1 |
+| `/modules/billing`, `notifications`, `analytics`, `integrations` | `src/modules/billing` (TS-5.5), `src/modules/notifications` (TS-5.4, TS-6.2), `src/modules/analytics` (TS-8.3), `src/modules/integrations` (TS-8.4) | TS-5.4..TS-8.4 |
 
 ### 1.9 Sintesi strategica (sezione 9 dello schema)
 
@@ -261,9 +276,26 @@ La forma corretta non è un'app ma una piattaforma modulare con verticali commer
 | Fase 2 — Servizi separati | TS-10.1 e TS-10.2, attivate da trigger misurati e non prima del 20/03/2028: AI Gateway, notifiche, job, Analytics DB, Audit DB, DB fisici per verticale. |
 | Fase 3 — Infrastruttura enterprise | TS-10.3, dal secondo semestre 2028 su contratto: cluster, multi-region, repliche, DR/SLA, monitoring avanzato, SSO, ruoli custom, white-label. |
 | Evoluzione dati (sez. 3) | Platform logico: TS-1.1 e TS-3.2. Object Storage: TS-4.2. Audit in tabella unica: TS-5.4. Queue: TS-5.4. Redis: TS-6.5. Vector DB con pgvector: TS-9.4. Analytics DB e separazione fisica: TS-10. |
-| Layer AI (sez. 4-5) | Gateway con Anthropic e policy: TS-2. Adapter OpenAI-compatible e task public: TS-7.4. AI locale su GPU UE, RAG e task restricted: TS-9.4. Estrazione come servizio: TS-10.1. |
-| Multi-tenant e licenze (sez. 7) | Entitlement e stato tenant: TS-1.1. Gateway in-process: TS-1.2. RLS: TS-5.2. Billing: TS-5.5. Routing per tenant e modulo: TS-6.1. Tenant multi-modulo reale: TS-8.5. |
+| Layer AI (sez. 4-5) | Gateway con Anthropic e policy: TS-2. Adapter OpenAI-compatible e task public (post e copy): TS-7.4. AI locale su GPU UE, RAG, task restricted e report incassi della serata su AI locale: TS-9.4. Previsione dell'affluenza: TS-9.4. Estrazione come servizio: TS-10.1. |
+| Server fisici nostri (sez. 4) | GPU dedicata a noleggio in UE per l'AI locale e il RAG privato: TS-9.4 (decisione D-14). Backup off-site cifrato su un secondo provider cloud UE: TS-4.3. Server propri in colocation e backup secondario on-premise solo se D-14 li giustifica: TS-10.3. |
+| Multi-tenant e licenze (sez. 7) | Entitlement, limiti (utenti, sedi, staff, prenotazioni, eventi; storage applicato in TS-4.2) e stato tenant: TS-1.1. Gateway in-process: TS-1.2. RLS: TS-5.2. Billing: TS-5.5. Routing per tenant e modulo: TS-6.1. Tenant multi-modulo reale: TS-8.5. |
 | Moduli Core (sez. 6) | Ruoli e permessi: TS-5.3. Notifiche multicanale e audit: TS-5.4 e TS-9.3. File: TS-4.2. CRM e consensi: TS-6.3. Pagamenti: TS-7.4. Analytics base: TS-8.3. Integrazioni: TS-8.4 e TS-9.3. SSO: TS-10.3. |
+| Capacità verticali (sez. 6) | Club: funzioni esistenti, multi-stanza in TS-2.3, ruoli di sicurezza e accoglienza in TS-5.3, il resto nella tabella seguente. Restaurant: TS-7.2–TS-7.4, il resto nella tabella seguente. Hotel: TS-8.1–TS-8.4. |
+| Struttura monorepo (sez. 8) | Corrispondenza nome per nome nella tabella del §1.8 e nell'Appendice B.1. |
+
+Le capacità dei verticali elencate nella sezione 6 dello schema che non rientrano negli MVP hanno la collocazione seguente. TS-9.5 è fuori dalle date baseline e la sua posizione nel calendario si decide con D-15 (§8).
+
+| Capacità della sez. 6 | Stato attuale | Collocazione |
+|---|---|---|
+| Club: artisti e lineup | Assenti | Backlog di TS-5.1 con triage (campi dell'evento); se non anticipati, TS-9.5 |
+| Club: commissioni PR | Assenti; esistono liste PR e ingressi | TS-9.5 |
+| Club: biglietti, prevendite, QR code (tabella `club_tickets` della sez. 3) | Assenti; esiste solo il QR di check-in delle liste PR | TS-9.5, dopo il ledger `core.payments` di TS-7.4 |
+| Club: staff di sicurezza e accoglienza | Solo ruoli generici | Ruoli di modulo `club.security` e `club.host` in TS-5.3 |
+| Club: bottiglie, open bar, consumazioni | Consumazioni = ordini esistenti; "bottiglie" solo come categoria libera del prodotto | Pacchetti bottiglia e open bar in TS-9.5 |
+| Restaurant: fornitori | Solo `stock_loads.supplier_name` in testo libero | Anagrafica fornitori in TS-9.5 |
+| Restaurant: takeaway e asporto | Assenti | Asporto nativo in TS-9.5; piattaforme di delivery esterne in TS-9.3 |
+| Restaurant: recensioni, fidelity, promozioni | Assenti | TS-9.5, sul CRM e sui consensi di TS-6.3 |
+| Hotel: richieste e servizi ospiti (tabella `hotel_guest_services` della sez. 3) | Verticale non ancora esistente; nella v1.0 del piano solo "richieste degli ospiti" generiche | `hotel.guest_requests` in TS-8.2 |
 
 ---
 
@@ -276,11 +308,11 @@ Le regole vengono comunicate a Claude Code tramite `CLAUDE.md` e `docs/adr/ADR-0
 | ID | Regola | Come si verifica | Attivo da |
 |---|---|---|---|
 | G-01 | **Isolamento tenant da un unico punto.** Ogni route che lavora su dati di un tenant passa da `withTenantRoute`; nessuna route risolve tenant, membership o ruoli a mano. | `git grep -n "tenantsRepo.findBySlug" -- src/app/api/club` non restituisce righe; regola ESLint che impone `withTenantRoute` su ogni `route.ts` sotto `api/club`; `tenant-route-matrix.integration.test.ts` copre tutte le route (401 anonimo, 403 altro tenant, 404 risorsa altrui). | TS-1.2 |
-| G-02 | **Modulo non venduto = modulo inaccessibile.** API con 403 `MODULE_NOT_ACTIVE`, UI con pagina "non incluso" e voce di navigazione nascosta, nessun job eseguito per quel modulo. | `entitlements.integration.test.ts`; caso "modulo inattivo" nella matrice delle route; component test della navigazione (TS-6.4). | TS-1.1 |
-| G-03 | **Tenant sospeso = bloccato.** Un tenant con stato `suspended` riceve 423 `TENANT_SUSPENDED` su tutte le API e una pagina dedicata in UI. | Caso "tenant sospeso" nella matrice delle route. | TS-1.1 |
+| G-02 | **Modulo non venduto = modulo inaccessibile.** API con 403 `MODULE_NOT_ACTIVE`, UI con pagina "non incluso" e voce di navigazione nascosta, nessun job eseguito per quel modulo. | `entitlements.integration.test.ts`; caso "modulo inattivo" nella matrice delle route; component test della navigazione (TS-6.4). | TS-1.1 (service e layout), TS-1.2 (tutte le API) |
+| G-03 | **Tenant sospeso = bloccato.** Un tenant con stato `suspended` riceve 423 `TENANT_SUSPENDED` su tutte le API e una pagina dedicata in UI. | Caso "tenant sospeso" nella matrice delle route. | TS-1.1 (service e layout), TS-1.2 (tutte le API) |
 | G-04 | **Il platform admin non è un ruolo di tenant.** L'accesso all'area di piattaforma dipende solo dalla claim `pa`, emessa se l'utente è in `platform_admins` e ricontrollata lato node; non si confronta mai `role === 'admin'`. | `platform-admin-isolation.integration.test.ts`; `git grep -nE "role (===\|!==) ['\"]admin['\"]" -- src` non restituisce righe. | TS-0.1 |
 | G-05 | **Sessione fresca ovunque.** La revoca di utenti (`tokens_valid_after`) e dispositivi PIN vale su tutte le API, non solo sulle pagine. | Test: JWT revocato o device revocato → 401 su `/api/club/[slug]/live-tables`. | TS-0.1 |
-| G-06 | **AI solo tramite AI Gateway.** Gli SDK AI si importano solo da `src/modules/core/ai/providers/**`; i model ID stanno solo in `config/ai-models.json`. | `git grep -n "@anthropic-ai/sdk" -- src` restituisce solo `anthropic.provider.ts`; regola `no-restricted-imports` in `eslint.config.mjs`. | TS-1.3 (lint), TS-2.1 |
+| G-06 | **AI solo tramite AI Gateway.** Gli SDK AI si importano solo da `src/modules/core/ai/providers/**`; i model ID stanno solo in `config/ai-models.json`. | `git grep -n "@anthropic-ai/sdk" -- src` restituisce solo `anthropic.provider.ts`; regola `no-restricted-imports` in `eslint.config.mjs`. | TS-1.3 (lint, con eccezione temporanea su `src/services/bolla-ocr.service.ts`), TS-2.2 (senza eccezioni) |
 | G-07 | **I dati `restricted` non raggiungono mai un provider esterno.** Se il provider locale non è disponibile la funzione fallisce in chiusura (`AI_UNAVAILABLE`), senza fallback esterno. | Policy test con `FakeAiProvider` (TS-2.1, TS-8.3, TS-9.4). | TS-2.1 |
 | G-08 | **L'AI suggerisce, una persona decide.** Nessun output AI viene scritto direttamente in tabelle operative: prezzi, allergeni, rettifiche di stock e messaggi ai clienti si applicano solo su azione esplicita, con audit e `ai_request_id`. | Flusso bozza-conferma OCR (TS-2.2); test "traduzione non salvata senza approvazione" (TS-7.4). | TS-2.2 |
 | G-09 | **Campi standard sulle tabelle importanti** (`id`, `tenant_id`, `created_at`, `updated_at`, `created_by`, `updated_by`, `deleted_at`), valorizzati dal contesto della richiesta e non a mano. Le tabelle nuove nascono già con questi campi. | `standard-fields.integration.test.ts`; checklist di review dello schema. | TS-1.1 (tabelle nuove), TS-3.2 |
@@ -294,7 +326,7 @@ Le regole vengono comunicate a Claude Code tramite `CLAUDE.md` e `docs/adr/ADR-0
 | G-17 | **Audit da un unico writer.** Tutte le scritture di audit passano da `audit.record()` con contesto automatico. | `git grep -n "insert(auditLog)" -- src ":!src/modules/core/audit"` e `git grep -n "INSERT INTO audit_log" -- src` non restituiscono righe. | TS-5.4 |
 | G-18 | **File solo in object storage**, con chiave `tenants/<id>/...` e URL firmati; nessuna scrittura in `public/uploads`. | Regola lint sulle scritture su filesystem; test: immagine del tenant A → 403 per il tenant B. | TS-4.2 |
 | G-19 | **Niente I/O lento dentro la request.** Email, push, SMS e AI asincrona passano da outbox e coda. | Test: con SMTP irraggiungibile `POST invites` risponde senza attendere e l'email resta in retry. | TS-5.4 |
-| G-20 | **Strangler, mai big-bang.** PR piccole con ID `TS-n.m`; Club sempre rilasciabile; tag `club-vX` a fine fase; cambi di URL solo con redirect 308 (UI) e rewrite (API) coperti da E2E. | CI; `e2e/legacy-urls.spec.ts` (TS-6.1). | TS-0.2 |
+| G-20 | **Strangler, mai big-bang.** PR piccole con ID `TS-n.m`; Club sempre rilasciabile; tag `club-vX.Y.Z` monotono a fine fase, anche nelle fasi di altri verticali che modificano codice usato dal Club; cambi di URL solo con redirect 308 (UI) e rewrite (API) coperti da E2E. | CI; `e2e/legacy-urls.spec.ts` (TS-6.1). | TS-0.2 |
 | G-21 | **CI verde come gate.** `pnpm typecheck`, `pnpm lint`, `pnpm test:integration` e `pnpm build` a ogni PR; `pnpm test:e2e` a fine epica; branch protection su `main`. | `.github/workflows/ci.yml`; impostazioni del repository GitHub. | TS-0.2 |
 | G-22 | **RLS forzata prima del secondo tenant in produzione.** | `rls.integration.test.ts` su Postgres reale; matrice verde con `FORCE ROW LEVEL SECURITY`. | TS-5.2 |
 | G-23 | **Si estrae solo al secondo consumer.** Moduli condivisi, pacchetti e servizi separati si creano solo quando esiste un secondo consumer reale o un trigger misurato (p95, costi, carico). | ADR obbligatorio per ogni estrazione, con il consumer o la metrica citati. | Sempre |
@@ -312,15 +344,26 @@ Le regole vengono comunicate a Claude Code tramite `CLAUDE.md` e `docs/adr/ADR-0
 | Pagine `page.tsx` / sotto `/app/club` | 72 / 28 |
 | Tabelle DB / con `tenant_id` | 52 (51 in `schema.ts` + `analytics_saved_views` solo in SQL) / 31 |
 | Campi standard: `updated_at` / `created_by` in qualche forma / `updated_by` / `deleted_at` | 20/52 · 9/52 · 0/52 · 0/52 |
-| File che importano `sqliteDb` / chiamate `.prepare()` / transazioni sincrone | 33 / 183 / 29 |
-| Route con `requireAuth` senza revoca / con `requireFreshAuth` | 116 / 14 (0 sotto `/api/club`) |
-| Occorrenze di `clubSlug` / URL `/api/club/` / href `/app/club/` | 1964 in 175 file / 327 / 160 |
+| File che importano `sqliteDb` / chiamate `.prepare()` / transazioni sincrone | 33 / 183 / 35 in 15 file |
+| Route con `requireAuth` senza revoca / con `requireFreshAuth` | 115 / 14 (0 sotto `/api/club`) |
+| Occorrenze di `clubSlug` / stringhe `/api/club/` / stringhe `/app/club/` in `src` | 1352 in 189 file / 289 / 96 (di cui 20 in attributi `href`) |
 | Array di ruoli scritti a mano / copie di `WRITE_ROLES` | 52 / 25 route + 8 pagine |
 | Test integration / unit / component / E2E attivi | 51 / 17 / 1 / 2 (+1 `fixme`) |
 | Route club coperte dal test cross-tenant | 8 su 75 |
 | Migrazioni SQL / voci nel journal | 67 / 60 (7 orfane) |
 | CI, Dockerfile, configurazione hosting | 0 / 0 / 0 |
 | File che importano un SDK AI | 1 (`src/services/bolla-ocr.service.ts`) |
+
+I conteggi usati per stimare codemod e refactor sono riproducibili sul commit `b06060a` con i comandi seguenti, eseguiti in Git Bash con `MSYS_NO_PATHCONV=1` (§0.4):
+
+- occorrenze e file con `clubSlug`: `git grep -o clubSlug -- src | wc -l` (1352) e `git grep -l clubSlug -- src | wc -l` (189);
+- stringhe di path: `git grep -o "/api/club/" -- src | wc -l` (289) e `git grep -o "/app/club/" -- src | wc -l` (96), di cui `git grep -oE "href=[^>]*/app/club/" -- src | wc -l` (20) in attributi `href`;
+- transazioni sincrone: `git grep -o "sqliteDb.transaction" -- src | wc -l` (35) e `git grep -l "sqliteDb.transaction" -- src | wc -l` (15);
+- accesso diretto al DB: `git grep -l sqliteDb -- src ":!src/test" | wc -l` (33) e `git grep -o "\.prepare(" -- src ":!src/test" | wc -l` (183);
+- route con `requireAuth`: `git grep -l "requireAuth(" -- ":(glob)src/app/**/route.ts" | wc -l` (115);
+- route e pagine: `git ls-files ":(glob)src/app/api/**/route.ts" | wc -l` (159) e `git ls-files ":(glob)src/app/**/page.tsx" | wc -l` (72);
+- `fetch` scritte a mano nei client component: `for f in $(git grep -lE "^['\"]use client['\"]" -- src); do grep -o "fetch(" "$f"; done | wc -l` (215, in 74 file);
+- hard delete: `git grep -nE "\.delete\(|DELETE FROM" -- src/repos src/services | wc -l` (46 corrispondenze, di cui 3 su `Set` in memoria in `floorplan-materialization.service.ts`, quindi circa 43 cancellazioni fisiche).
 
 ### 3.2 Falle di sicurezza da chiudere subito
 
@@ -340,7 +383,7 @@ Severità: **bloccante**, **alta**, **media**, **bassa**. Effort secondo il §0.
 | Sicurezza | Platform admin separato dai ruoli di tenant | JWT `role='admin'` condiviso: `src/middleware.ts:25`; `src/lib/auth.ts:136,154`; `src/services/auth.service.ts:287`; `src/lib/session.ts:72` | bloccante | S | TS-0.1 |
 | Sicurezza | Onboarding e join con anti-escalation | `requestedRole` libero e AFFILIATE approvabile cross-tenant: `src/services/requests.service.ts:78-134,181-187,538-539`; endpoint orfani `api/staff/requests*`, `api/requests/{join,affiliate}`, `api/clubs/join` | bloccante | S | TS-0.1 |
 | Sicurezza | 2FA per gli account privilegiati | Il platform admin salta il TOTP: `src/services/auth.service.ts:202-223` vs `:261` | alta | S | TS-0.1 |
-| Sicurezza | Revoca sessione e device su tutte le API | `requireAuth` in 116 route, `requireFreshAuth` in 14: `src/lib/auth-guards.ts:53-69` | alta | M | TS-0.1, TS-1.2 |
+| Sicurezza | Revoca sessione e device su tutte le API | `requireAuth` in 115 route, `requireFreshAuth` in 14: `src/lib/auth-guards.ts:53-69` | alta | M | TS-0.1, TS-1.2 |
 | Sicurezza | Dati finanziari solo ai ruoli autorizzati | Nessun controllo di ruolo: `src/app/api/club/[clubSlug]/event-revenue/route.ts:39-56` e simili | alta | S | TS-0.1, TS-5.3 |
 | Multi-tenancy | Moduli, piani, feature e limiti per tenant | `tenants.plan` sempre `'default'` e mai letto: `src/db/schema.ts:71-79`, `src/services/requests.service.ts:282`; nessuna tabella di entitlement | bloccante | L | TS-1.1 |
 | Multi-tenancy | Stato del tenant applicato (trial, active, past_due, suspended, cancelled) | `status` mai controllato: `src/db/schema.ts:76`, `src/repos/tenants.repo.ts:10-22` | alta | M | TS-1.1 |
@@ -350,13 +393,13 @@ Severità: **bloccante**, **alta**, **media**, **bassa**. Effort secondo il §0.
 | Multi-tenancy | Organizzazioni e `vertical` per sede | Nessuna organizzazione; `locations.kind` testo libero (`src/db/schema.ts:81-99`) | media | M | TS-3.2 |
 | Multi-tenancy | Integrità delle membership | Nessun UNIQUE `(tenant_id, user_id)` né CHECK sul ruolo: `drizzle/0000_chunky_catseye.sql:64-75` | media | S | TS-5.3 |
 | Multi-tenancy | Nessun tenant `personal`; area clienti su `user_id` | Tenant `personal` creato solo con signup email (`src/services/auth.service.ts:658-710`), non con OAuth (`:894-922`) | media | M | TS-3.2 |
-| Data layer | Data access async e indipendente dal driver | 33 file con `sqliteDb`, 29 transazioni sincrone, 10 funzioni `*Sync`: `src/db/index.ts:40-41`, `src/services/event-orders.service.ts:451-458` | bloccante | L | TS-3.1 |
+| Data layer | Data access async e indipendente dal driver | 33 file con `sqliteDb`, 35 transazioni sincrone in 15 file, 10 funzioni `*Sync`: `src/db/index.ts:40-41`, `src/services/event-orders.service.ts:451-458` | bloccante | L | TS-3.1 |
 | Data layer | Schema riproducibile e DB di test creato dalle migrazioni | Drift (`drizzle/0063_analytics_saved_views.sql`), 7 migrazioni orfane, hack in `src/db/migrate.ts:29-99`, test che clonano `data/sqlite.db` (`src/test/integration/vitest-setup.ts:1-4,39-66`) | bloccante | M | TS-0.2 |
 | Data layer | PostgreSQL con separazione logica per area | `drizzle.config.ts:5` dialect sqlite; 51 `sqliteTable` in un file unico | alta | L | TS-3.2 |
-| Data layer | Campi standard e soft delete | `updated_by` 0/52, `deleted_at` 0/52, circa 38 hard delete (`src/repos/events.repo.ts:49`, `src/repos/table-reservations.repo.ts:106,207`) | alta | L | TS-3.2, TS-6.3 |
+| Data layer | Campi standard e soft delete | `updated_by` 0/52, `deleted_at` 0/52, circa 43 hard delete (`src/repos/events.repo.ts:49`, `src/repos/table-reservations.repo.ts:106,207`) | alta | L | TS-3.2, TS-6.3 |
 | Data layer | Isolamento in profondità (tenant_id nelle figlie, RLS) | `event_order_items` e `stock_load_items` senza `tenant_id` (`src/db/schema.ts:715-738,836-852`); circa 96 letture by-id senza tenant | alta | L | TS-3.2, TS-5.2 |
 | Data layer | Timestamp coerenti e lock robusto | 65 colonne text ISO vs 40 integer epoch; lock su stringa `updated_at` in `src/repos/event-table-live-writes.internal.ts:197-228` | media | M | TS-3.2 |
-| Data layer | Migrazione SQLite→PG eseguibile e provata | Nessuno script ETL; stima della Master "1-2 settimane" basata su numeri superati (`Tavo_Roadmap_Master.md:580`) | media | M | TS-3.4 |
+| Data layer | Migrazione SQLite→PG eseguibile e provata | Nessuno script ETL; stima della Master "1-2 settimane" (`Tavo_Roadmap_Master.md:589,598`) basata su numeri superati ("solo 3 file" con SQL raw, `:580`) | media | M | TS-3.4 |
 | Data layer | Schema senza tabelle morte | `table_requests` deprecata, `pending_signups` con repo mai importato; due sistemi di template piantine | media | S | TS-3.2 |
 | Core | Object storage per tenant | Immagini in `public/uploads/products` senza tenant: `src/app/api/club/[clubSlug]/products/[productId]/image/route.ts:21-22,100-128`; `logo_asset_id` orfano (`src/db/schema.ts:258`) | alta | M | TS-4.2 |
 | Core | Audit da un unico writer con contesto | 22 scritture sparse in 12 file; `src/services/audit-log.service.ts:5-7` solo lettura | media | M | TS-5.4 |
@@ -373,7 +416,7 @@ Severità: **bloccante**, **alta**, **media**, **bassa**. Effort secondo il §0.
 | AI | Conformità privacy dei provider AI | Nessun provider AI in `src/app/(legal)/privacy/page.tsx:148-167` | alta | S | TS-2.2 |
 | AI | Chiamate robuste e DDT multipagina | Default SDK (600 s, 2 retry); `max_tokens` 4096 senza controllo di `stop_reason`; solo pagina 1 (`ocrClient.ts:99`) | media | S | TS-2.2 |
 | AI | AI locale, RAG, previsioni | Inesistenti | bassa | XL | TS-9.4 |
-| Codice | Monolite modulare con confini imposti | Layout per tipo tecnico; 13 file core con vocabolario club; 8 import `components → app` | alta | L | TS-1.3, TS-6.2 |
+| Codice | Monolite modulare con confini imposti | Layout per tipo tecnico; 13 file core con vocabolario club; 7 import `components → app` in 2 file | alta | L | TS-1.3, TS-6.2 |
 | Codice | Separazione client/server marcata | `server-only` usato 0 volte | media | S | TS-1.3 |
 | Codice | UI senza accesso diretto al DB | 8 pagine RSC con `sqliteDb.prepare` (es. `src/app/app/club/[clubSlug]/page.tsx:13-40`) | media | S | TS-3.1 |
 | Tooling | Solo pnpm, ambiente fissato | `package.json:36` workspaces npm; `package-lock.json` e `pnpm-lock.yaml` insieme; nessun `packageManager` | media | S | TS-0.3 |
@@ -382,10 +425,10 @@ Severità: **bloccante**, **alta**, **media**, **bassa**. Effort secondo il §0.
 | Infrastruttura | Monitoring e alerting | `data/errors.log` su file (`src/lib/error-reporter.ts:52-62`); Sentry non installato; nessun `/api/health` | alta | M | TS-4.3 |
 | Infrastruttura | Backup off-site e restore provato | Snapshot SQLite locale (`scripts/backup-db.ts:47-49`), off-site solo consigliato (`docs/db-backup.md`) | alta | M | TS-4.3 |
 | Infrastruttura | Header di sicurezza, CSRF, CORS | `next.config.mjs:8-11` senza header; solo `SameSite=lax` | media | S | TS-4.3 |
-| Client | Posizionamento multi-verticale | "Sistema operativo per la nightlife" in `src/app/layout.tsx:19`, `public/manifest.webmanifest:2-4`, `AuthBrandPanel.tsx:51` | alta | M | TS-4.4, TS-6.4 |
+| Client | Posizionamento multi-verticale | "Sistema operativo per la nightlife" in `src/app/layout.tsx:19`, `src/app/page.tsx:47,205`, `src/app/prezzi/page.tsx:179` e `src/app/servizi/page.tsx:67`; "Gestionale serate" e "Gestionale per locali e discoteche" in `public/manifest.webmanifest:2-4`; "Il sistema operativo della tua discoteca" in `src/app/(auth)/components/AuthBrandPanel.tsx:51` | alta | M | TS-4.4, TS-6.4 |
 | Client | Shell guidata da moduli e permessi | `ClubNav.tsx:122-138` statica; accesso deciso da `tenant.type` (`[clubSlug]/layout.tsx:23`) | bloccante | L | TS-6.4 |
-| Client | Design system condiviso | 23 CSS module (18.530 righe), nessun primitivo, 28 dialog fatti a mano, 13 `window.confirm` | media | L | TS-6.4 |
-| Client | API client e contratti condivisi | 141 `fetch` a mano in 63 file; envelope ridefinito in `apps/mobile/src/api/types.ts:4-26` | alta | M | TS-9.1 |
+| Client | Design system condiviso | 23 CSS module (18.530 righe), nessun primitivo, 28 dialog fatti a mano, 15 `window.confirm` | media | L | TS-6.4 |
+| Client | API client e contratti condivisi | circa 215 `fetch` a mano in 74 file client; envelope ridefinito in `apps/mobile/src/api/types.ts:4-26` | alta | M | TS-9.1 |
 | Client | Auth per client non browser | Solo cookie: `src/lib/auth.ts:97-106` | bloccante per il mobile | M | TS-9.1 |
 | Client | App Mobile Staff | `apps/mobile` 621 righe, login disabilitato (`apps/mobile/app/auth/login.tsx:52`) | alta | XL | TS-9.2 |
 | Client | Desktop App e sito pubblico unificato | Desktop assente (esiste il kiosk `/dispositivo`); pagine marketing duplicate più il repo separato `TavoSitoVetrina` | media | L | TS-5.5 (ADR), TS-9.1, TS-9.3 |
@@ -456,11 +499,23 @@ Verifiche fatte sul repository a supporto della scelta: `src/middleware.ts:25` c
 - Ogni nuova route tenant entra nella matrice di sicurezza (`tenant-route-matrix.integration.test.ts`) nella stessa PR.
 - Nessun SDK AI fuori da `src/modules/core/ai/providers`.
 - La checklist della Definition of Done (§9) è copiata nella descrizione della PR.
-- A fine fase si crea il tag `club-vX` indicato nella scheda della fase.
+- A fine fase si crea il tag `club-vX.Y.Z` (e, quando previsto, `restaurant-vX.Y.Z` o `hotel-vX.Y.Z`) indicato nella scheda della fase, senza mai regredire di versione.
 
 ### 4.6 Capacità e scenario con un secondo sviluppatore
 
-Le date sono calcolate su **1 sviluppatore con assistenza AI**, con pause a Natale (21/12/2026–01/01/2027 e 20/12–31/12/2027) e ad agosto (02/08–20/08/2027). **Da TS-4 in poi il 20-30% della capacità è riservato al supporto del Club in produzione** (triage, fix, onboarding): le stime delle fasi successive ne tengono già conto.
+Le date sono calcolate su **1 sviluppatore con assistenza AI**, con pause a Natale (21/12/2026–01/01/2027 e 20/12–31/12/2027) e ad agosto (02/08–20/08/2027). **Dal go-live del pilota (M1, 27/02/2027), cioè da TS-5 in poi, il 20-30% della capacità è riservato al supporto del Club in produzione** (triage, fix, onboarding); in TS-4 non c'è ancora una produzione da supportare e l'onboarding del pilota è già un task di TS-4.4.
+
+Le stime del §5 sono **effort netto** e non contengono questa riserva: la somma delle epiche coincide con le settimane di calendario di ogni fase (per esempio TS-6: 1,5 + 2 + 1,5 + 1 + 1 = 7 settimane su 7). Le date del §6.4 restano quindi una baseline a capacità piena. Con una riserva del 25% la durata di calendario diventa circa effort / 0,75 e le fini di fase si proiettano come segue:
+
+| Fase | Effort netto | Durata con riserva | Fine baseline | Fine proiettata con riserva |
+|---|---|---|---|---|
+| TS-5 | 7 settimane | circa 9,5 settimane | 09/04/2027 | circa 30/04/2027 |
+| TS-6 | 7 settimane | circa 9,5 settimane | 28/05/2027 | circa 09/07/2027 |
+| TS-7 | 11 settimane | circa 14,5 settimane | 03/09/2027 | circa 12/11/2027 (pausa estiva inclusa) |
+| TS-8 | 12 settimane | circa 16 settimane | 26/11/2027 | circa 17/03/2028 (pausa natalizia inclusa) |
+| TS-9 | 14 settimane | circa 18,5 settimane | 17/03/2028 | circa 28/07/2028 |
+
+Questa proiezione non sostituisce la baseline, ma rende esplicito lo scarto atteso: a ogni chiusura di fase (§0.3) le date delle fasi successive si ripianificano nella tabella di avanzamento usando la durata con riserva, e le milestone e i gate che dipendono dal calendario (M2–M4, LOI Restaurant, design partner resort) si confermano o si spostano in quel momento. La leva principale per recuperare lo scarto è il secondo sviluppatore (D-04).
 
 Con un secondo sviluppatore (decisione entro il 30/10/2026, §8):
 
@@ -484,24 +539,25 @@ Ogni fase è descritta con la stessa struttura: una scheda riassuntiva, l'obiett
 | Tag di rilascio | `club-v1.12.1` (hotfix TS-0.1) |
 | Gate commerciale | LOI del locale pilota entro il 02/10/2026 |
 
-**Obiettivo.** Chiudere le falle sfruttabili oggi con un hotfix in produzione entro il 18/09/2026, rendere test e CI riproducibili da un checkout pulito, sostituire la fonte di verità documentale e firmare la LOI del pilota.
+**Obiettivo.** Chiudere le falle sfruttabili oggi con un hotfix rilasciato entro il 18/09/2026 sull'ambiente attualmente in uso (l'istanza demo o locale usata con il futuro pilota, da identificare per nome nella descrizione della PR: produzione, CI e hosting non esistono ancora, §3.1), rendere test e CI riproducibili da un checkout pulito, sostituire la fonte di verità documentale e firmare la LOI del pilota.
 
 **Prerequisiti.** Nessuno. TS-0.1 viene fatta per prima e da sola, prima di CI e igiene, perché riguarda falle attive; i test di regressione girano con il setup attuale e vengono poi riportati sul setup nuovo di TS-0.2.
 
 #### TS-0.1 — Hotfix privilegi e sessioni (rilascio entro 18/09/2026)
 
-1. **Claim di piattaforma dedicata.** Aggiungere al payload di sessione (`src/lib/session.ts:5-19`) una claim `pa` emessa solo quando `src/repos/platformAdmins.repo.ts` conferma che l'utente è in `platform_admins`. La claim va gestita in tutti i punti in cui oggi si emette il JWT: ramo platform admin del login (`src/services/auth.service.ts:202-223`) e costruzione del JWT con il ruolo scelto (`:281-290`, `:449-458`, `:1016-1025`). L'unlock PIN (`src/services/devices.service.ts:166-172`) non emette mai la claim, qualunque sia il ruolo della membership.
-2. **Guard di piattaforma sulla claim.** `src/middleware.ts:24-28` controlla `session.pa` (all'edge, senza DB); `requireAdmin` e `requireAdminSession` (`src/lib/auth.ts:134-156`) controllano la claim e ricontrollano `platform_admins` lato node. `src/app/app/admin/layout.tsx` e tutte le route in `src/app/api/admin/**` usano solo questi guard.
-3. **Invalidazione dei token esistenti.** Uno script una tantum **(nuovo)** `scripts/revoke-all-sessions.ts` imposta `users.tokens_valid_after` all'istante del rilascio per tutti gli utenti, così i JWT emessi con la vecchia logica smettono di valere. Il pilota e gli utenti di test vanno avvisati prima: tutti devono rifare il login e gli operatori PIN devono sbloccare di nuovo i dispositivi.
-4. **Join e affiliazioni sicuri.** In `createJoinRequest` (`src/services/requests.service.ts:78-134`) `requestedRole` viene validato con `isAssignableClubRole`; in approvazione (`:167-200`) si applica `canManageTargetRole(approver, requestedRole)` e si rispetta lo scope richiesto invece di forzare `ALL`. Le richieste `AFFILIATE_CLUB` diventano approvabili solo dal platform admin (si elimina il ramo `:538-539`). Si eliminano le route senza client UI `src/app/api/staff/requests/**`, `src/app/api/requests/join`, `src/app/api/requests/affiliate` e `src/app/api/clubs/join`, dopo aver verificato con `git grep` che nessun client le chiama. Restano `POST /api/affiliations/request` (usata da `src/app/affiliazione/page.tsx:70`) e `POST /api/admin/affiliations/[id]/approve`.
-5. **2FA per il platform admin.** Il ramo `isAdmin` viene spostato dopo il controllo `totpEnabled` sia nel login (`src/services/auth.service.ts:202-261`) sia in `buildLoginResultForUser` (`:941-967`).
+1. **Claim di piattaforma dedicata.** Aggiungere al payload di sessione (`src/lib/session.ts:5-19`) una claim `pa` emessa solo quando `src/repos/platformAdmins.repo.ts` conferma che l'utente è in `platform_admins`. La claim va gestita in tutti i punti che oggi emettono il JWT, cioè le 9 chiamate a `createSessionToken` in `src/services/auth.service.ts`: i rami platform admin del login (`:205`), della verifica 2FA (`:396`) e di `buildLoginResultForUser` (`:944`) emettono `pa`; i rami senza membership (`:236`, `:427`, `:995`) e quelli con il ruolo della membership scelta (`:281`, `:449`, `:1016`) non la emettono mai. Anche `src/app/api/auth/password/change/route.ts:56`, che dopo il cambio password riemette il token copiando `session.role`, va aggiornata: riemette `pa` solo se l'utente è ancora in `platform_admins`, altrimenti il platform admin perderebbe l'accesso subito dopo aver cambiato la password. L'unlock PIN (`src/services/devices.service.ts:166`) non emette mai la claim, qualunque sia il ruolo della membership.
+2. **Guard di piattaforma sulla claim.** `src/middleware.ts:24-28` controlla `session.pa` (all'edge, senza DB); `requireAdmin` e `requireAdminSession` (`src/lib/auth.ts:134-156`) controllano la claim e ricontrollano `platform_admins` lato node; `me()` (`src/services/auth.service.ts:489`) sceglie il ramo admin in base alla claim e non più a `session.role === 'admin'`. `src/app/app/admin/layout.tsx` e tutte le route in `src/app/api/admin/**` usano solo questi guard. Si aggiornano anche i commenti che descrivono il vecchio controllo (`src/app/app/admin/layout.tsx:7`, `src/middleware.ts:7`, `src/lib/auth.ts:151`), che altrimenti farebbero fallire il controllo `git grep` di G-04.
+3. **Invalidazione dei token esistenti.** Uno script una tantum **(nuovo)** `scripts/revoke-all-sessions.ts` imposta `users.tokens_valid_after` all'istante del rilascio per tutti gli utenti, così i JWT emessi con la vecchia logica smettono di valere. Gli utenti dell'ambiente in uso, compreso il futuro pilota se lo usa, vanno avvisati prima: tutti devono rifare il login e gli operatori PIN devono sbloccare di nuovo i dispositivi.
+4. **Join e affiliazioni sicuri.** In `createJoinRequest` (`src/services/requests.service.ts:78-134`) `requestedRole` viene validato con `isAssignableClubRole`; in approvazione (`:167-200`) si applica `canManageTargetRole(approver, requestedRole)` e si rispetta lo scope richiesto invece di forzare `ALL`. Le richieste `AFFILIATE_CLUB` diventano approvabili solo dal platform admin (si elimina il ramo `:538-539`). Si eliminano le route senza client UI `src/app/api/staff/requests/**`, `src/app/api/requests/join`, `src/app/api/requests/affiliate` e `src/app/api/clubs/join`, dopo aver verificato con `git grep` che nessun client le chiama. Restano `POST /api/affiliations/request` (usata da `src/app/app/affiliazione/page.tsx:70`) e `POST /api/admin/affiliations/[id]/approve`.
+5. **2FA per il platform admin.** Il ramo `isAdmin` viene spostato dopo il controllo `totpEnabled` sia nel login (`src/services/auth.service.ts:202-261`) sia in `buildLoginResultForUser` (`:941-967`). Dopo lo spostamento il platform admin con TOTP attivo ottiene la sessione dal ramo admin della verifica 2FA (`:396`), che emette `pa` come previsto al punto 1.
 6. **Sessione fresca sulle API club.** Sulle 75 route `src/app/api/club/[clubSlug]/**` `requireAuth` viene sostituito da `requireFreshAuth` (`src/lib/auth-guards.ts:53-69`), che verifica `tokens_valid_after` e la revoca del device. `serata-stream` controlla la sessione alla connessione. È una sostituzione meccanica: il wrapper definitivo arriva in TS-1.2. Si misura la latenza aggiunta su `live-tables` e sullo stream SSE.
-7. **Dati finanziari solo ai ruoli autorizzati.** Nuova costante `FINANCE_READ_ROLES` in `src/lib/session.ts` (proposta iniziale: `owner`, `admin`, `manager`; l'inclusione di `cassa` va validata col pilota), applicata con `requireTenantRole` a `event-revenue`, `event-payments`, `event-analytics`, `warehouse-reports/{consumption,inventory-value,slow-movers}` e `tables/summary`.
+7. **Dati finanziari solo ai ruoli autorizzati.** Nuova costante `FINANCE_READ_ROLES` in `src/lib/session.ts` (proposta iniziale: `owner`, `admin`, `manager`; l'inclusione di `cassa` si valida col pilota dopo il rilascio, entro la firma della LOI, perché il pilota non è ancora contrattualizzato), applicata con `requireTenantRole` a `event-revenue`, `event-payments`, `event-analytics`, `warehouse-reports/{consumption,inventory-value,slow-movers}` e `tables/summary`.
 8. **Test di regressione (nuovi)** in `src/test/integration/`: `platform-admin-isolation.integration.test.ts`, `join-role-injection.integration.test.ts` e un test di revoca e ruoli sulle API club (per esempio `club-api-fresh-auth.integration.test.ts`).
 
 Criteri di accettazione:
 
-- [ ] `platform-admin-isolation.integration.test.ts`: un membro con ruolo `admin` di un club e un operatore PIN con ruolo `admin` ricevono 403 su `/api/admin/*` e vengono rediretti da `/app/admin`.
+- [ ] `platform-admin-isolation.integration.test.ts`: un membro con ruolo `admin` di un club e un operatore PIN con ruolo `admin` ricevono 403 su `/api/admin/*` e vengono rediretti da `/app/admin`; un platform admin con TOTP attivo, dopo la verifica 2FA, e lo stesso utente dopo un cambio password mantengono l'accesso a `/api/admin/*`.
+- [ ] `git grep -nE "role (===|!==) ['\"]admin['\"]" -- src` non restituisce righe.
 - [ ] `join-role-injection.integration.test.ts`: `requestedRole: 'owner'` → 400; un approver di un altro tenant che approva una richiesta `AFFILIATE_CLUB` → 403.
 - [ ] Un JWT revocato (`tokens_valid_after` successivo all'emissione, oppure device revocato) → 401 su `/api/club/[slug]/live-tables`; un utente con ruolo `pr` → 403 su `event-revenue`.
 - [ ] `pnpm typecheck && pnpm lint && pnpm test:integration` verdi; tag `club-v1.12.1` creato e hotfix rilasciato sull'ambiente in uso entro il 18/09/2026.
@@ -510,14 +566,14 @@ Criteri di accettazione:
 
 1. **Allineare `src/db/schema.ts` al database reale.** Aggiungere `analytics_saved_views` (oggi solo in `drizzle/0063_analytics_saved_views.sql`, usata via SQL raw da `src/services/analytics-saved-views.service.ts`); dichiarare con `check()` di Drizzle i CHECK delle 11 tabelle che li hanno solo nel SQL (per esempio `products.default_price_cents >= 0`, `menu_items.price_cents >= 0`, `warehouse_stock.qty_reserved <= quantity`, `stock_load_items.quantity >= 1`, `event_order_items.quantity >= 1`, il vincolo TABLE↔`reservation_id` su `event_orders`); dichiarare gli indici parziali `menus_unique_name_per_tenant` e `menus_one_active_per_tenant`, l'indice `formats_tenant_name_unique`, i predicati parziali di `warehouse_stock_threshold_idx` e `products_menu_visible_idx`, e `venue_tables_floorplan_id_idx`.
 2. **Migrazioni orfane.** Le 7 migrazioni fuori dal journal (`0003_auth_email_2fa`, `0006_fix_pending_defaults`, `0021`–`0025`) vengono archiviate in **(nuovo)** `drizzle-legacy/` dopo aver verificato quali loro effetti sono già presenti (per esempio l'indice "una sola richiesta PENDING per tenant" di `0021` non è nel DB). Si tolgono da `src/db/migrate.ts:29-99` gli inserimenti manuali in `__drizzle_migrations`. Se la migrazione da DB vuoto non si ricostruisce in modo pulito si crea una baseline squash documentata.
-3. **DB di test dalle migrazioni.** `src/test/integration/vitest-setup.ts` crea un DB temporaneo applicando le migrazioni (stessa logica di `pnpm db:migrate`) e un seed di fixture in TypeScript **(nuovo)** `src/test/fixtures/seed.ts`. Si eliminano il clone di `data/sqlite.db` (`:39-66`), gli `ALTER` correttivi per 0058–0064 (`:72-220`) e l'utente di fallback (`:224-240`).
+3. **DB di test dalle migrazioni.** `src/test/integration/vitest-setup.ts` crea un DB temporaneo applicando le migrazioni (stessa logica di `pnpm db:migrate`) e un seed di fixture in TypeScript **(nuovo)** `src/test/fixtures/seed.ts`. Si eliminano il clone di `data/sqlite.db` (`:39-66`), il blocco di `ALTER TABLE` e `CREATE TABLE` correttivi (`:70-201`, con gli `ALTER` alle righe 81-179) e l'utente di fallback (`:203-220`).
 4. **DB E2E dedicato.** `e2e/global-setup.ts` lavora su `data/e2e.db` creato dalle migrazioni, con un seed TypeScript che sostituisce `scripts/seed-smoke-user.cjs` e `scripts/seed-smoke-event.cjs`; `playwright.config.ts` passa `DATABASE_URL` al `webServer`.
-5. **CI.** **(nuovo)** `.github/workflows/ci.yml` con: `pnpm install --frozen-lockfile`, `pnpm typecheck` sul `tsconfig.json` completo (non `tsconfig.dx.json`, che esclude `src/components/floor-plan/**`; gli eventuali errori emersi si correggono qui), `pnpm lint`, `pnpm test:integration`, `pnpm build`, `pnpm test:e2e` limitato allo smoke. Un job separato applica le migrazioni a un DB vuoto ed esegue `drizzle-kit check`. Branch protection su `main` del repository `Sbaisider/TavoV2` con questi check obbligatori.
+5. **CI.** **(nuovo)** `.github/workflows/ci.yml` con: `pnpm install --frozen-lockfile`, `pnpm typecheck` sul `tsconfig.json` completo (non `tsconfig.dx.json`, che esclude `src/components/floor-plan/**`; gli eventuali errori emersi si correggono qui), `pnpm lint`, `pnpm test:integration`, `pnpm build`, `pnpm test:e2e` limitato allo smoke. Un job separato controlla il drift, perché `drizzle-kit check` (versione 0.28.1 in uso) verifica solo la coerenza e le collisioni della storia delle migrazioni e non confronta `schema.ts` con il database: (a) su un checkout pulito esegue `pnpm db:generate` e fallisce se nascono file nuovi o modificati (`git status --porcelain -- drizzle` non vuoto); (b) **(nuovo)** `scripts/check-schema-drift.ts` applica le migrazioni a un DB vuoto, crea un secondo DB vuoto con `drizzle-kit push` a partire da `schema.ts` e confronta i due schemi letti da `sqlite_master` e `PRAGMA table_info`/`index_list` (tabelle, colonne, indici anche parziali, CHECK normalizzati), fallendo su qualunque differenza. Branch protection su `main` del repository `Sbaisider/TavoV2` con questi check obbligatori.
 
 Criteri di accettazione:
 
 - [ ] La CI è verde partendo da un clone pulito, senza `data/sqlite.db`; una PR con un test rosso non si può mergiare.
-- [ ] Il job "migrate da vuoto + `drizzle-kit check`" termina senza drift tra schema e migrazioni.
+- [ ] Il job di drift è verde: `pnpm db:generate` non produce file in `drizzle/` e `scripts/check-schema-drift.ts` non rileva differenze tra il DB migrato da vuoto e lo schema dichiarato in `schema.ts`; una PR che aggiunge una colonna solo nel SQL o solo in `schema.ts` fa fallire il job.
 
 #### TS-0.3 — Igiene repo e tooling
 
@@ -531,7 +587,7 @@ Criteri di accettazione:
 
 #### TS-0.4 — Fonte di verità, DoD, pilota
 
-1. **Archiviazione dei documenti legacy.** `Tavo_Roadmap_Master.md` v1.12 con il suo `.docx` e `Tavo_funzionamento_completo_a_z.md` vengono spostati in **(nuovo)** `docs/legacy/club/`, con un'intestazione che dichiara il superamento e rimanda alla nuova roadmap.
+1. **Archiviazione dei documenti legacy.** `Tavo_Roadmap_Master.md` v1.12 con il suo `.docx` e `Tavo_funzionamento_completo_a_z.md` vengono spostati in **(nuovo)** `docs/legacy/club/`, con un'intestazione che dichiara il superamento e rimanda alla nuova roadmap. Nella stessa cartella finiscono i report storici che citano ancora `IMPLEMENTATION_ROADMAP.md` come riferimento attivo: `docs/ARCHITECTURE_AUDIT_STEPS_1-5.md`, `docs/FINAL_AUDIT_STEPS_1-6.md`, `docs/STEP7_ACTIVE_EVENT_IMPLEMENTATION_REPORT.md` e `docs/STEP7_TECHNICAL_REVIEW_REPORT.md`.
 2. **Nuova fonte di verità.** Questo documento viene spostato in `docs/TAVO_SYSTEM_ROADMAP.md`. Si crea **(nuovo)** `docs/adr/ADR-001-tavo-system.md` con l'elenco delle decisioni superate (§7.2).
 3. **Spec V1 come spec del verticale.** `docs/TAVO_SYSTEM_SPEC.md` viene marcata come specifica del verticale Club (con rimando ad ADR-001 per i §3, §7.1, §14, §32, §34 e §35.11 superati). Si correggono i rimandi a `docs/IMPLEMENTATION_ROADMAP.md`, file rimosso (per esempio `docs/TAVO_SYSTEM_SPEC.md:1349`).
 4. **Regole per Claude Code.** **(nuovo)** `CLAUDE.md` in root con: ID `TS-n.m` in commit e PR; guardrail del §2 (confini, AI solo via gateway, matrice di test obbligatoria per ogni route tenant, niente SQL raw nuovo); divieto di applicare le decisioni legacy (tre mondi, tenant `club`/`personal`, SQLite in produzione); comandi di verifica.
@@ -554,10 +610,10 @@ Criteri di accettazione:
 
 | Rischio | Mitigazione |
 |---|---|
-| Il bump di `tokens_valid_after` disconnette utenti e device PIN | Rilascio in orario diurno feriale, comunicazione preventiva al pilota, istruzioni per ri-sbloccare i dispositivi. |
+| Il bump di `tokens_valid_after` disconnette utenti e device PIN | Rilascio in orario diurno feriale, comunicazione preventiva agli utenti dell'ambiente in uso, istruzioni per ri-sbloccare i dispositivi. |
 | `requireFreshAuth` aggiunge una query per richiesta su `live-tables` e SSE | Misura prima/dopo; se serve, cache per richiesta (poi integrata nel resolver di TS-1.2). |
 | La migrazione da DB vuoto può richiedere una baseline squash | Squash documentato in PR, con confronto dello schema risultante con il DB di sviluppo. |
-| `FINANCE_READ_ROLES` può togliere accesso alla cassa | Validare con il pilota prima del rilascio; il set è una costante facile da ampliare. |
+| `FINANCE_READ_ROLES` può togliere accesso alla cassa | Rilascio con la proposta iniziale, validazione col pilota come follow-up entro la LOI (02/10/2026); il set è una costante facile da ampliare con un hotfix. |
 
 **Stima.** 3 settimane: TS-0.1 circa 4 giorni, TS-0.2 circa 6 giorni, TS-0.3 circa 1 giorno, TS-0.4 circa 3 giorni (la LOI procede in parallelo).
 
@@ -570,7 +626,7 @@ Criteri di accettazione:
 | Durata stimata | 4 settimane |
 | Periodo | 05/10/2026 → 30/10/2026 |
 | Prerequisiti | TS-0 con CI verde; decisione sullo schema URL (05/10/2026) |
-| Tag di rilascio | `club-v1.13` |
+| Tag di rilascio | `club-v1.13.0` |
 
 **Obiettivo.** Rendere tecnica la regola "modulo non venduto = inaccessibile", applicare lo stato del tenant e far passare tutte le API tenant da un unico punto, con confini imposti dal lint e un contesto di richiesta pronto per campi standard e RLS. Nessun cambio di URL.
 
@@ -579,17 +635,17 @@ Criteri di accettazione:
 #### TS-1.1 — Entitlement e ciclo di vita del tenant
 
 1. **Migrazione additiva** (prossima disponibile, indicativamente `drizzle/0066_entitlements.sql`) con le tabelle **(nuove)** `plans` (`code` univoco, `name`, `active`), `plan_modules` (`plan_id`, `module_key`), `plan_features` (`plan_id`, `feature_key`, `enabled`, `limit_value`), `tenant_modules` (`tenant_id`, `module_key`, `status` active/trial/suspended/disabled, `activated_at`, `expires_at`, `source`; univoco su `tenant_id` + `module_key`) e `tenant_feature_overrides` (`tenant_id`, `feature_key`, `enabled`, `limit_value`, `reason`, `expires_at`). Tutte nascono con i campi standard. In v1 `source` vale sempre `manual`: niente billing finché non c'è Stripe (TS-5.5).
-2. **Registro e servizio.** **(nuovo)** `src/modules/core/entitlements/registry.ts` definisce in modo tipizzato i moduli (`core`, `club`; `restaurant` e `hotel` riservati), le FEATURES `club.floorplan`, `club.ocr_bolle`, `core.analytics.export`, `ai.enabled`, `ai.provider.*` e i LIMITS `users.max`, `locations.max`, `staff.max`, `ai.monthly_budget_cents`. **(nuovo)** `entitlements.service.ts` espone `getForTenant(tenantId)` con cache per richiesta, `requireModule`, `requireFeature` e `checkLimit`, con gli errori `MODULE_NOT_ACTIVE` (403), `FEATURE_NOT_INCLUDED` (403), `LIMIT_REACHED` (409) e `TENANT_SUSPENDED` (423).
-3. **Stato del tenant.** L'enum `tenants.status` (`src/db/schema.ts:76`) si estende a `trial`, `active`, `past_due`, `suspended`, `cancelled`; `findBySlug` e `findById` in `src/repos/tenants.repo.ts:10-22` restituiscono anche `status` e `plan`. Backfill: ogni tenant `type='club'` riceve il modulo `club` attivo e il piano `pilot`; `tenants.plan` diventa un riferimento logico a `plans.code` (da `default` a `pilot`). I tenant `personal` non ricevono moduli.
-4. **Enforcement nei punti esistenti.** `checkLimit('locations.max')` su `POST /api/locations` (`src/app/api/locations/route.ts:70`); `users.max` e `staff.max` su inviti e operatori (`src/services/members.service.ts:135-206`); `requireFeature('club.floorplan')` in `src/services/floorplan-capabilities.service.ts:38-116`, in aggiunta al controllo sulla presenza della piantina; `club.ocr_bolle` su `src/app/api/club/[clubSlug]/stock-loads/ocr/route.ts`. Il layout `src/app/app/club/[clubSlug]/layout.tsx:16-35` chiama `requireModule('club')` e mostra le pagine **(nuove)** "modulo non incluso nel piano" e "account sospeso".
+2. **Registro e servizio.** **(nuovo)** `src/modules/core/entitlements/registry.ts` definisce in modo tipizzato i moduli (`core`, `club`; `restaurant` e `hotel` riservati), le FEATURES `club.floorplan`, `club.ocr_bolle`, `core.analytics.export`, `ai.enabled`, `ai.provider.*` e i LIMITS `users.max`, `locations.max`, `staff.max`, `reservations.monthly_max`, `events.monthly_max`, `storage.max_mb`, `ai.monthly_budget_cents`. **(nuovo)** `entitlements.service.ts` espone `getForTenant(tenantId)` con cache per richiesta, `requireModule`, `requireFeature` e `checkLimit`, con gli errori `MODULE_NOT_ACTIVE` (403), `FEATURE_NOT_INCLUDED` (403), `LIMIT_REACHED` (409) e `TENANT_SUSPENDED` (423).
+3. **Stato del tenant.** L'enum `tenants.status` (`src/db/schema.ts:76`) si estende a `trial`, `active`, `past_due`, `suspended`, `cancelled`; `findBySlug` e `findById` in `src/repos/tenants.repo.ts:10-22` restituiscono anche `status` e `plan`. Backfill: ogni tenant `type='club'` riceve il modulo `club` attivo e il piano `pilot`; `tenants.plan` diventa un riferimento logico a `plans.code` (da `default` a `pilot`). I tenant `personal` non ricevono moduli. Il seed di `plan_modules` e `plan_features` per il piano `pilot` abilita tutte le funzioni club oggi disponibili (`club.floorplan`, `club.ocr_bolle`, `core.analytics.export`) e lascia i limiti senza valore, cioè illimitati: senza questo seed i tenant esistenti perderebbero piantine e OCR al primo controllo di feature.
+4. **Enforcement nei punti esistenti.** `checkLimit('locations.max')` su `POST /api/locations` (`src/app/api/locations/route.ts:70`); `users.max` e `staff.max` su inviti e operatori (`src/services/members.service.ts:135-206`); `events.monthly_max` in `createEvent` (`src/services/event.service.ts:158`) e `reservations.monthly_max` in `createReservation` (`src/services/reservations.service.ts:491`); `storage.max_mb` si dichiara ora e si applica nella `StoragePort` di TS-4.2; `requireFeature('club.floorplan')` in `src/services/floorplan-capabilities.service.ts:38-116`, in aggiunta al controllo sulla presenza della piantina; `club.ocr_bolle` su `src/app/api/club/[clubSlug]/stock-loads/ocr/route.ts`. Il layout `src/app/app/club/[clubSlug]/layout.tsx:16-35` chiama `requireModule('club')` e mostra le pagine **(nuove)** "modulo non incluso nel piano" e "account sospeso".
 5. **Console di piattaforma.** **(nuove)** `src/app/app/admin/tenants/` (lista con stato, piano e moduli; dettaglio con override) al posto della vista in sola lettura `src/app/app/admin/clubs/`, e `src/app/api/admin/tenants/[id]/route.ts` per modificare stato, piano, moduli e override, sempre con audit. La voce di menu va in `src/app/app/admin/AdminNav.tsx`. L'approvazione dell'affiliazione (`src/services/requests.service.ts:203-403`) assegna piano `pilot` e modulo `club`.
-6. **Verifica dati.** `scripts/verify-db.ts` (`pnpm db:verify`) controlla che ogni tenant club abbia il modulo `club` attivo.
+6. **Verifica dati.** `scripts/verify-db.ts` (`pnpm db:verify`) controlla che ogni tenant club abbia il modulo `club` attivo e le feature `club.floorplan` e `club.ocr_bolle` abilitate dal piano.
 
-Criteri di accettazione:
+Criteri di accettazione (l'enforcement su tutte le API arriva con il codemod di TS-1.2, quindi qui si verificano servizio, layout e i punti già collegati):
 
-- [ ] **(nuovo)** `src/test/integration/entitlements.integration.test.ts`: con il modulo `club` disattivato `/api/club/*` risponde 403 `MODULE_NOT_ACTIVE` e la UI mostra la pagina "non incluso"; con tenant `suspended` le API rispondono 423 `TENANT_SUSPENDED`.
+- [ ] **(nuovo)** `src/test/integration/entitlements.integration.test.ts`: con il modulo `club` disattivato `requireModule('club')` restituisce `MODULE_NOT_ACTIVE` e il layout `src/app/app/club/[clubSlug]/layout.tsx` mostra la pagina "non incluso"; con tenant `suspended` il servizio restituisce `TENANT_SUSPENDED` e il layout mostra la pagina "account sospeso".
 - [ ] Con `locations.max` raggiunto, `POST /api/locations` risponde 409 `LIMIT_REACHED`.
-- [ ] `pnpm db:verify` conferma che tutti i tenant club hanno il modulo `club` attivo.
+- [ ] `pnpm db:verify` conferma che ogni tenant club ha il modulo `club` attivo e le feature `club.floorplan` e `club.ocr_bolle` abilitate; le suite integration ed E2E esistenti restano verdi senza modifiche ai test.
 
 #### TS-1.2 — withTenantRoute e matrice di sicurezza
 
@@ -602,13 +658,13 @@ Criteri di accettazione:
 Criteri di accettazione:
 
 - [ ] `git grep -n "tenantsRepo.findBySlug" -- src/app/api/club` non restituisce righe; la regola di lint è attiva in error.
-- [ ] La matrice copre 75 route club su 75 più le 6 route con `tenantId` (oggi 8 handler in totale).
+- [ ] La matrice copre 75 route club su 75 più le 6 route con `tenantId` (oggi 8 handler in totale); per ogni route, con il modulo `club` disattivato la risposta è 403 `MODULE_NOT_ACTIVE` e con tenant `suspended` è 423 `TENANT_SUSPENDED`.
 - [ ] Il p95 locale di `GET /api/club/[slug]/live-tables`, misurato con lo stesso script di benchmark prima e dopo, cresce al massimo di 15 ms rispetto a TS-0; `pnpm test:e2e` verde.
 
 #### TS-1.3 — Confini modulari per il codice nuovo
 
 1. **Cartelle dei moduli.** `src/modules/core` e `src/modules/club` vengono usate solo dal codice nuovo (entitlements, tenancy, ai). L'alias `@/*` resta invariato, quindi `tsconfig.json` e `vitest.config.mjs` non cambiano.
-2. **Regole `no-restricted-imports`** in `eslint.config.mjs`, con override per glob: `src/modules/core/**` non importa codice club; `src/components/**` e `src/modules/**` non importano `@/app/**`; codice client (`src/lib/client/**`, cartelle `contracts/`) non importa `@/db`; gli SDK AI (`@anthropic-ai/sdk`, `openai`, `@google/genai`, `ollama`, `@mistralai/*`, `groq-sdk`) sono ammessi solo in `src/modules/core/ai/providers/**`.
+2. **Regole `no-restricted-imports`** in `eslint.config.mjs`, con override per glob: `src/modules/core/**` non importa codice club; `src/components/**` e `src/modules/**` non importano `@/app/**`; codice client (`src/lib/client/**`, cartelle `contracts/`) non importa `@/db`; gli SDK AI (`@anthropic-ai/sdk`, `openai`, `@google/genai`, `ollama`, `@mistralai/*`, `groq-sdk`) sono ammessi solo in `src/modules/core/ai/providers/**`. Fino a TS-2.2 l'unica eccezione ammessa è `src/services/bolla-ocr.service.ts`, che oggi importa `@anthropic-ai/sdk` (`:1`): l'eccezione è dichiarata con un override commentato in `eslint.config.mjs` e si rimuove in TS-2.2, altrimenti la regola in error bloccherebbe `pnpm lint` e quindi ogni PR in CI.
 3. **Server-only e plugin esistente.** `import "server-only"` in `src/services/*`, `src/repos/*` e `src/db/index.ts`. Il plugin `event-table-live-boundary` (`eslint.config.mjs:15-21`) passa da `endsWith` su path esatti a glob, così continua a funzionare quando i file verranno spostati.
 4. **Inversioni `components → app`.** `SerataReservationFormBody.tsx`, `serataReservationFormShared.ts` e le parti condivise di `club.module.css` e `SerateList.module.css`, oggi importati da `src/components/floor-plan/LiveTableEditPanel.tsx:9-12` e `UnifiedVenueTableModal.tsx:6-12,42`, vengono spostati in **(nuovo)** `src/modules/club/reservations/ui/`.
 5. **Test delle regole.** **(nuovo)** `src/test/unit/lint-boundaries.test.ts` esegue ESLint via API su fixture di violazione tenute fuori dal lint principale e verifica che producano errori.
@@ -622,7 +678,7 @@ Criteri di accettazione:
 
 **Deliverable.** Entitlement con console admin; stato tenant applicato; `withTenantRoute` su tutte le route tenant; contesto AsyncLocalStorage; matrice di sicurezza generata; regole di confine in error.
 
-**Club rilasciabile.** Sì: nessun cambiamento visibile per gli utenti dei tenant club attivi; si aggiunge la console admin per tenant, piani e moduli. Tag `club-v1.13`.
+**Club rilasciabile.** Sì: nessun cambiamento visibile per gli utenti dei tenant club attivi; si aggiunge la console admin per tenant, piani e moduli. Tag `club-v1.13.0`.
 
 **Rischi e mitigazioni.**
 
@@ -644,7 +700,7 @@ Criteri di accettazione:
 | Durata stimata | 3 settimane |
 | Periodo | 02/11/2026 → 20/11/2026 |
 | Prerequisiti | TS-1.1 (feature `ai.*`); TS-1.3 (lint sugli SDK); decisione sull'OCR con provider esterno (02/11/2026) |
-| Tag di rilascio | `club-v1.14` |
+| Tag di rilascio | `club-v1.14.0` |
 
 **Obiettivo.** Nessun modulo chiama più Claude direttamente: l'OCR delle bolle (F4 della Roadmap Master) passa dal gateway, con costi, budget, consenso e log per tenant. Si chiudono solo i residui Club che il pilota giudica bloccanti.
 
@@ -662,7 +718,7 @@ Criteri di accettazione:
 Criteri di accettazione:
 
 - [ ] Unit test con `FakeAiProvider`: tenant con AI disattivata → `AI_DISABLED`; budget hard superato → `BUDGET_EXCEEDED`; errore 529 del provider → `PROVIDER_UNAVAILABLE`; `stop_reason = max_tokens` → `OUTPUT_TRUNCATED`; ogni chiamata scrive una riga in `ai_requests` con costo calcolato.
-- [ ] `git grep -n "@anthropic-ai/sdk" -- src` restituisce solo `src/modules/core/ai/providers/anthropic.provider.ts`.
+- [ ] `git grep -n "@anthropic-ai/sdk" -- src` restituisce solo `src/modules/core/ai/providers/anthropic.provider.ts` e `src/services/bolla-ocr.service.ts`, che migra in TS-2.2.
 
 #### TS-2.2 — OCR bolle (F4) via gateway
 
@@ -676,12 +732,13 @@ Criteri di accettazione:
 
 - [ ] **(nuovo)** `src/test/integration/stock-loads-ocr-route.integration.test.ts`: caso di successo con `aiRequestId` nella risposta; tenant senza consenso → 403 `AI_CONSENT_REQUIRED`; budget superato → 429.
 - [ ] `evals/ddt/REPORT.md` riporta un'accuratezza sulle righe pari o superiore alla soglia concordata col pilota (per esempio 85%).
+- [ ] L'eccezione temporanea su `src/services/bolla-ocr.service.ts` è rimossa da `eslint.config.mjs` e `pnpm lint` resta verde; `git grep -n "@anthropic-ai/sdk" -- src` restituisce solo `src/modules/core/ai/providers/anthropic.provider.ts`.
 
 #### TS-2.3 — Residui Club bloccanti per il pilota
 
 1. **Triage con il pilota** dei residui della Roadmap Master: F1 (B.10 UI tavoli extra, B.11 dettaglio serata a 5 sezioni, B.13 filtri archivio), F2, F5 (editor menu avanzato), F6 (G.3 una lista per evento, G.8 storico ingressi del cliente). Ogni voce riceve l'etichetta "bloccante" o "non bloccante", registrata nel §7.1.
 2. **F2 multi-piantina.** UI della serata multi-stanza basata sul modello già introdotto da `drizzle/0065_floorplan_multiroom.sql`, con selettore della stanza nella vista live (`src/app/app/club/[clubSlug]/serate/[eventId]/`, `src/components/floor-plan/LiveFloorplanView.tsx`). Seed del platform admin nel seed E2E e `data-testid` stabili sul flusso admin piantina; rimozione del `test.fixme` in `e2e/floorplan-flow.spec.ts:43`.
-3. **Solo i bloccanti.** Si implementano soltanto i residui F1, F5 e F6 etichettati bloccanti; gli altri entrano nel backlog di TS-5.1.
+3. **Solo i bloccanti, con un tetto.** Si implementano soltanto i residui F1, F5 e F6 etichettati bloccanti, al massimo 2 oltre alla serata multi-stanza, nei 4 giorni dell'epica; gli altri entrano nel backlog di TS-5.1. Se il pilota ne indica di più, prima di iniziare si registra lo slittamento nella tabella di avanzamento con la nuova data di fine di TS-2 e l'effetto sul go-live.
 
 Criteri di accettazione:
 
@@ -692,7 +749,7 @@ Criteri di accettazione:
 
 **Deliverable.** AI Gateway v0 con adapter Anthropic e provider fake; catalogo modelli in configurazione; OCR bolle via gateway con consenso, budget e log; informativa privacy aggiornata; eval set DDT con report; UI serata multi-stanza; E2E senza `fixme`.
 
-**Club rilasciabile.** Sì: l'OCR è attivo solo per i tenant con la feature e il consenso, gli altri compilano il carico a mano come oggi; la serata supporta più stanze. Tag `club-v1.14`.
+**Club rilasciabile.** Sì: l'OCR è attivo solo per i tenant con la feature e il consenso, gli altri compilano il carico a mano come oggi; la serata supporta più stanze. Tag `club-v1.14.0`.
 
 **Rischi e mitigazioni.**
 
@@ -701,7 +758,7 @@ Criteri di accettazione:
 | I DDT reali arrivano in ritardo dal pilota | Richiesta dei documenti già nella LOI (TS-0.4); in attesa si usa l'eval con i DDT di sviluppo e la scelta del modello resta provvisoria. |
 | Breaking change nell'upgrade dell'SDK da 0.32.1 | Cambiamenti confinati nell'adapter e coperti dai test con provider fake. |
 | Accuratezza sotto soglia, con minore valore commerciale | Conferma umana già nel flusso; parser per fornitore in TS-5.1; modello cambiabile da configurazione. |
-| Il triage allunga la fase | Timebox di 2 giorni; ciò che non è bloccante va in TS-5.1 senza discussione. |
+| Il triage allunga la fase | Timebox di 2 giorni per il triage e massimo 2 residui bloccanti implementati; ciò che non è bloccante va in TS-5.1 senza discussione, e ogni residuo bloccante in più comporta uno slittamento registrato prima di iniziare. |
 
 **Stima.** 3 settimane: TS-2.1 circa 6 giorni, TS-2.2 circa 5 giorni, TS-2.3 circa 4 giorni. Con un secondo sviluppatore TS-2 procede in parallelo a TS-3.1.
 
@@ -714,17 +771,17 @@ Criteri di accettazione:
 | Durata stimata | 7 settimane di lavoro effettivo |
 | Periodo | 23/11/2026 → 22/01/2027 (lavoro 23/11–18/12 e 04/01–22/01; pausa natalizia 21/12/2026–01/01/2027) |
 | Prerequisiti | TS-0.2; TS-1.2 (contesto AsyncLocalStorage); decisioni su provider PG e naming (23/11/2026) |
-| Tag di rilascio | `club-v1.15-pg` |
+| Tag di rilascio | `club-v1.15.0` (Club su PostgreSQL) |
 | Vincolo | Freeze delle feature Club per tutta la fase: solo hotfix |
 
-**Obiettivo.** Portare il Club su PostgreSQL prima che arrivino i dati reali del pilota: codice asincrono e indipendente dal driver, schema pg-core con separazione logica per area (sez. 3 dello schema) e campi standard nati nello schema nuovo, test su PostgreSQL, ETL e cutover provati in staging.
+**Obiettivo.** Portare il Club su PostgreSQL prima che arrivino i dati reali del pilota: codice asincrono e indipendente dal driver, schema pg-core con separazione logica per area (sez. 3 dello schema) e campi standard nati nello schema nuovo, test su PostgreSQL, ETL e cutover provati su un PostgreSQL gestito di staging predisposto in questa fase (l'ambiente applicativo completo di staging e produzione nasce solo in TS-4.1).
 
 **Prerequisiti.** Il DB di test creato dalle migrazioni (TS-0.2) è la rete di sicurezza del refactor; il contesto AsyncLocalStorage (TS-1.2) serve a valorizzare `created_by` e `updated_by` senza cambiare la firma dei repository. Le decisioni su provider PostgreSQL e namespace delle tabelle vanno prese entro l'inizio della fase.
 
 #### TS-3.1 — Data access async
 
-1. **Client unico.** **(nuovo)** `src/db/client.ts` con una factory unica del client, un helper `runInTransaction(async (tx) => …)` e `mapDbError()` che traduce sia i codici SQLite (`SQLITE_CONSTRAINT_*`) sia quelli PostgreSQL (23505 unique, 23503 foreign key, 23514 check) in errori di dominio. `mapDbError` sostituisce i 10 controlli sparsi, tra cui `src/lib/idempotency.ts:57`, `src/services/event.service.ts:101`, `src/app/api/formats/route.ts:123`, `src/app/api/locations/route.ts:150` e `src/services/auth.service.ts:727`. Una regola di lint vieta `sqliteDb` e `better-sqlite3` fuori da `src/db`.
-2. **Passo intermedio con `@libsql/client`.** Il driver asincrono su file SQLite permette di rendere tutto il codice async prima del cambio di dialetto. Si riscrivono le 29 `sqliteDb.transaction` sincrone (8 in `src/services/event-orders.service.ts`, poi `requests.service.ts`, `event.service.ts`, `stock-loads.service.ts`, `src/repos/menu-items.repo.ts`, `src/repos/warehouse-stock.repo.ts`, `global-floorplan-materialization.service.ts` e altri) e le 183 chiamate `.prepare()` con il query builder Drizzle; si eliminano le 10 funzioni `*Sync` (`event-order-items.repo.ts`, `event-orders.repo.ts`, `menus.repo.ts`, `stock-movements.repo.ts`); si usa `returning` al posto di `result.changes` e `lastInsertRowid`.
+1. **Client unico.** **(nuovo)** `src/db/client.ts` con una factory unica del client, un helper `runInTransaction(async (tx) => …)` e `mapDbError()` che traduce sia i codici SQLite (`SQLITE_CONSTRAINT_*`) sia quelli PostgreSQL (23505 unique, 23503 foreign key, 23514 check) in errori di dominio. `mapDbError` sostituisce i 5 controlli sparsi su `SQLITE_CONSTRAINT`: `src/lib/idempotency.ts:57`, `src/services/event.service.ts:101`, `src/app/api/formats/route.ts:123`, `src/app/api/locations/route.ts:150` e `src/services/auth.service.ts:727`. Una regola di lint vieta `sqliteDb` e `better-sqlite3` fuori da `src/db`.
+2. **Passo intermedio con `@libsql/client`.** Il driver asincrono su file SQLite permette di rendere tutto il codice async prima del cambio di dialetto. Si riscrivono le 35 `sqliteDb.transaction` sincrone in 15 file (8 in `src/services/event-orders.service.ts`, 5 in `event.service.ts`, 4 in `requests.service.ts`, 3 in `stock-loads.service.ts`, poi `src/repos/menu-items.repo.ts`, `src/repos/warehouse-stock.repo.ts`, `global-floorplan-materialization.service.ts` e altri) e le 183 chiamate `.prepare()` con il query builder Drizzle; si eliminano le 10 funzioni `*Sync` (`event-order-items.repo.ts`, `event-orders.repo.ts`, `menus.repo.ts`, `stock-movements.repo.ts`); si usa `returning` al posto di `result.changes` e `lastInsertRowid`.
 3. **Pagine RSC senza SQL.** Le query delle 8 pagine che oggi usano `sqliteDb.prepare` passano nei service: `src/app/app/club/[clubSlug]/page.tsx:13-40`, `src/app/app/admin/page.tsx`, `admin/clubs/page.tsx`, `admin/users/page.tsx`, `src/app/app/personal/page.tsx`, `personal/liste/page.tsx`, `personal/liste/unisciti/page.tsx`, `personal/liste/unisciti/[clubSlug]/page.tsx`.
 4. **Portabilità del SQL.** `strftime` in `src/services/warehouse-reports.service.ts:80-83` diventa un'espressione portabile (poi `date_trunc`/`to_char`); `COLLATE NOCASE` (`personal/liste/unisciti/page.tsx:26`) diventa confronto su `lower()`; si eliminano i circa 21 letterali booleani `=0`/`=1` e il `PRAGMA table_info` a runtime in `global-floorplan-materialization.service.ts:11`.
 
@@ -760,19 +817,20 @@ Criteri di accettazione:
 #### TS-3.4 — ETL e cutover provati
 
 1. **Script ETL.** **(nuovi)** `scripts/etl-sqlite-to-pg.ts` e `scripts/etl-verify.ts`: lettura SQLite in sola lettura; caricamento in ordine topologico delle foreign key; conversione di epoch ms e stringhe ISO in `timestamptz`; gestione dei JSON non validi e degli id non UUID (per esempio `integration-fallback-user`) e del `tenant_id = ''` in `idempotency_keys`; backfill di `updated_at = created_at` e di `created_by` da `created_by_user_id`, `actor_user_id` o `requested_by_user_id`; mappatura dei vecchi nomi tabella sui nuovi; verifica di conteggi e checksum per tabella.
-2. **Runbook.** **(nuovo)** `docs/ops/cutover-pg.md`: due dry-run in staging, freeze delle scritture, backup SQLite, ETL, smoke test ed E2E su PG, switch di `DATABASE_URL`, piano di rollback con il file SQLite intatto.
+2. **Runbook.** **(nuovo)** `docs/ops/cutover-pg.md`: due dry-run sul PostgreSQL di staging (punto 4), freeze delle scritture, backup SQLite, ETL, smoke test ed E2E su PG, switch di `DATABASE_URL`, piano di rollback con il file SQLite intatto.
 3. **Script operativi.** `scripts/verify-db.ts`, `scripts/cleanup-users.ts` (`:92-105`), `scripts/wipe-discoteche.ts` (`:88-98`) e `scripts/backup-db.ts` vengono riscritti su `information_schema`, `pg_constraint` e `pg_dump`.
+4. **Staging dati minimo, da predisporre prima dei dry-run.** Un'istanza PostgreSQL gestita in UE presso il provider scelto con D-06, separata da quella futura di produzione e con segreti solo nell'ambiente, su cui girano ETL e dry-run. L'app si avvia contro questo database in locale o in un job CI (`pnpm build` + `next start` con `DATABASE_URL` di staging) per smoke ed E2E; il Dockerfile e l'ambiente applicativo di staging arrivano in TS-4.1, che riusa la stessa istanza.
 
 Criteri di accettazione:
 
-- [ ] `scripts/etl-verify.ts` non rileva differenze su 2 dry-run consecutivi.
+- [ ] `scripts/etl-verify.ts` non rileva differenze su 2 dry-run consecutivi eseguiti sul PostgreSQL gestito di staging; smoke ed E2E verdi con l'app avviata contro quel database.
 - [ ] Rollback a SQLite provato e completato in meno di 15 minuti.
 
 **Migrazioni DB.** Nuova baseline PostgreSQL (in una cartella di migrazioni dedicata al dialetto) con schemi `platform`, `core`, `club`, campi standard, `tenant_id` nelle tabelle figlie, `event_table_live.version`, `organizations`, `locations.vertical`; senza `table_requests`, `pending_signups` e dati `personal`/`customer`. Le migrazioni SQLite restano in archivio in sola lettura come riferimento per l'ETL.
 
 **Deliverable.** Codice interamente asincrono; schema pg-core per area; suite su PGlite e job su Postgres reale; script ETL con verifica; runbook di cutover e rollback provato; script operativi portati.
 
-**Club rilasciabile.** Sì: fino a fine fase il Club resta su SQLite con codice già async; a fine fase gira su PostgreSQL in staging, e il cutover di produzione avviene in TS-4.1. Tag `club-v1.15-pg`.
+**Club rilasciabile.** Sì: fino a fine fase il Club resta su SQLite con codice già async; a fine fase gira su PostgreSQL (istanza gestita di staging, con l'app avviata in locale o in CI), e il cutover di produzione avviene in TS-4.1. Tag `club-v1.15.0`.
 
 **Rischi e mitigazioni.**
 
@@ -794,7 +852,7 @@ Criteri di accettazione:
 | Durata stimata | 4 settimane |
 | Periodo | 25/01/2027 → 19/02/2027; prima serata reale (M1) il 27/02/2027 |
 | Prerequisiti | TS-3; LOI del pilota; dominio canonico deciso (04/01/2027) |
-| Tag di rilascio | `club-v1.0-pilot` |
+| Tag di rilascio | `club-v2.0.0` (go-live del pilota; la major segnala il passaggio a PostgreSQL e cloud) |
 
 **Obiettivo.** Mettere il Club in produzione su cloud UE in configurazione single-instance, con PostgreSQL gestito, object storage, osservabilità, backup off-site, security review e i requisiti F9 necessari al pilota.
 
@@ -803,29 +861,29 @@ Criteri di accettazione:
 #### TS-4.1 — Deploy e CD
 
 1. **Container.** **(nuovo)** `Dockerfile` con build `output: 'standalone'` (da aggiungere in `next.config.mjs`) e runtime Node persistente, necessario per lo stream SSE e, da TS-5.4, per il worker. Deploy su PaaS a container in regione UE con ambienti `staging` e `prod` separati e segreti gestiti per ambiente.
-2. **Database.** PostgreSQL gestito in UE con PITR; cutover di produzione eseguito secondo `docs/ops/cutover-pg.md` (TS-3.4).
-3. **Continuous delivery.** **(nuovi)** workflow in `.github/workflows/`: deploy automatico su staging a ogni merge su `main`, deploy in produzione da tag `vX.Y.Z`, migrazioni applicate nello step di release prima dello switch del traffico.
+2. **Database.** PostgreSQL gestito in UE con PITR: l'istanza di staging esiste già da TS-3.4 e si aggiunge quella di produzione; cutover di produzione eseguito secondo `docs/ops/cutover-pg.md` (TS-3.4).
+3. **Continuous delivery.** **(nuovi)** workflow in `.github/workflows/`: deploy automatico su staging a ogni merge su `main`, deploy in produzione da tag `club-v*`, `restaurant-v*` o `hotel-v*` (l'immagine del monolite è una sola: il prefisso indica il verticale che motiva il rilascio), migrazioni applicate nello step di release prima dello switch del traffico.
 4. **Dominio e servizi esterni (J.6).** Dominio canonico con SSL; redirect URI OAuth di produzione per i provider di `src/lib/oauth/providers.ts`; SMTP di produzione in `src/lib/mailer.ts`.
 
 Criteri di accettazione:
 
-- [ ] Un tag `vX.Y.Z` esegue il deploy in produzione con migrazioni applicate e `GET /api/health` → 200.
+- [ ] Un tag `club-vX.Y.Z` esegue il deploy in produzione con migrazioni applicate e `GET /api/health` → 200; un tag con un prefisso non previsto non avvia alcun deploy.
 - [ ] Restore PITR su un'istanza nuova provato e cronometrato, con il tempo registrato nel runbook.
 
 #### TS-4.2 — Object storage
 
-1. **Porta e tabella.** **(nuovo)** `src/modules/core/files/storage-port.ts` con driver `local` (sviluppo e test) e S3-compatibile (produzione); **(nuova)** tabella `core.files` (`tenant_id`, `module`, `entity_type`, `entity_id`, chiave `tenants/<tenantId>/...`, `mime`, `size`, `checksum`, `visibility`, campi standard).
+1. **Porta e tabella.** **(nuovo)** `src/modules/core/files/storage-port.ts` con driver `local` (sviluppo e test) e S3-compatibile (produzione); **(nuova)** tabella `core.files` (`tenant_id`, `module`, `entity_type`, `entity_id`, chiave `tenants/<tenantId>/...`, `mime`, `size`, `checksum`, `visibility`, campi standard). Prima di ogni scrittura la porta applica `checkLimit('storage.max_mb')` sulla somma di `size` del tenant (TS-1.1).
 2. **Migrazione degli usi esistenti.** La route `src/app/api/club/[clubSlug]/products/[productId]/image/route.ts` (`:21-22`, `:100-128`) scrive tramite la porta invece che in `public/uploads/products`; `products.image_url` (`src/db/schema.ts:416`) diventa `file_id`; `public_club_profiles.logo_asset_id` (`:258`) e `floorplans.background_image` (`:181`) puntano a `core.files`. I file sono serviti con URL firmati o da una route proxy che verifica la membership. Script di migrazione dei file già presenti in `public/uploads/products`.
 
 Criteri di accettazione:
 
 - [ ] Un'immagine del tenant A richiesta con la sessione del tenant B → 403; nessuna scrittura in `public/uploads` (regola di lint attiva).
-- [ ] Le immagini sopravvivono a un redeploy in staging.
+- [ ] Le immagini sopravvivono a un redeploy in staging; un upload che supera `storage.max_mb` riceve 409 `LIMIT_REACHED`.
 
 #### TS-4.3 — Osservabilità, backup, sicurezza (F8)
 
 1. **Errori e log.** `@sentry/nextjs` collegato a `src/instrumentation.ts` e `src/lib/error-reporter.ts` (rimuovendo il sink su `data/errors.log`, `:52-62`); logger strutturato (pino) su stdout con `requestId`, `tenantId` e `userId` presi dal contesto AsyncLocalStorage; **(nuovo)** `src/app/api/health/route.ts` con controllo di DB e storage; uptime monitor e status page (J.10).
-2. **Backup e DR (I.9).** `pg_dump` cifrato ogni notte verso i server propri come backup off-site secondario, in aggiunta al PITR del provider; restore drill mensile schedulato con verifica automatica; backup dell'object storage.
+2. **Backup e DR (I.9).** `pg_dump` cifrato ogni notte verso un bucket di object storage UE di un secondo provider (o almeno di una regione diversa da quella del database), come backup off-site secondario in aggiunta al PITR del provider; restore drill mensile schedulato con verifica automatica; backup dell'object storage. Server propri non esistono in questa fase: un backup secondario on-premise si valuta solo in TS-10.3, se la decisione D-14 porta a infrastruttura propria.
 3. **Hardening HTTP.** CSP, HSTS, `frame-ancestors` e `Referrer-Policy` tramite `headers()` in `next.config.mjs`; verifica di `Origin`/`Sec-Fetch-Site` sulle mutazioni autenticate da cookie dentro `withTenantRoute`; IP del client letto solo da un proxy fidato in `src/lib/rate-limit.ts:81-85`.
 4. **Review e profiling.** Security review cross-tenant e JWT basata sulla matrice di TS-1.2 (I.7), con report **(nuovo)** in `docs/security/`; profiling di `live-tables`, `event-orders` e SSE (I.11) su una serata realistica.
 
@@ -838,19 +896,20 @@ Criteri di accettazione:
 
 1. **E2E su build di produzione.** Playwright avviato su `pnpm build` + `next start` con i flussi: login; serata completa (prenotazione → live → ordine → chiusura → analytics); OCR con `FakeAiProvider`; modulo inattivo; onboarding assistito del tenant.
 2. **Requisiti di release.** Performance budget J.5 (LCP < 2,5 s, CLS < 0,1) misurato su una serata realistica e registrato in `docs/PWA_PERFORMANCE_BUDGET.md`; cookie banner J.7; privacy e termini definitivi (`src/app/(legal)/`); template email comuni J.9.
-3. **Testi neutri di piattaforma (minimo).** `src/app/layout.tsx:19` e `public/manifest.webmanifest:2-4` passano da "nightlife" a un posizionamento di piattaforma; la PWA staff resta installabile e fa da ponte verso F11.
+3. **Testi neutri di piattaforma (minimo).** Il titolo in `src/app/layout.tsx:19` ("Sistema operativo per la nightlife") e nome e descrizione in `public/manifest.webmanifest:2-4` ("Gestionale serate", "Gestionale per locali e discoteche") passano a un posizionamento di piattaforma; la PWA staff resta installabile e fa da ponte verso F11.
 4. **Onboarding e operatività.** Configurazione del tenant pilota (sedi, staff, device PIN su `/dispositivo`, menu, magazzino); **(nuovo)** `docs/ops/runbook-serata.md` con reperibilità notturna, contatti, procedura di escalation e fallback cartaceo.
 
 Criteri di accettazione:
 
 - [ ] Almeno 5 flussi E2E verdi in CI contro la build di produzione.
+- [ ] `git grep -niE "nightlife|gestionale serate|locali e discoteche" -- src/app/layout.tsx public/manifest.webmanifest` non restituisce righe.
 - [ ] Prima serata reale (27/02/2027) chiusa senza incidenti Sev1.
 
 **Migrazioni DB.** Tabella `core.files`; `products.image_url` → `file_id` (con migrazione dei file); riferimenti di `logo_asset_id` e `background_image` a `core.files`. Cutover dei dati di produzione da SQLite a PostgreSQL.
 
 **Deliverable.** Ambienti staging e prod su cloud UE; CD da tag; PostgreSQL gestito con PITR e backup off-site; object storage; Sentry, log strutturati, health check, uptime e status page; header di sicurezza; report di security review; runbook di serata; tenant pilota configurato.
 
-**Club rilasciabile.** Tavo x Club v1.0-pilot in produzione su cloud UE per il locale pilota, con PITR, backup off-site e monitoring. Tag `club-v1.0-pilot`.
+**Club rilasciabile.** Tavo x Club in produzione su cloud UE per il locale pilota (release pilota), con PITR, backup off-site e monitoring. Tag `club-v2.0.0`.
 
 **Rischi e mitigazioni.**
 
@@ -869,10 +928,10 @@ Criteri di accettazione:
 
 | Scheda | |
 |---|---|
-| Durata stimata | 7 settimane (con 20-30% della capacità riservato al supporto del pilota) |
+| Durata stimata | 7 settimane di effort netto; circa 9,5 settimane di calendario con la riserva del 20-30% per il supporto del pilota (§4.6) |
 | Periodo | 22/02/2027 → 09/04/2027; milestone M2 il 09/04/2027 |
 | Prerequisiti | TS-4 con il pilota in produzione |
-| Tag di rilascio | `club-v1.1` |
+| Tag di rilascio | `club-v2.1.0` |
 | Ordine interno | TS-5.2 (RLS) precede l'attivazione del secondo tenant prevista in TS-5.1 |
 
 **Obiettivo.** Trasformare il pilota in un cliente pagante e attivare 2-3 club, costruendo il Core che l'uso reale richiede: RLS prima del secondo tenant, permessi granulari, billing, notifiche e audit affidabili.
@@ -882,30 +941,32 @@ Criteri di accettazione:
 #### TS-5.1 — Loop pilota e crescita Club
 
 1. **Triage settimanale** con il pilota. Backlog dei residui non bloccanti di F1, F5 e F6 (TS-2.3); report PDF del magazzino a fine serata basato su `src/lib/reports/pdf-builder.ts` e `src/services/warehouse-reports.service.ts`; parser OCR per i fornitori più frequenti.
-2. **Onboarding self-service (J.8).** Il percorso `src/app/affiliazione/page.tsx` → `POST /api/affiliations/request` crea direttamente un tenant in stato `trial` con piano e modulo `club`, senza passaggi manuali; il platform admin mantiene la possibilità di sospendere dalla console di TS-1.1.
+2. **Onboarding self-service (J.8).** Il percorso `src/app/app/affiliazione/page.tsx` → `POST /api/affiliations/request` crea direttamente un tenant in stato `trial` con piano e modulo `club`, senza passaggi manuali; il platform admin mantiene la possibilità di sospendere dalla console di TS-1.1.
 3. **Metriche di adozione** per feature, aggregate per tenant e prive di dati personali, per decidere le priorità. Il 20-30% della capacità è riservato al supporto.
 
 Criteri di accettazione:
 
-- [ ] Almeno 2 tenant club in più attivati in produzione tramite self-service (dopo la chiusura di TS-5.2).
+- [ ] Almeno 1 tenant club in più del pilota attivato in produzione tramite self-service (dopo la chiusura di TS-5.2); il terzo club attivo è il gate di misura per l'avvio di TS-6 (§6.3) e non blocca la chiusura di questa epica.
 - [ ] Rilasci settimanali, tutti con CI verde.
 
 #### TS-5.2 — RLS prima del secondo tenant
 
 1. **Ruoli database.** Ruolo applicativo non owner e senza `BYPASSRLS`; policy `tenant_id = current_setting('app.tenant_id')` su tutte le tabelle con `tenant_id`.
-2. **Contesto per transazione.** `runInTransaction` (`src/db/client.ts`) esegue `SET LOCAL app.tenant_id` e `SET LOCAL app.user_id` leggendo il contesto AsyncLocalStorage. Un ruolo di servizio separato, con policy dedicate, copre platform admin, worker, directory pubblica `/discoteche` (`src/services/public.service.ts`) e area personale basata su `user_id`.
-3. **Attivazione graduale.** Prima in modalità permissiva in staging con log delle violazioni, poi `FORCE ROW LEVEL SECURITY` in produzione, prima di attivare il secondo tenant.
+2. **Contesto per transazione.** `runInTransaction` (`src/db/client.ts`) esegue `SET LOCAL app.tenant_id` e `SET LOCAL app.user_id` (o l'equivalente `set_config(..., true)`) leggendo il contesto AsyncLocalStorage. Un ruolo di servizio separato, con policy dedicate, copre platform admin, worker, directory pubblica `/discoteche` (`src/services/public.service.ts`) e area personale basata su `user_id`.
+3. **Handle del database per richiesta.** Con `FORCE ROW LEVEL SECURITY` ogni query su tabelle tenant eseguita fuori da una transazione con `SET LOCAL` restituisce 0 righe, quindi anche le letture devono passare dal contesto: `withTenantRoute` apre la transazione con `SET LOCAL` e la espone ai repository tramite AsyncLocalStorage, e i repository usano sempre l'handle del contesto invece del client globale. Per le connessioni SSE lunghe (`serata-stream`) si apre una transazione breve per ogni lettura, mai una transazione tenuta aperta per tutta la durata dello stream. Una regola di lint (o un controllo `git grep` in CI) vieta l'import del client globale del database nelle route e nei service tenant, con eccezioni esplicite per il ruolo di servizio.
+4. **Attivazione graduale.** Prima in modalità permissiva in staging con log delle violazioni, poi `FORCE ROW LEVEL SECURITY` in produzione, prima di attivare il secondo tenant.
 
 Criteri di accettazione:
 
 - [ ] **(nuovo)** `src/test/integration/rls.integration.test.ts`, eseguito su Postgres reale: senza `SET LOCAL` una query sulle tabelle tenant restituisce 0 righe; con `app.tenant_id = B` le righe del tenant A non sono visibili.
 - [ ] `tenant-route-matrix.integration.test.ts` verde con `FORCE ROW LEVEL SECURITY` attivo.
+- [ ] L'intera suite `pnpm test:integration` è verde su Postgres reale con `FORCE ROW LEVEL SECURITY` attivo e con il ruolo applicativo non owner, a dimostrazione che nessuna lettura passa fuori dall'handle per richiesta.
 
 #### TS-5.3 — Registro permessi e ruoli core
 
 1. **Registro in codice.** **(nuovo)** `src/modules/core/permissions/` con chiavi `modulo.risorsa.azione` (`core.members.manage`, `core.audit.read`, `club.events.operate`, `club.live_tables.edit`, `club.orders.send`, `club.revenue.read`, `club.inventory.write`, …) e mappa ruolo → permessi; la parte utilizzabile dai client component (etichette, ruoli assegnabili, oggi importati da `TeamClient` e `TeamOperators`) sta in un file separato senza `server-only`.
 2. **Sostituzione dei controlli sparsi.** `withTenantRoute({ permission })` sostituisce i 52 array di ruoli letterali, le copie di `WRITE_ROLES` (25 route e 8 pagine), `FINANCE_READ_ROLES` e le costanti di `src/lib/session.ts:24-117`; la policy degli ordini `src/lib/cambusa/permissions.ts:93-303` viene assorbita come permessi con condizioni di stato, e si aggiunge il controllo di ruolo mancante sulle route `event-orders/*/send|cancel|mark-done`.
-3. **Ruoli core e di modulo.** Ruoli core `owner`, `manager`, `accountant`, `cashier`, `staff`; ruoli di modulo `club.pr`, `club.bar`, `club.waiter`. Migrazione proposta: `owner → owner`, `manager → manager`, `admin → manager` (da validare col pilota), `cassa → cashier`, `staff → staff + club.waiter`, `cambusa → staff + club.bar`, `pr → staff + club.pr`. Indice univoco parziale `(tenant_id, user_id) WHERE revoked_at IS NULL` sulle membership.
+3. **Ruoli core e di modulo.** Ruoli core `owner`, `manager`, `accountant`, `cashier`, `staff`; ruoli di modulo `club.pr`, `club.bar`, `club.waiter` e, per lo staff di sicurezza e accoglienza previsto dalla sez. 6 dello schema, `club.security` (porta e check-in) e `club.host` (accoglienza e assegnazione tavoli), che non hanno un equivalente nei ruoli attuali e quindi nascono senza migrazione. Migrazione proposta: `owner → owner`, `manager → manager`, `admin → manager` (da validare col pilota), `cassa → cashier`, `staff → staff + club.waiter`, `cambusa → staff + club.bar`, `pr → staff + club.pr`. Indice univoco parziale `(tenant_id, user_id) WHERE revoked_at IS NULL` sulle membership.
 4. **Matrice visibile.** Nella pagina Team (`src/app/app/club/[clubSlug]/team/`) si mostra la matrice dei permessi per ruolo (residuo "multi-tenancy 98%" della Roadmap Master).
 
 Criteri di accettazione:
@@ -926,7 +987,7 @@ Criteri di accettazione:
 
 #### TS-5.5 — Billing v1 (F12) e ADR client
 
-1. **Abbonamenti.** **(nuova)** tabella `platform.tenant_subscriptions` (stato `trial`, `active`, `past_due`, `canceled`; `source` `manual` o `stripe`; periodo; fine trial) collegata agli entitlement; `src/app/prezzi/page.tsx` legge i piani da `plans` invece del testo statico.
+1. **Abbonamenti.** Il codice nasce in **(nuovo)** `src/modules/billing/` (modulo `billing` della sez. 8 dello schema), con **(nuova)** tabella `platform.tenant_subscriptions` (stato `trial`, `active`, `past_due`, `canceled`; `source` `manual` o `stripe`; periodo; fine trial) collegata agli entitlement; `src/app/prezzi/page.tsx` legge i piani da `plans` invece del testo statico.
 2. **Stripe Billing.** Checkout, portale cliente e **(nuova)** route `src/app/api/webhooks/stripe/route.ts` con verifica della firma e idempotenza sugli eventi; dunning `past_due → suspended`; fattura elettronica SDI tramite provider italiano collegato via webhook.
 3. **ADR sui client.** **(nuovi)** ADR F10 (PWA kiosk contro bridge locale o Electron per le stampanti) e ADR F11 (Expo Staff contro PWA) in `docs/adr/`, basati sull'uso reale del pilota.
 
@@ -937,9 +998,9 @@ Criteri di accettazione:
 
 **Migrazioni DB.** Policy RLS e ruoli DB; `memberships` con ruolo core e ruoli di modulo (tabella **(nuova)** `membership_module_roles` o colonna dedicata) e indice univoco parziale; `notification_outbox`; `notifications.tenant_id` e `module`; colonne `ip`, `user_agent`, `request_id`, `before`/`after` in `jsonb` su `audit_log`; schema di pg-boss; `tenant_subscriptions`.
 
-**Deliverable.** RLS forzata; registro permessi con snapshot della matrice; worker con outbox e job schedulati; audit unico; Stripe Billing con fatturazione SDI; ADR F10 e F11; onboarding self-service; 3 o più club attivi.
+**Deliverable.** RLS forzata; registro permessi con snapshot della matrice; worker con outbox e job schedulati; audit unico; Stripe Billing con fatturazione SDI; ADR F10 e F11; onboarding self-service; almeno 2 club attivi (3 come gate di misura per TS-6).
 
-**Club rilasciabile.** Sì: Club in produzione con rilasci incrementali, abbonamento attivo, 3 o più club e RLS forzata. Tag `club-v1.1`.
+**Club rilasciabile.** Sì: Club in produzione con rilasci incrementali, abbonamento attivo, almeno 2 club e RLS forzata. Tag `club-v2.1.0`.
 
 **Rischi e mitigazioni.**
 
@@ -947,10 +1008,10 @@ Criteri di accettazione:
 |---|---|
 | Il supporto al pilota assorbe capacità | Quota del 20-30% esplicita; ciò che eccede sposta date annotate nella tabella di avanzamento. |
 | La migrazione dei ruoli è visibile agli utenti | Snapshot della matrice prima/dopo, comunicazione preventiva, validazione col pilota del passaggio `admin → manager`. |
-| RLS con pool di connessioni: `SET LOCAL` dimenticato | `SET LOCAL` solo dentro `runInTransaction`; ruolo applicativo non owner; `rls.integration.test.ts`. |
+| RLS con pool di connessioni: `SET LOCAL` dimenticato, oppure letture fuori transazione che restituiscono 0 righe | `SET LOCAL` solo dentro `runInTransaction`; handle del database per richiesta esposto da `withTenantRoute` e divieto del client globale nelle route tenant; ruolo applicativo non owner; `rls.integration.test.ts` e suite completa su Postgres reale con RLS forzata. |
 | Permessi e billing tarati su pochi locali | Almeno 3 club prima di TS-6; ruoli custom rimandati a TS-10.3. |
 
-**Stima.** 7 settimane: TS-5.1 continuo (circa 1,5 settimane nette), TS-5.2 circa 1 settimana, TS-5.3 circa 1,5 settimane, TS-5.4 circa 1,5 settimane, TS-5.5 circa 1,5 settimane.
+**Stima.** 7 settimane di effort netto: TS-5.1 continuo (circa 1,5 settimane nette), TS-5.2 circa 1 settimana, TS-5.3 circa 1,5 settimane, TS-5.4 circa 1,5 settimane, TS-5.5 circa 1,5 settimane. Con la riserva di supporto la durata di calendario è circa 9,5 settimane (§4.6).
 
 ---
 
@@ -960,18 +1021,18 @@ Criteri di accettazione:
 |---|---|
 | Durata stimata | 7 settimane |
 | Periodo | 12/04/2027 → 28/05/2027 |
-| Prerequisiti | TS-5.3; LOI del design partner Restaurant (09/04/2027) |
-| Tag di rilascio | `club-v1.2` |
+| Prerequisiti | TS-5.3; LOI del design partner Restaurant (09/04/2027); gate di misura "3 club attivi" o deroga registrata (R-08) |
+| Tag di rilascio | `club-v2.2.0` |
 
 **Obiettivo.** Trasformare il Club in un modulo montato su un Core indipendente dal verticale: routing per tenant, shell guidata dai manifest dei moduli, codice in `src/modules`, CRM con consensi, soft delete, multi-istanza. La fase parte solo con la LOI Restaurant firmata.
 
-**Prerequisiti.** Il registro permessi (TS-5.3) serve ai manifest di navigazione; la LOI Restaurant fornisce i requisiti reali per disegnare i confini. Senza LOI si prolunga TS-5.1 e si rivaluta la data (gate registrato nella tabella di avanzamento).
+**Prerequisiti.** Il registro permessi (TS-5.3) serve ai manifest di navigazione; la LOI Restaurant fornisce i requisiti reali per disegnare i confini. Senza LOI si prolunga TS-5.1 e si rivaluta la data (gate registrato nella tabella di avanzamento). Allo stesso modo, se al momento dell'avvio i club attivi in produzione sono meno di 3, TS-6 parte solo con una deroga motivata registrata nella tabella di avanzamento, perché permessi e billing sarebbero tarati su troppo pochi locali (R-08).
 
 #### TS-6.1 — Routing per tenant
 
 1. **Nuova radice UI.** **(nuovo)** `src/app/app/t/[tenantSlug]/layout.tsx` (layout core: risoluzione del tenant, stato, shell) con le pagine core `team`, `sedi`, `audit`, `dispositivi`, `impostazioni`, `moduli`, `billing`; il verticale Club va sotto `src/app/app/t/[tenantSlug]/club/*` (serate, tavoli, liste, ordini, menu, magazzino, analytics, piantine) con un layout che chiama `requireModule('club')`.
 2. **Nuove API e compatibilità.** Route sotto `/api/t/[tenantSlug]/{core,club}/*`. In `next.config.mjs`: **rewrite** (non redirect) da `/api/club/:slug/*` verso i nuovi path, così POST, SSE `serata-stream` e PWA installate continuano a funzionare, con header `Deprecation` e log di utilizzo per 6 mesi; **redirect 308** da `/app/club/:slug/*` alle nuove pagine, con mappa per segmento (team, sedi e audit verso le pagine core). Anche le 6 route con `tenantId` in query o body (`src/app/api/{events,formats,locations,tables,floorplans,floorplan-requests}`) ricevono il nuovo path con alias.
-3. **Codemod e punti hardcoded.** Codemod `clubSlug → tenantSlug` (circa 1964 occorrenze in 175 file) in una PR dedicata; `src/lib/space-switch.ts:6-34`, `src/app/app/AppSpaceSwitcher.tsx` e la landing dei device PIN (`src/services/devices.service.ts:26-30`) ricevono i path dal manifest del modulo invece che da prefissi `/app/club/` scritti nel codice.
+3. **Codemod e punti hardcoded.** Codemod `clubSlug → tenantSlug` (circa 1350 occorrenze in 189 file di `src` alla baseline, da ricontare all'avvio con il comando del §3.1) in una PR dedicata; `src/lib/space-switch.ts:6-34`, `src/app/app/AppSpaceSwitcher.tsx` e la landing dei device PIN (`src/services/devices.service.ts:26-30`) ricevono i path dal manifest del modulo invece che da prefissi `/app/club/` scritti nel codice.
 
 Criteri di accettazione:
 
@@ -993,8 +1054,8 @@ Criteri di accettazione:
 #### TS-6.3 — CRM base, consensi, soft delete
 
 1. **Anagrafica clienti.** **(nuove)** tabelle `core.customers` (`tenant_id`, `display_name`, `phone_e164`, `email`, `user_id` nullable, `tags`, `notes`, primo e ultimo contatto, campi standard) e `core.customer_consents` (canale, finalità, fonte, data, revoca). `customer_id` nullable su `club.table_reservations` e `club.pr_list_entries`, con deduplica per telefono ed email; `guest_name` resta come testo di visualizzazione.
-2. **Consensi e GDPR.** Opt-in marketing revocabile (oggi `users.marketing_opt_in_at`, `src/db/schema.ts:34`, viene scritto solo alla verifica email e non è modificabile); export e cancellazione GDPR per singolo cliente del tenant; G.8 "storico ingressi del cliente" costruito su `customers`.
-3. **Soft delete.** `deleted_at` applicato sulle entità di business con filtro centralizzato nei repository e indici univoci parziali `WHERE deleted_at IS NULL` (per esempio nome del format e nome del menu per tenant); sostituzione dei circa 38 hard delete (tra cui `src/repos/events.repo.ts:49`, `src/repos/table-reservations.repo.ts:106,207`, `src/repos/location-zones.repo.ts:39`, eliminazioni di `venue_tables`, `stock_loads`, `floorplans`). I flag di dominio `active`, `archived_at` e `revoked_at` restano, perché hanno un significato diverso.
+2. **Consensi e GDPR.** Opt-in marketing revocabile (oggi `users.marketing_opt_in_at`, `src/db/schema.ts:34`, viene scritto solo alla verifica email e non è modificabile); export e cancellazione GDPR per singolo cliente del tenant e per l'account utente di piattaforma; retention policy dei dati personali documentata e applicata da un job del worker (I.8 della Roadmap Master); G.8 "storico ingressi del cliente" costruito su `customers`.
+3. **Soft delete.** `deleted_at` applicato sulle entità di business con filtro centralizzato nei repository e indici univoci parziali `WHERE deleted_at IS NULL` (per esempio nome del format e nome del menu per tenant); sostituzione, dove l'entità è di business, dei circa 43 hard delete presenti alla baseline (tra cui `src/repos/events.repo.ts:49`, `src/repos/table-reservations.repo.ts:106,207`, `src/repos/location-zones.repo.ts:39`, eliminazioni di `venue_tables`, `stock_loads`, `floorplans`). I flag di dominio `active`, `archived_at` e `revoked_at` restano, perché hanno un significato diverso.
 
 Criteri di accettazione:
 
@@ -1003,14 +1064,14 @@ Criteri di accettazione:
 
 #### TS-6.4 — Shell, posizionamento, scope Restaurant
 
-1. **Shell da manifest.** **(nuovi)** `src/modules/club/nav-manifest.ts` (voci con `requiredModule`, `permission`, `feature`) e `src/modules/core/shell/TenantNav.tsx`, risolti lato server nel layout del tenant, al posto della navigazione statica `src/app/app/club/ClubNav.tsx:122-138`. Componente `FeatureGate` con messaggio "non incluso nel piano". `error.tsx`, `loading.tsx` e `not-found.tsx` per area (oggi 1, 0 e 0). Primi primitivi in `src/ui`: `Button`, `ConfirmDialog` (al posto dei 13 `window.confirm`), `PageHeader`, `EmptyState`.
-2. **Posizionamento hospitality.** Home (`src/app/page.tsx`), `src/app/(auth)/components/AuthBrandPanel.tsx:51` e termini (`src/app/(legal)/termini/page.tsx`) con testi di piattaforma; `/discoteche` resta la directory pubblica del Club; **(nuovo)** dizionario del vocabolario per modulo (serata/evento, tavolo/camera) invece di sostituzioni globali.
+1. **Shell da manifest.** **(nuovi)** `src/modules/club/nav-manifest.ts` (voci con `requiredModule`, `permission`, `feature`) e `src/modules/core/shell/TenantNav.tsx`, risolti lato server nel layout del tenant, al posto della navigazione statica `src/app/app/club/ClubNav.tsx:122-138`. Componente `FeatureGate` con messaggio "non incluso nel piano". `error.tsx`, `loading.tsx` e `not-found.tsx` per area (oggi rispettivamente 0, 1 e 0: esiste solo `src/app/app/club/[clubSlug]/loading.tsx`). Primi primitivi in `src/ui`: `Button`, `ConfirmDialog` (al posto delle 15 chiamate `window.confirm`), `PageHeader`, `EmptyState`.
+2. **Posizionamento hospitality.** Home (`src/app/page.tsx:47,205`), pagine `src/app/prezzi/page.tsx` e `src/app/servizi/page.tsx`, `src/app/(auth)/components/AuthBrandPanel.tsx:51` ("Il sistema operativo della tua discoteca") e termini (`src/app/(legal)/termini/page.tsx`) con testi di piattaforma; `/discoteche` resta la directory pubblica del Club, con i suoi testi e i link che la raggiungono; **(nuovo)** dizionario del vocabolario per modulo (serata/evento, tavolo/camera) invece di sostituzioni globali.
 3. **Scope Restaurant.** **(nuovi)** `docs/verticals/restaurant/MVP.md` firmato col design partner e ADR su moduli condivisi e modello ordini.
 
 Criteri di accettazione:
 
 - [ ] Component test: un utente con ruolo `club.pr` non vede Analytics né Magazzino; un tenant senza `club.floorplan` vede il `FeatureGate`.
-- [ ] `git grep -n "nightlife" -- src/app/layout.tsx public/manifest.webmanifest` non restituisce righe; `MVP.md` e ADR approvati.
+- [ ] `git grep -niE "nightlife|della tua discoteca|gestionale serate|locali e discoteche" -- src/app/page.tsx src/app/prezzi/page.tsx src/app/servizi/page.tsx "src/app/(auth)/components/AuthBrandPanel.tsx"` non restituisce righe (layout e manifest sono già verificati in TS-4.4; la directory `/discoteche` è esclusa); `MVP.md` e ADR approvati.
 
 #### TS-6.5 — Multi-istanza
 
@@ -1026,7 +1087,7 @@ Criteri di accettazione:
 
 **Deliverable.** Routing `/app/t/[tenantSlug]` e `/api/t/[tenantSlug]` con compatibilità completa; Core senza vocabolario club; codice in `src/modules`; CRM con consensi; soft delete; shell da manifest e primi primitivi UI; posizionamento hospitality; MVP Restaurant firmato; produzione pronta per più istanze.
 
-**Club rilasciabile.** Sì: nuovi URL con compatibilità completa (308 per la UI, rewrite per le API), nessuna feature rimossa, Club multi-istanza. Tag `club-v1.2`.
+**Club rilasciabile.** Sì: nuovi URL con compatibilità completa (308 per la UI, rewrite per le API), nessuna feature rimossa, Club multi-istanza. Tag `club-v2.2.0`.
 
 **Rischi e mitigazioni.**
 
@@ -1036,7 +1097,7 @@ Criteri di accettazione:
 | Conflitti tra spostamenti di codice e fix di produzione | Freeze brevi per gruppo di file, una PR per sotto-modulo, codemod ripetibile. |
 | Record cancellati che riappaiono per unique parziali incompleti | Checklist delle tabelle con unique per tenant; test "nome riutilizzabile" per ciascuna. |
 
-**Stima.** 7 settimane: TS-6.1 circa 1,5 settimane, TS-6.2 circa 2 settimane, TS-6.3 circa 1,5 settimane, TS-6.4 circa 1 settimana, TS-6.5 circa 1 settimana.
+**Stima.** 7 settimane di effort netto: TS-6.1 circa 1,5 settimane, TS-6.2 circa 2 settimane, TS-6.3 circa 1,5 settimane, TS-6.4 circa 1 settimana, TS-6.5 circa 1 settimana. Con la riserva di supporto la durata di calendario è circa 9,5 settimane (§4.6).
 
 ---
 
@@ -1047,7 +1108,7 @@ Criteri di accettazione:
 | Durata stimata | 11 settimane |
 | Periodo | 31/05/2027 → 03/09/2027 (sviluppo 31/05–30/07; pausa estiva 02/08–20/08; pilota dal 23/08; M3 il 03/09/2027) |
 | Prerequisiti | TS-6; design partner Restaurant disponibile |
-| Tag di rilascio | `club-v1.3` e `restaurant-v0.9` |
+| Tag di rilascio | `club-v2.3.0` e `restaurant-v0.9.0` |
 
 **Obiettivo.** Portare in servizio un secondo verticale reale, costruito sul Core e sui moduli condivisi estratti solo ora, per validare le astrazioni e mettere un ristorante in esercizio.
 
@@ -1113,7 +1174,7 @@ Criteri di accettazione:
 
 **Deliverable.** Moduli `shared/catalog`, `shared/inventory`, `shared/venue`; Restaurant MVP con sala, prenotazioni pubbliche, comande, KDS, ricette e food cost; ledger pagamenti core; adapter OpenAI-compatible e primi task AI `public`; pilota Restaurant in servizio.
 
-**Club rilasciabile.** Sì: per l'utente il Club non cambia (la sua suite è gate di ogni PR), ma poggia sui moduli condivisi. Tag `club-v1.3` e `restaurant-v0.9`.
+**Club rilasciabile.** Sì: per l'utente il Club non cambia (la sua suite è gate di ogni PR), ma poggia sui moduli condivisi. Tag `club-v2.3.0` e `restaurant-v0.9.0`.
 
 **Rischi e mitigazioni.**
 
@@ -1122,9 +1183,9 @@ Criteri di accettazione:
 | L'estrazione dei moduli condivisi rompe il Club | Suite Club come gate di ogni PR; estrazione per modulo, non in blocco. |
 | Astrazione prematura | Si estrae solo ciò che Restaurant usa davvero; il resto resta nel modulo club. |
 | Hardware di cucina e stampanti fuori dal controllo del team | Bridge definito dall'ADR TS-5.5; test con l'hardware del partner prima del go-live. |
-| Delivery, recensioni e fidelity non inclusi | Rinviati esplicitamente a TS-9 e comunicati nell'MVP firmato. |
+| Asporto, delivery, recensioni, fidelity, promozioni e anagrafica fornitori non inclusi | Rinviati esplicitamente a TS-9.5 (asporto nativo, fidelity, promozioni, recensioni, fornitori) e a TS-9.3 (piattaforme di delivery esterne), e comunicati nell'MVP firmato. |
 
-**Stima.** 11 settimane: TS-7.1 circa 2 settimane, TS-7.2 circa 2 settimane, TS-7.3 circa 2,5 settimane, TS-7.4 circa 2,5 settimane, TS-7.5 circa 2 settimane (inclusi pilota e affiancamento dopo la pausa estiva).
+**Stima.** 11 settimane di effort netto: TS-7.1 circa 2 settimane, TS-7.2 circa 2 settimane, TS-7.3 circa 2,5 settimane, TS-7.4 circa 2,5 settimane, TS-7.5 circa 2 settimane (inclusi pilota e affiancamento dopo la pausa estiva). Con la riserva di supporto la durata di calendario è circa 14,5 settimane (§4.6).
 
 ---
 
@@ -1135,7 +1196,7 @@ Criteri di accettazione:
 | Durata stimata | 12 settimane |
 | Periodo | 06/09/2027 → 26/11/2027; M4 (pilota resort con 3 moduli) entro il 17/12/2027 |
 | Prerequisiti | TS-7 stabile; design partner resort (06/08/2027); DPIA sui documenti degli ospiti |
-| Tag di rilascio | `hotel-v0.9` (Club rilasciato in modo indipendente) |
+| Tag di rilascio | `hotel-v0.9.0` e `club-v2.4.0` (TS-8.3 generalizza l'analytics usata dal Club; i rilasci Club restano indipendenti) |
 
 **Obiettivo.** Terzo verticale, che tratta i dati personali degli ospiti, costruito su Core, CRM, pagamenti e moduli condivisi; valida il tenant multi-modulo (Resort con Hotel, Restaurant e Club).
 
@@ -1155,7 +1216,7 @@ Criteri di accettazione:
 #### TS-8.2 — Housekeeping e servizi ospiti
 
 1. **Housekeeping.** **(nuove)** `hotel.housekeeping_tasks` e attività di manutenzione, con interfaccia PWA mobile-first per il personale.
-2. **Servizi.** Room service sul modello degli ordini di Restaurant; minibar sul magazzino condiviso (`shared/inventory`); folio dell'ospite su `core.payments`; richieste degli ospiti con notifiche al personale tramite outbox.
+2. **Servizi.** Room service sul modello degli ordini di Restaurant; minibar sul magazzino condiviso (`shared/inventory`); folio dell'ospite su `core.payments`; richieste e servizi degli ospiti nella **(nuova)** tabella `hotel.guest_requests` (tipo, stato, camera, booking, addebito facoltativo sul folio), con notifiche al personale tramite outbox.
 
 Criteri di accettazione:
 
@@ -1191,11 +1252,11 @@ Criteri di accettazione:
 
 - [ ] Resort attivo con 3 moduli entro il 17/12/2027; suite Club e Restaurant verdi.
 
-**Migrazioni DB.** Estensione `btree_gist`; schema `hotel` (`room_types`, `rooms`, `rates`, `bookings`, `housekeeping_tasks`, richieste ospiti); tabelle per API key e webhook in ingresso; viste salvate generiche per l'analytics base.
+**Migrazioni DB.** Estensione `btree_gist`; schema `hotel` (`room_types`, `rooms`, `rates`, `bookings`, `housekeeping_tasks`, `guest_requests`); tabelle per API key e webhook in ingresso; viste salvate generiche per l'analytics base.
 
 **Deliverable.** Hotel MVP con booking senza overbooking, check-in/out, housekeeping, room service, minibar e folio; analytics base con report hotel; MVP degli obblighi normativi; modulo integrazioni con API key e channel manager; pilota resort multi-modulo.
 
-**Club rilasciabile.** Sì: il Club resta invariato e si rilascia in modo indipendente.
+**Club rilasciabile.** Sì: il Club resta invariato per l'utente e si rilascia in modo indipendente; a fine fase si crea comunque `club-v2.4.0`, perché TS-8.3 generalizza l'analytics che il Club usa.
 
 **Rischi e mitigazioni.**
 
@@ -1206,7 +1267,7 @@ Criteri di accettazione:
 | GDPR sui documenti d'identità | DPIA come prerequisito; file privati con retention; OCR solo locale e disattivato fino a TS-9.4. |
 | Tre verticali da supportare con 1-2 sviluppatori | Quota di supporto esplicita; decisione sul secondo dev; niente nuove feature Club non richieste da clienti paganti. |
 
-**Stima.** 12 settimane: TS-8.1 circa 3 settimane, TS-8.2 circa 2,5 settimane, TS-8.3 circa 2 settimane, TS-8.4 circa 2,5 settimane, TS-8.5 circa 2 settimane.
+**Stima.** 12 settimane di effort netto: TS-8.1 circa 3 settimane, TS-8.2 circa 2,5 settimane, TS-8.3 circa 2 settimane, TS-8.4 circa 2,5 settimane, TS-8.5 circa 2 settimane. Con la riserva di supporto la durata di calendario è circa 16 settimane (§4.6).
 
 ---
 
@@ -1217,15 +1278,15 @@ Criteri di accettazione:
 | Durata stimata | 14 settimane |
 | Periodo | 29/11/2027 → 17/03/2028 (pausa 20/12–31/12/2027); TS-9.1 e TS-9.2 anticipabili dal 12/04/2027 con un secondo dev |
 | Prerequisiti | TS-5 per TS-9.1 e TS-9.2; TS-8 per TS-9.4 |
-| Tag di rilascio | `club-v1.4`, `staff-app-beta` |
+| Tag di rilascio | `club-v2.5.0`, `staff-app-v0.1.0-beta` |
 
-**Obiettivo.** Completare i client target (App Mobile Staff, web-public, Desktop se serve, App Clienti), le integrazioni F12 e l'AI locale con RAG, ancora dentro la Fase 1 dello schema. Il perimetro è ampio e va ripianificato ogni trimestre.
+**Obiettivo.** Completare i client target (App Mobile Staff, web-public, Desktop se serve, App Clienti), le integrazioni F12, l'AI locale con RAG e le capacità di crescita dei verticali rimaste fuori dagli MVP (TS-9.5), ancora dentro la Fase 1 dello schema. Il perimetro è ampio e va ripianificato ogni trimestre.
 
-**Prerequisiti.** Auth e permessi stabili (TS-5); per l'AI locale, i task `restricted` già definiti dal verticale Hotel (TS-8.3).
+**Prerequisiti.** Auth e permessi stabili (TS-5); per l'AI locale, i task `restricted` già definiti dal verticale Hotel (TS-8.3); per TS-9.5, il ledger `core.payments` (TS-7.4), il CRM con consensi (TS-6.3) e la decisione D-15.
 
 #### TS-9.1 — Monorepo e auth nativa
 
-1. **Pacchetti e app.** **(nuovi)** `packages/shared-types`, `packages/validation` e `packages/api-client`, che raccolgono l'envelope (`src/lib/api-response.ts`), i codici `stale`/`no_op` (`src/lib/optimistic-write-codes.ts`, `src/lib/optimistic-conflict-client.ts`) e la gestione dell'idempotenza (`src/lib/client/use-idempotency-key.ts`). L'app web si divide in **(nuove)** `apps/web-admin` e `apps/web-public`; quest'ultima assorbe il repository separato `TavoSitoVetrina` e le pagine `/`, `/prezzi`, `/servizi`. Turborepo come orchestratore; `pnpm-workspace.yaml` esteso a `packages/*`; `transpilePackages` e `outputFileTracingRoot` in `next.config.mjs`; `DATABASE_URL` risolto in modo assoluto (oggi `src/db/index.ts:9-18` usa `process.cwd()`). I pacchetti condivisi non dipendono da React, perché nel workspace convivono React 18 (mobile) e React 19 (web).
+1. **Pacchetti e app.** **(nuovi)** `packages/shared-types`, `packages/validation` e `packages/api-client`, che raccolgono l'envelope (`src/lib/api-response.ts`), i codici `stale`/`no_op` (`src/lib/optimistic-write-codes.ts`, `src/lib/optimistic-conflict-client.ts`) e la gestione dell'idempotenza (`src/lib/client/use-idempotency-key.ts`). L'app web si divide in **(nuove)** `apps/web-admin` e `apps/web-public`; quest'ultima assorbe il repository separato `TavoSitoVetrina` e le pagine `/`, `/prezzi`, `/servizi`. Turborepo come orchestratore; `pnpm-workspace.yaml` esteso a `packages/*`; `transpilePackages` in `next.config.mjs` e `outputFileTracingRoot` (già presente in `next.config.mjs:10`, oggi puntato alla cartella dell'app) spostato sulla root del monorepo; `DATABASE_URL` risolto in modo assoluto (oggi `src/db/index.ts:9-18` usa `process.cwd()`). I pacchetti condivisi non dipendono da React, perché nel workspace convivono React 18 (mobile) e React 19 (web).
 2. **Auth per client nativi.** Access JWT di breve durata più **(nuova)** tabella `platform.sessions` con refresh token e revoca immediata, anche per gli operatori PIN; token bearer con CORS esplicito solo per i client nativi; magic link e passkeys opzionali (residui Auth della Roadmap Master).
 
 Criteri di accettazione:
@@ -1245,7 +1306,7 @@ Criteri di accettazione:
 
 #### TS-9.3 — Desktop, App Clienti, integrazioni in uscita (F10/F12)
 
-1. **Desktop solo se l'ADR lo richiede.** Electron o Tauri che incapsula il kiosk `/dispositivo` (`src/app/dispositivo/page.tsx`), con auto-update e firma del codice, solo se l'ADR F10 di TS-5.5 ha individuato periferiche che la PWA non gestisce.
+1. **Desktop solo se l'ADR lo richiede.** **(nuova)** `apps/desktop` (la `desktop-app` dello schema) con Electron o Tauri che incapsula il kiosk `/dispositivo` (`src/app/dispositivo/page.tsx`), con auto-update e firma del codice, solo se l'ADR F10 di TS-5.5 ha individuato periferiche che la PWA non gestisce.
 2. **Integrazioni in uscita.** **(nuovi)** endpoint webhook per tenant e registro delle consegne, con firma HMAC e retry sulla coda; integrazioni con POS e piattaforme di delivery; SMS e WhatsApp come canali di notifica vincolati ai consensi CRM (`core.customer_consents`).
 3. **App Clienti web-first** basata sul CRM: prenotazioni, liste, storico; sostituisce progressivamente l'area `src/app/app/personal`.
 
@@ -1260,17 +1321,34 @@ Criteri di accettazione:
 2. **RAG.** `pgvector` nello stesso cluster PostgreSQL, con `tenant_id` su ogni chunk; task `core.rag.embed` e `core.rag.answer` con citazioni.
 3. **Previsioni.** **(nuovo)** `src/modules/club/forecast/attendance-forecast.service.ts`: modello interno deterministico (baseline per format e giorno della settimana a partire dagli aggregati di `src/services/event-analytics.service.ts`) e task `club.forecast.explain` che si limita a spiegare il numero.
 4. **OCR documenti ospiti.** Riattivazione del task `restricted` di TS-8.3, esclusivamente sul provider locale.
+5. **Report incassi su AI locale (esempio della sez. 5 dello schema).** **(nuovo)** task `club.revenue.report` con sensibilità `restricted`: i numeri della serata arrivano in modo deterministico da `src/services/event-revenue-reconciliation.service.ts` e dalle query di `event-revenue`, e il modello locale scrive soltanto il commento per il manager, senza calcolare importi; il report si genera su richiesta di un ruolo con permesso `club.revenue.read`.
 
 Criteri di accettazione:
 
 - [ ] Con il provider locale non raggiungibile il task risponde `AI_UNAVAILABLE`, senza fallback esterno.
 - [ ] Test di isolamento vettoriale per tenant verde; errore della previsione (MAPE) registrato serata per serata.
+- [ ] Policy test: `club.revenue.report` raggiunge solo il provider `local`; gli importi del report coincidono con quelli di `event-revenue` sulle fixture.
 
-**Migrazioni DB.** `platform.sessions`; tabelle per endpoint e consegne dei webhook in uscita; estensione `pgvector` e tabella dei chunk con `tenant_id`; tabella previsioni/consuntivi del forecast.
+#### TS-9.5 — Crescita dei verticali: biglietti e prevendite Club, asporto e fidelity Restaurant
 
-**Deliverable.** Monorepo con `packages` e `apps`; auth bearer con sessioni revocabili; App Mobile Staff in beta; eventuale Desktop; App Clienti web; webhook in uscita, POS, delivery, SMS/WhatsApp; AI locale con RAG e forecast.
+Epica aggiunta per coprire le capacità della sez. 6 dello schema rimaste fuori dagli MVP (tabella del §1.10). Non è inclusa nelle 14 settimane della baseline: la sua collocazione nel calendario si decide con D-15 e si registra nella tabella di avanzamento.
 
-**Club rilasciabile.** Sì: web invariato, app staff in beta, integrazioni attivabili tramite feature.
+1. **Biglietti e prevendite Club.** **(nuove)** tabelle `club.ticket_types` (evento, nome, prezzo, quantità, finestra di vendita) e `club.tickets` (stato, codice QR univoco e firmato, `customer_id`, `payment_id` su `core.payments`, campi standard); vendita online dalla pagina dell'evento nella directory `/discoteche` con pagamento tramite il provider scelto con D-15 e chiave di idempotenza; check-in all'ingresso con lettura del QR, riusando il flusso di check-in delle liste PR e il ruolo `club.security`; feature `club.tickets` nel registro.
+2. **Commissioni PR.** Regole di commissione per PR ed evento (per ingresso in lista o per biglietto venduto, importo fisso o percentuale), calcolo deterministico a chiusura serata a partire da `pr_list_entries` e `club.tickets`, report esportabile con i builder di `src/shared/reports`; nessun pagamento automatico ai PR.
+3. **Lineup e pacchetti.** Artisti e lineup come dati dell'evento, se il triage di TS-5.1 non li ha già anticipati; pacchetti bottiglia e open bar come prodotti composti del catalogo condiviso (`shared/catalog`), applicabili alle prenotazioni tavolo e scaricati dal magazzino alla chiusura.
+4. **Asporto Restaurant.** Ordini di tipo `takeaway` nel modello `restaurant.orders` con fascia di ritiro, pagina pubblica **(nuova)** `/r/[slug]/ordina` con pagamento online e passaggio diretto al KDS; la consegna a domicilio resta affidata alle piattaforme integrate in TS-9.3.
+5. **Fidelity, promozioni, recensioni e fornitori.** Saldo punti e movimenti per `core.customers`; promozioni con validità e condizioni applicate al conto; richieste di recensione inviate tramite outbox solo ai clienti con consenso in `core.customer_consents`; anagrafica fornitori **(nuova)** `core.inventory_suppliers` collegata ai carichi, con `stock_loads.supplier_name` convertito in `supplier_id` tramite backfill.
+
+Criteri di accettazione:
+
+- [ ] Un acquisto di biglietto ripetuto con la stessa chiave di idempotenza produce un solo biglietto e un solo pagamento; un QR già usato viene rifiutato al secondo check-in; la matrice cross-tenant copre le route dei biglietti.
+- [ ] Le commissioni PR sono corrette sulle fixture di una serata chiusa; un ordine d'asporto pagato compare nel KDS; nessuna richiesta di recensione parte verso clienti senza consenso.
+
+**Migrazioni DB.** `platform.sessions`; tabelle per endpoint e consegne dei webhook in uscita; estensione `pgvector` e tabella dei chunk con `tenant_id`; tabella previsioni/consuntivi del forecast; per TS-9.5 `club.ticket_types`, `club.tickets`, regole di commissione PR, prodotti composti del catalogo, tipo `takeaway` su `restaurant.orders`, tabelle di fidelity e promozioni, `core.inventory_suppliers` con backfill da `stock_loads.supplier_name`.
+
+**Deliverable.** Monorepo con `packages` e `apps`; auth bearer con sessioni revocabili; App Mobile Staff in beta; eventuale Desktop; App Clienti web; webhook in uscita, POS, delivery, SMS/WhatsApp; AI locale con RAG, forecast e report incassi; se collocata da D-15, biglietti e prevendite Club, commissioni PR, asporto, fidelity, promozioni, recensioni e anagrafica fornitori.
+
+**Club rilasciabile.** Sì: web invariato, app staff in beta, integrazioni e nuove capacità attivabili tramite feature.
 
 **Rischi e mitigazioni.**
 
@@ -1280,7 +1358,7 @@ Criteri di accettazione:
 | React 18 e 19 nello stesso workspace | Pacchetti condivisi senza dipendenza da React. |
 | Carico operativo della GPU | Noleggio dedicato invece di hardware proprio; monitoraggio e runbook; funzioni `restricted` dichiarate "non disponibili" se il provider è giù. |
 
-**Stima.** 14 settimane: TS-9.1 circa 3 settimane, TS-9.2 circa 4 settimane, TS-9.3 circa 3,5 settimane, TS-9.4 circa 3,5 settimane.
+**Stima.** 14 settimane di effort netto: TS-9.1 circa 3 settimane, TS-9.2 circa 4 settimane, TS-9.3 circa 3,5 settimane, TS-9.4 circa 3,5 settimane. Con la riserva di supporto la durata di calendario è circa 18,5 settimane (§4.6). TS-9.5 vale circa 5 settimane di effort netto in più, fuori dalla baseline, con collocazione decisa da D-15.
 
 ---
 
@@ -1318,7 +1396,7 @@ Criteri di accettazione:
 #### TS-10.3 — Enterprise (Fase 3)
 
 1. Ruoli custom per tenant (**(nuove)** tabelle `roles` e `role_permissions`, con permessi sempre presi dal registro in codice), SSO OIDC/SAML, report cross-tenant per organizzazione, white-label.
-2. Cluster, multi-region, repliche, disaster recovery con RTO e RPO documentati, SLA, monitoring avanzato.
+2. Cluster, multi-region, repliche, disaster recovery con RTO e RPO documentati, SLA, monitoring avanzato. Se D-14 ha portato a server propri in colocation, qui si aggiunge il backup secondario on-premise previsto dalla sez. 4 dello schema, cifrato e incluso nel DR drill.
 
 Criteri di accettazione:
 
@@ -1363,7 +1441,7 @@ flowchart TD
   TS9["TS-9<br/>Client nativi, integrazioni, AI locale"]
   TS10["TS-10<br/>Fase 2 e Fase 3"]
   GA{{"LOI pilota<br/>02/10/2026"}}
-  GB{{"LOI Restaurant<br/>09/04/2027"}}
+  GB{{"LOI Restaurant 09/04/2027<br/>e 3 club attivi (o deroga)"}}
   GC{{"Design partner resort 06/08/2027<br/>e DPIA documenti ospiti"}}
   GD{{"Trigger misurati<br/>o contratto enterprise"}}
   TS0 --> TS1
@@ -1396,6 +1474,7 @@ flowchart TD
 | TS-3.1 | TS-0.2 | Il refactor async ha bisogno della rete di test. |
 | TS-3.2 | TS-3.1, TS-1.2 | Il cambio di dialetto presuppone codice async; i campi standard leggono il contesto AsyncLocalStorage. |
 | TS-3.3, TS-3.4 | TS-3.2 | Test su PGlite ed ETL richiedono lo schema PG. |
+| TS-3.4 | D-06 | I dry-run ETL girano sull'istanza PostgreSQL gestita di staging, che si crea presso il provider scelto. |
 | TS-4.1 | TS-3.4 | Il cutover di produzione segue il runbook provato. |
 | TS-4.4 | TS-4.1, TS-4.2, TS-4.3, TS-2.3 | La release pilota richiede ambiente, storage, monitoring e residui bloccanti chiusi. |
 | TS-5.1 (secondo tenant) | TS-5.2 | La RLS va forzata prima di attivare il secondo tenant. |
@@ -1414,15 +1493,17 @@ flowchart TD
 | TS-9.2 | TS-9.1, TS-5.5 | App su `@tavo/api-client` e bearer; perimetro deciso dall'ADR F11. |
 | TS-9.3 | TS-5.5, TS-6.3, TS-5.4 | ADR F10; consensi CRM; coda per i webhook in uscita. |
 | TS-9.4 | TS-8.3, TS-2.1 | Task `restricted` definiti; routing del gateway. |
+| TS-9.5 | TS-7.4, TS-6.3, TS-5.4, D-15 | Pagamenti online su `core.payments`; clienti e consensi; outbox per conferme e richieste di recensione; collocazione nel calendario. |
 
 ### 6.3 Milestone e gate
 
 | Tipo | Descrizione | Data | Come si verifica |
 |---|---|---|---|
-| Scadenza | Hotfix TS-0.1 in produzione | 18/09/2026 | Tag `club-v1.12.1` e test di regressione verdi. |
+| Scadenza | Hotfix TS-0.1 rilasciato sull'ambiente oggi in uso | 18/09/2026 | Tag `club-v1.12.1`, test di regressione verdi e ambiente identificato nella PR. |
 | Gate commerciale | LOI firmata con il locale pilota | 02/10/2026 | Documento firmato; perimetro e data target registrati. |
 | **M1** | Prima serata del pilota Club in produzione | 27/02/2027 | Serata chiusa senza incidenti Sev1. |
-| **M2** | Pilota pagante e 3 club attivi | 09/04/2027 | Abbonamento attivo, prima fattura, 3 tenant club in produzione. |
+| **M2** | Pilota pagante e almeno 2 club attivi | 09/04/2027 | Abbonamento attivo, prima fattura, almeno 2 tenant club in produzione. |
+| Gate di misura | 3 club attivi in produzione | Condizionata all'onboarding self-service (obiettivo 09/04/2027) | 3 tenant club attivi prima dell'avvio di TS-6; se mancano, TS-6 parte solo con una deroga motivata registrata nella tabella di avanzamento (R-08). |
 | Gate commerciale | LOI con il design partner Restaurant | 09/04/2027 | Documento firmato; senza LOI TS-6 non parte. |
 | Gate commerciale | Design partner resort individuato | 06/08/2027 | Accordo firmato; DPIA avviata. |
 | **M3** | Primo servizio reale del pilota Restaurant | 03/09/2027 | Servizio completo senza Sev1. |
@@ -1431,11 +1512,11 @@ flowchart TD
 
 ### 6.4 Calendario indicativo (baseline)
 
-Date calcolate su 1 sviluppatore con assistenza AI, con pause a Natale e ad agosto. Questa tabella è la baseline: non si modifica quando le date slittano (si aggiorna solo la tabella di avanzamento in testa), così piano e realtà restano confrontabili.
+Date calcolate su 1 sviluppatore con assistenza AI, con pause a Natale e ad agosto, a capacità piena cioè senza la riserva di supporto del Club in produzione: la proiezione con la riserva è nel §4.6. Questa tabella è la baseline: non si modifica quando le date slittano (si aggiorna solo la tabella di avanzamento in testa), così piano e realtà restano confrontabili.
 
 | Fase o evento | Inizio | Fine |
 |---|---|---|
-| TS-0 Sicurezza, rete di test, fonte di verità (hotfix in produzione entro il 18/09/2026; LOI pilota entro il 02/10/2026) | 14/09/2026 | 02/10/2026 |
+| TS-0 Sicurezza, rete di test, fonte di verità (hotfix sull'ambiente in uso entro il 18/09/2026; LOI pilota entro il 02/10/2026) | 14/09/2026 | 02/10/2026 |
 | TS-1 Core minimo: entitlement, stato tenant, `withTenantRoute`, confini | 05/10/2026 | 30/10/2026 |
 | TS-2 AI Gateway v0, OCR F4 e residui bloccanti del pilota | 02/11/2026 | 20/11/2026 |
 | TS-3 PostgreSQL (lavoro 23/11–18/12 e 04/01–22/01) | 23/11/2026 | 22/01/2027 |
@@ -1443,7 +1524,7 @@ Date calcolate su 1 sviluppatore con assistenza AI, con pause a Natale e ad agos
 | TS-4 Cloud UE e go-live pilota Club | 25/01/2027 | 19/02/2027 |
 | M1 Prima serata del pilota Club in produzione | 27/02/2027 | 27/02/2027 |
 | TS-5 Pilota in esercizio: RLS, permessi, worker, billing | 22/02/2027 | 09/04/2027 |
-| M2 Pilota pagante + 3 club attivi; gate LOI Restaurant | 09/04/2027 | 09/04/2027 |
+| M2 Pilota pagante + almeno 2 club attivi; gate LOI Restaurant | 09/04/2027 | 09/04/2027 |
 | TS-6 Fondamenta multi-verticale | 12/04/2027 | 28/05/2027 |
 | TS-7 Restaurant MVP (sviluppo 31/05–30/07, pilota dal 23/08) | 31/05/2027 | 03/09/2027 |
 | Pausa estiva | 02/08/2027 | 20/08/2027 |
@@ -1468,7 +1549,7 @@ gantt
   M1 Prima serata pilota             :milestone, m1, 2027-02-27, 0d
   section Crescita e multi-verticale
   TS-5 Pilota in esercizio           :ts5, 2027-02-22, 2027-04-09
-  M2 Pilota pagante e 3 club         :milestone, m2, 2027-04-09, 0d
+  M2 Pilota pagante e 2 club         :milestone, m2, 2027-04-09, 0d
   TS-6 Fondamenta multi-verticale    :ts6, 2027-04-12, 2027-05-28
   TS-7 Restaurant MVP                :ts7, 2027-05-31, 2027-09-03
   Pausa estiva                       :crit, p2, 2027-08-02, 2027-08-20
@@ -1521,6 +1602,11 @@ Ogni voce ancora aperta in `Tavo_Roadmap_Master.md` v1.12 ha una destinazione pr
 | F12 stampanti termiche, push, white-label | Stampanti in TS-7.3; push su outbox in TS-5.4; white-label in TS-10.3 | |
 | Auth residui: magic link, passkeys, 2FA + "Ricordami" | TS-9.1 (con `platform.sessions`); 2FA del platform admin in TS-0.1 | La voce "2FA recovery codes mancanti" è superata: esistono `recovery_codes` e `api/me/2fa/recovery-codes`. |
 | Multi-tenancy 98%: matrice dei permessi visibile | TS-5.3 | |
+| Test 65%: coverage di magazzino e menù; I.5 coverage integration 80% sul core | TS-3.3 fissa e misura una soglia di copertura sui service di magazzino, menu, prenotazioni, live e ordini durante il passaggio a PGlite; i buchi residui vanno nel backlog di TS-5.1 | Soglia proposta: 80% delle righe dei service indicati, misurata in CI. |
+| Tavoli e prenotazioni 93%: no-show automatico negli edge case | TS-5.4 (no-show schedulato nel worker, con test sui casi limite della regola "creata prima della deadline") | |
+| Live 95%: polish UX; Menù 95%: categorie estese; Ordini: apertura diretta del singolo ordine dal deep-link; Analytics: export XLSX (H.7) e dashboard drag&drop | Backlog di TS-5.1, con triage settimanale col pilota | Nessuna è bloccante per il go-live. |
+| I.8 GDPR: export dei dati utente, cancellazione, retention policy | TS-6.3 (export e cancellazione per cliente e per account utente, retention policy applicata da job); retention di `ai_requests` in TS-5.4 | |
+| Capacità della sez. 6 dello schema non presenti nella Master (biglietti, prevendite, commissioni PR, asporto, fidelity, fornitori) | TS-5.3 (ruoli sicurezza e accoglienza), TS-9.5, TS-9.3 | Vedi la tabella del §1.10 e la decisione D-15. |
 | Decisioni §8.3 (OCR engine, realtime, auth, piani, hosting, pagamenti) e §8.4 (DB di produzione) | Chiuse o riformulate in ADR-001 (TS-0.4) e nelle decisioni aperte con data (§8) | |
 | `table_requests` deprecata, `pending_signups`, file morti, `.bak` | File in TS-0.3; tabelle non portate in PG (TS-3.2) | |
 | Documenti obsoleti (A-Z v1.3, rimandi a `IMPLEMENTATION_ROADMAP.md`, spec §35.11) | TS-0.4 (legacy, spec del verticale Club, ADR-001) | |
@@ -1554,7 +1640,7 @@ Diversi principi della Roadmap Master e della spec V1 sono solidi e diventano re
 - **Separazione netta tra front-end e logica** (spec §2.1; DoD punto 3): UI → API → service → repository → DB. Diventa la regola dei moduli e il guardrail G-10; va ripristinata nelle 8 pagine RSC con SQL diretto (TS-3.1).
 - **Backend fonte di verità e salvataggio immediato** (spec §2.2–2.3, §30): vale per tutti i client, compresi mobile e desktop (G-13).
 - **Concorrenza ottimistica** con `expectedUpdatedAt` e semantica `applied`/`no_op`/`stale` (`src/lib/optimistic-write-codes.ts`): diventa standard del Core, con colonna `version` su PG (G-14).
-- **Envelope API standard con `requestId` ed errori strutturati** (`src/lib/api-response.ts`, usato da 153 route su 159): base di `packages/api-client` e del logging (G-15).
+- **Envelope API standard con `requestId` ed errori strutturati** (`src/lib/api-response.ts`, usato da 152 route su 159): base di `packages/api-client` e del logging (G-15).
 - **Chiavi di idempotenza sulle mutazioni critiche** (`src/lib/idempotency.ts`): estese a pagamenti, webhook e job (G-16).
 - **Multi-tenant con autorizzazione lato server e test di sicurezza** (spec §2.4; `cross-tenant-isolation.integration.test.ts`): centralizzati in `withTenantRoute` e nella matrice (G-01).
 - **Mentalità "ruolo + permesso"** (spec §15.7) e scope per sede `ALL`/`LIMITED` (`src/lib/location-scope.ts`): base del registro permessi (TS-5.3).
@@ -1567,7 +1653,7 @@ Diversi principi della Roadmap Master e della spec V1 sono solidi e diventano re
 |---|---|
 | "64 migration 0000→0062" | 67 file `.sql` fino a `0065`, 60 voci nel journal, 7 orfane |
 | "~35 repository" | 45 |
-| "Solo 3 file usano SQL raw"; migrazione Postgres "1-2 settimane" | 33 file con `sqliteDb`, 183 `.prepare()`, 29 transazioni sincrone; stima reale 5-8 settimane |
+| "Solo 3 file usano SQL raw"; migrazione Postgres "1-2 settimane" | 33 file con `sqliteDb`, 183 `.prepare()`, 35 transazioni sincrone in 15 file; stima reale 5-8 settimane |
 | "Schema ~650 righe" | circa 1370 righe |
 | Tabelle §6.A e §6.I con A.9, A.10, I.1, I.2, I.4 segnati 🔴 | Dichiarati completati altrove nello stesso documento |
 | Calendario Q2 2026–Q2 2027 con 2 dev senior, designer e QA | Team reale: 1 sviluppatore con AI, eventualmente un secondo dev |
@@ -1592,8 +1678,9 @@ Le decisioni sono ordinate per scadenza. Quando una decisione viene presa si scr
 | D-10 | Tecnologia della coda di job | (a) pg-boss su PostgreSQL; (b) BullMQ su Redis; (c) servizio gestito | pg-boss: nessuna infrastruttura in più; BullMQ solo se il throughput lo richiede in Fase 2. | 22/02/2027 | Aperta |
 | D-11 | App Mobile Staff e bridge periferiche (F10/F11) | (a) PWA kiosk + agente locale per le stampanti; (b) Expo Staff + Electron; (c) solo PWA | PWA kiosk finché il pilota non chiede push native o camera offline; agente locale leggero per le stampanti delle comande; Electron solo per librerie POS specifiche. | 09/04/2027 | Aperta |
 | D-12 | Modello ordini per Restaurant | (a) Tabelle `restaurant` separate + catalog/inventory/payments condivisi; (b) generalizzare `event_orders`; (c) order-core comune subito | (a), con i condivisi estratti in TS-7.1; order-core comune solo se la duplicazione supera circa il 30%. | 28/05/2027 | Aperta |
+| D-15 | Collocazione e modalità di TS-9.5 (biglietti e prevendite Club, commissioni PR, asporto, fidelity, promozioni, recensioni, fornitori) | (a) Epica TS-9.5 dopo TS-9.4, come nel piano; (b) biglietti, prevendite e commissioni PR anticipati subito dopo TS-7.4, in parallelo a TS-8 con un secondo sviluppatore; (c) biglietti tramite una piattaforma di ticketing esterna integrata con webhook invece che nativi | (a), progettando già in TS-7.4 il ledger `core.payments` in modo che regga vendite online a clienti finali; passare a (b) se almeno 2 club paganti chiedono le prevendite entro M2. La scelta del provider di pagamento per i clienti finali (distinto da Stripe Billing per gli abbonamenti) fa parte della decisione. | 28/05/2027 | Aperta |
 | D-13 | Terzo verticale: hotel puro o resort multi-modulo | (a) Resort Hotel + Restaurant + Club; (b) hotel puro | Resort: valida il tenant multi-modulo e riusa Club e Restaurant. | 06/08/2027 | Aperta |
-| D-14 | Hosting dell'AI locale | (a) GPU a noleggio dedicata in UE; (b) server propri in colocation; (c) solo provider esterni con zero data retention in UE | GPU a noleggio in UE dietro API OpenAI-compatibile; server propri quando volumi e contratti lo giustificano. | 26/11/2027 | Aperta |
+| D-14 | Hosting dell'AI locale | (a) GPU a noleggio dedicata in UE; (b) server propri in colocation; (c) solo provider esterni con zero data retention in UE | GPU a noleggio in UE dietro API OpenAI-compatibile; server propri, e con essi il backup secondario on-premise della sez. 4 dello schema (TS-10.3), quando volumi e contratti lo giustificano. Fino ad allora il backup off-site resta su un secondo provider cloud UE (TS-4.3). | 26/11/2027 | Aperta |
 
 **Scelte già incorporate in questo piano** (da registrare in ADR-001, riapribili solo con un nuovo ADR): permessi e ruoli di sistema definiti in codice, con tabelle `roles`/`role_permissions` solo per ruoli custom enterprise (TS-10.3); licenza dei moduli sul tenant, con `vertical` opzionale sulla sede; tenant `personal` e ruolo `customer` non migrati; timestamp `timestamptz` esposti come stringhe ISO; test su PGlite più job settimanale su Postgres reale; soft delete solo sulle entità di business; RLS attivata dopo la stabilizzazione su PG e prima del secondo tenant; moduli in `src/modules` dentro l'unica app per tutta la Fase 1; interfaccia in solo italiano ma con etichette e vocabolario centralizzati per modulo. Resta da decidere dentro TS-3.2 quale sistema di template piantine sopravvive tra `floorplan_templates` e `global_floorplan_layouts`.
 
@@ -1642,13 +1729,13 @@ La DoD della Roadmap Master (§9) resta valida e viene estesa con i requisiti Ta
 
 | # | Rischio | Mitigazione | Fasi |
 |---|---|---|---|
-| R-01 | Falle sfruttabili oggi (admin di club = platform admin, role injection nel join, revoca sessioni inefficace) esposte fino al rilascio. | TS-0.1 isolata come hotfix in produzione entro il 18/09/2026, prima di CI e igiene, con test di regressione dedicati. | TS-0 |
-| R-02 | Migrazione PG sottostimata (33 file con SQL raw, 29 transazioni sincrone, ETL con dati sporchi). | Passo libsql e freeze delle feature Club in TS-3 (solo hotfix); due dry-run ETL; se si sfora il 22/01/2027, fallback 1:1 senza `pgSchema` e go-live spostato al massimo di 2 settimane. | TS-3, TS-4 |
-| R-03 | Refactor eseguiti con una rete di test sottile (2 E2E, 8 route su 75 coperte cross-tenant, DB di test clonato). | TS-0.2 prima di ogni refactor; matrice delle route generata in TS-1.2 prima dei codemod; ondate piccole con tag `club-vX`. | TS-0, TS-1, TS-3, TS-6 |
-| R-04 | Supporto al pilota e attività da founder (vendite, amministrazione) riducono la capacità di sviluppo. | 20-30% della capacità riservato da TS-4; runbook di serata e reperibilità definita; rilasci mai nel weekend; decisione sul secondo dev entro il 30/10/2026. | TS-4..TS-9 |
+| R-01 | Falle sfruttabili oggi (admin di club = platform admin, role injection nel join, revoca sessioni inefficace) esposte fino al rilascio. | TS-0.1 isolata come hotfix rilasciato sull'ambiente in uso entro il 18/09/2026, prima di CI e igiene, con test di regressione dedicati. | TS-0 |
+| R-02 | Migrazione PG sottostimata (33 file con SQL raw, 35 transazioni sincrone in 15 file, ETL con dati sporchi). | Passo libsql e freeze delle feature Club in TS-3 (solo hotfix); due dry-run ETL; se si sfora il 22/01/2027, fallback 1:1 senza `pgSchema` e go-live spostato al massimo di 2 settimane. | TS-3, TS-4 |
+| R-03 | Refactor eseguiti con una rete di test sottile (2 E2E, 8 route su 75 coperte cross-tenant, DB di test clonato). | TS-0.2 prima di ogni refactor; matrice delle route generata in TS-1.2 prima dei codemod; ondate piccole con tag `club-vX.Y.Z`. | TS-0, TS-1, TS-3, TS-6 |
+| R-04 | Supporto al pilota e attività da founder (vendite, amministrazione) riducono la capacità di sviluppo. | 20-30% della capacità riservato dal go-live (TS-5 in poi), non incluso nell'effort netto delle stime e quindi proiettato sulle date nel §4.6; runbook di serata e reperibilità definita; rilasci mai nel weekend; decisione sul secondo dev entro il 30/10/2026. | TS-4..TS-9 |
 | R-05 | Produzione single-instance fino a TS-6.5 (bus SSE e rate limit in memoria). | PITR con restore drill, healthcheck con restart automatico, deploy fuori dall'orario delle serate, fallback cartaceo nel runbook. | TS-4..TS-6 |
 | R-06 | Cambi di permessi e URL visibili agli utenti in produzione. | Snapshot della matrice ruolo × route, comunicazione preventiva al pilota, 308 e rewrite coperti da E2E, header `Deprecation` e log sui vecchi path per 6 mesi. | TS-5, TS-6 |
-| R-07 | RLS configurata male (`SET LOCAL` mancante nel pool, ruolo con `BYPASSRLS`). | `SET LOCAL` solo dentro `runInTransaction`, ruolo applicativo non owner, `rls.integration.test.ts`, `FORCE ROW LEVEL SECURITY` prima del secondo tenant. | TS-5 |
+| R-07 | RLS configurata male (`SET LOCAL` mancante nel pool, letture fuori transazione che con RLS forzata restituiscono 0 righe, ruolo con `BYPASSRLS`). | `SET LOCAL` solo dentro `runInTransaction`, handle del database per richiesta esposto da `withTenantRoute`, ruolo applicativo non owner, `rls.integration.test.ts` e suite completa su Postgres reale, `FORCE ROW LEVEL SECURITY` prima del secondo tenant. | TS-5 |
 | R-08 | Overfitting sul primo locale e astrazione prematura del Core. | Almeno 3 club prima di TS-6; MVP Restaurant firmato col design partner; moduli condivisi estratti solo in TS-7.1; Fase 2 solo su trigger misurati. | TS-5..TS-10 |
 | R-09 | GDPR: DDT su provider AI extra-UE, dati personali dei clienti, documenti degli ospiti. | Consenso per tenant, DPA/no-training e informativa in TS-2.2; task `restricted` fail-closed; DPIA prima di TS-8. | TS-2, TS-6, TS-8, TS-9 |
 | R-10 | Stagionalità: go-live Club a fine febbraio, pilota Restaurant a cavallo di agosto. | Decisione sul pilota anticipato entro il 02/10/2026 (D-01); go-live Restaurant dopo la pausa estiva; con un secondo dev anticipo a luglio 2027. | TS-4, TS-7 |
@@ -1733,11 +1820,13 @@ I nomi target presuppongono la decisione D-07 (`pgSchema` al cutover). Con il fa
 | `restaurant.service_shifts`, `restaurant.reservations`, `restaurant.orders`, `restaurant.order_items`, ricette | restaurant | Verticale Restaurant | TS-7.2, TS-7.3 |
 | `payments`, `payment_transactions`, allergeni e varianti di prodotto | core | Ledger incassi; catalogo esteso | TS-7.4 |
 | `ai_suggestions` | core | Suggerimenti AI in attesa di approvazione | TS-7.4 |
-| `hotel.room_types`, `hotel.rooms`, `hotel.rates`, `hotel.bookings`, `hotel.housekeeping_tasks` | hotel | Verticale Hotel | TS-8.1, TS-8.2 |
+| `hotel.room_types`, `hotel.rooms`, `hotel.rates`, `hotel.bookings`, `hotel.housekeeping_tasks`, `hotel.guest_requests` | hotel | Verticale Hotel (le richieste ospiti corrispondono a `hotel_guest_services` della sez. 3) | TS-8.1, TS-8.2 |
 | Tabelle per API key e webhook in ingresso | core | Integrazioni | TS-8.4 |
 | `sessions` | platform | Refresh token e revoca immediata | TS-9.1 |
 | Endpoint e consegne dei webhook in uscita | core | Integrazioni in uscita | TS-9.3 |
 | Chunk vettoriali con `tenant_id`; previsioni e consuntivi | core, club | RAG con pgvector; forecast affluenza | TS-9.4 |
+| `club.ticket_types`, `club.tickets` (corrispondono a `club_tickets` della sez. 3), regole di commissione PR | club | Biglietti, prevendite con QR, commissioni PR | TS-9.5 |
+| Tabelle di fidelity e promozioni, `core.inventory_suppliers` | core | Crescita Restaurant sul CRM; anagrafica fornitori del magazzino condiviso | TS-9.5 |
 | `roles`, `role_permissions` | platform | Ruoli custom enterprise | TS-10.3 |
 
 ---
@@ -1756,6 +1845,7 @@ src/
     api/t/[tenantSlug]/{core,club,restaurant,hotel}/...                            # TS-6.1
   modules/
     core/{auth,tenancy,entitlements,permissions,members,devices,onboarding,platform,audit,files,ai,shell,customers,payments}
+    billing/                            # TS-5.5 (abbonamenti, Stripe, webhook)
     notifications/{email,push}          # TS-5.4, TS-6.2
     analytics/                          # TS-8.3
     integrations/                       # TS-8.4
@@ -1766,8 +1856,9 @@ src/
   shared/{http,client,realtime,reports,observability}
   ui/                                   # primitivi condivisi (TS-6.4)
   db/{client.ts,schema/{platform,core,club,restaurant,hotel}}
-packages/{shared-types,validation,api-client}   # TS-9.1
-apps/{web-admin,web-public,mobile}               # TS-9.1
+packages/{shared-types,validation,api-client}   # TS-9.1; ui, database, ai-gateway, utils solo al secondo consumer (§1.8)
+apps/{web-admin,web-public,mobile}               # TS-9.1 (mobile = mobile-app dello schema)
+apps/desktop                                     # TS-9.3, solo se l'ADR F10 lo richiede (desktop-app dello schema)
 ```
 
 ### B.2 Mappatura
@@ -1862,3 +1953,4 @@ apps/{web-admin,web-public,mobile}               # TS-9.1
 | Versione | Data | Modifica |
 |---|---|---|
 | 1.0 | 14/09/2026 | Prima stesura: architettura target, guardrail, gap analysis, strategia value-first, fasi TS-0..TS-10, calendario, integrazione con la Roadmap Master v1.12, decisioni aperte, DoD di piattaforma, rischi, appendici di mappatura. |
+| 1.0.1 | 14/09/2026 | Correzioni dopo la verifica sul repository: conteggi della baseline rigenerati con i comandi riportati nel §3.1 e nota MSYS nel §0.4; elenco completo dei punti che emettono il JWT in TS-0.1; hotfix riferito all'ambiente in uso; eccezione di lint temporanea su `bolla-ocr.service.ts` fino a TS-2.2; criteri di TS-1.1/TS-1.2 riallineati e seed delle feature del piano `pilot`; job di drift senza `drizzle-kit check`; staging dati minimo in TS-3.4; handle del database per richiesta in TS-5.2; backup off-site su secondo provider cloud; schema dei tag monotono; riserva di supporto esplicitata e proiettata nel §4.6; M2 con almeno 2 club e gate di misura sul terzo; tetto ai residui di TS-2.3; voci residue della Master aggiunte al §7.1; copertura delle sez. 4-8 dello schema (limiti per tenant, ruoli sicurezza e accoglienza, `hotel.guest_requests`, report incassi su AI locale, nuova epica TS-9.5 con decisione D-15, mappatura di `apps`, `packages` e `modules`). |

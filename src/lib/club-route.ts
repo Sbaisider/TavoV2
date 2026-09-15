@@ -9,7 +9,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { jsonErrorStructured } from "@/lib/api-response";
 import { getOrCreateRequestId } from "@/lib/request-id";
-import { requireAuth } from "@/lib/auth";
+import { requireFreshAuth } from "@/lib/auth-guards";
 import { requireMembership, requireApproverRole } from "@/lib/rbac";
 import type { ActorLocationScope } from "@/lib/location-scope";
 import * as tenantsRepo from "@/repos/tenants.repo";
@@ -26,7 +26,8 @@ export async function resolveClubApprover(
   clubSlug: string
 ): Promise<{ error: NextResponse } | { ctx: ClubApproverContext }> {
   const requestId = getOrCreateRequestId(request.headers);
-  const auth = await requireAuth(request);
+  // TS-0.1: sessione fresca — applica revoca utente (tokens_valid_after) e device PIN.
+  const auth = await requireFreshAuth(request);
   if (!auth.session) {
     return {
       error: NextResponse.json(jsonErrorStructured("UNAUTHORIZED", "Sessione richiesta", requestId), {

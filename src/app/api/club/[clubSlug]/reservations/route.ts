@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { jsonSuccess, jsonErrorStructured } from "@/lib/api-response";
 import { getOrCreateRequestId } from "@/lib/request-id";
-import { requireAuth } from "@/lib/auth";
+import { requireFreshAuth } from "@/lib/auth-guards";
 import { requireMembership, requireTenantRole } from "@/lib/rbac";
 import { guardVenueTableInScope } from "@/lib/club-scope-guard";
 import { RESERVATION_CREATE_ROLES } from "@/lib/session";
@@ -28,7 +28,7 @@ export async function GET(
   { params }: { params: Promise<{ clubSlug: string }> }
 ) {
   const requestId = getOrCreateRequestId(request.headers);
-  const auth = await requireAuth(request);
+  const auth = await requireFreshAuth(request);
   if (!auth.session) {
     return NextResponse.json(
       jsonErrorStructured("UNAUTHORIZED", "Sessione richiesta", requestId),
@@ -94,7 +94,7 @@ export async function POST(
   { params }: { params: Promise<{ clubSlug: string }> }
 ) {
   const requestId = getOrCreateRequestId(request.headers);
-  const auth = await requireAuth(request);
+  const auth = await requireFreshAuth(request);
   if (!auth.session) {
     return NextResponse.json(
       jsonErrorStructured("UNAUTHORIZED", "Sessione richiesta", requestId),

@@ -24,12 +24,13 @@ import { seedTenantLocationsOpenEventAndVenueTables } from "./reservations-domai
 import { GET as liveTablesGET } from "@/app/api/club/[clubSlug]/live-tables/route";
 import { GET as serataStreamGET } from "@/app/api/club/[clubSlug]/serata-stream/route";
 import { GET as devicesGET } from "@/app/api/club/[clubSlug]/devices/route";
+import { GET as eventRevenueGET } from "@/app/api/club/[clubSlug]/event-revenue/route";
 
 const now = () => new Date().toISOString();
 
 async function seedMember(
   tenantId: string,
-  role: "owner" | "manager" | "staff" | "pr"
+  role: "owner" | "manager" | "staff" | "pr" | "cassa"
 ): Promise<{ userId: string; email: string }> {
   const userId = crypto.randomUUID();
   const email = `fresh-${userId.slice(0, 8)}@test.local`;
@@ -161,6 +162,36 @@ describe("Club API fresh auth (TS-0.1)", () => {
     await revokeAllTokens(userId);
     const res = await devicesGET(req(`/api/club/${fx.clubSlug}/devices`, cookie), ctx(fx.clubSlug));
     expect(res.status).toBe(401);
+  });
+
+  it("dati finanziari: pr e cassa → 403 su event-revenue; manager → non 403 (FINANCE_READ_ROLES)", async () => {
+    const fx = await seedTenantLocationsOpenEventAndVenueTables();
+
+    const pr = await seedMember(fx.tenantId, "pr");
+    const prCookie = await cookieFor(pr.userId, pr.email, fx.tenantId, "pr");
+    const prRes = await eventRevenueGET(
+      req(`/api/club/${fx.clubSlug}/event-revenue`, prCookie, fx.eventOpenId),
+      ctx(fx.clubSlug)
+    );
+    expect(prRes.status).toBe(403);
+
+    // Composizione iniziale della roadmap: cassa esclusa, da validare col pilota.
+    const cassa = await seedMember(fx.tenantId, "cassa");
+    const cassaCookie = await cookieFor(cassa.userId, cassa.email, fx.tenantId, "cassa");
+    const cassaRes = await eventRevenueGET(
+      req(`/api/club/${fx.clubSlug}/event-revenue`, cassaCookie, fx.eventOpenId),
+      ctx(fx.clubSlug)
+    );
+    expect(cassaRes.status).toBe(403);
+
+    const manager = await seedMember(fx.tenantId, "manager");
+    const managerCookie = await cookieFor(manager.userId, manager.email, fx.tenantId, "manager");
+    const managerRes = await eventRevenueGET(
+      req(`/api/club/${fx.clubSlug}/event-revenue`, managerCookie, fx.eventOpenId),
+      ctx(fx.clubSlug)
+    );
+    expect(managerRes.status).not.toBe(403);
+    expect(managerRes.status).not.toBe(401);
   });
 
   it("guardia statica: nessuna route club usa più requireAuth puro", () => {

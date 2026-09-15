@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { jsonSuccess, jsonErrorStructured } from "@/lib/api-response";
 import { getOrCreateRequestId } from "@/lib/request-id";
 import { requireFreshAuth } from "@/lib/auth-guards";
-import { requireMembership } from "@/lib/rbac";
+import { requireTenantRole } from "@/lib/rbac";
+import { FINANCE_READ_ROLES } from "@/lib/session";
 import * as tenantsRepo from "@/repos/tenants.repo";
 import * as warehouseReports from "@/services/warehouse-reports.service";
 import {
@@ -39,7 +40,8 @@ export async function GET(
     );
   }
 
-  const ctx = await requireMembership(tenant.id, auth.session);
+  // TS-0.1: dati finanziari leggibili solo dai ruoli in FINANCE_READ_ROLES.
+  const ctx = await requireTenantRole(tenant.id, auth.session, FINANCE_READ_ROLES);
   if (!ctx) {
     return NextResponse.json(
       jsonErrorStructured("FORBIDDEN", "Accesso al club negato", requestId),

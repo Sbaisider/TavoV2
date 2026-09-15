@@ -70,6 +70,15 @@ export function canApproveRequests(role: string): boolean {
 }
 
 /**
+ * Ruoli che possono leggere i dati finanziari del club: report incassi
+ * (event-revenue), pagamenti, analytics e report di magazzino (TS-0.1).
+ * Composizione iniziale proposta dalla roadmap: owner, admin, manager.
+ * L'inclusione di "cassa" si valida col pilota dopo il rilascio dell'hotfix.
+ */
+export const FINANCE_READ_ROLES = ["owner", "admin", "manager"] as const;
+export type FinanceReadRole = (typeof FINANCE_READ_ROLES)[number];
+
+/**
  * Ruoli assegnabili a un membro del club tramite invito o cambio ruolo (RBAC team).
  * Esclude "customer" (default del tenant personale dell'utente, non un ruolo staff del locale).
  */

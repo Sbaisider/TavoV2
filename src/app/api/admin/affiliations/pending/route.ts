@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { jsonSuccess, jsonErrorStructured } from "@/lib/api-response";
 import { getOrCreateRequestId } from "@/lib/request-id";
-import { requireAuth, requireAdmin } from "@/lib/auth";
+import { requireAuth } from "@/lib/auth";
+import { requireAdmin } from "@/lib/admin-guard";
 import { listPendingAffiliationRequests } from "@/services/requests.service";
 
 /**
@@ -17,7 +18,7 @@ export async function GET(request: NextRequest) {
       { status: 401 }
     );
   }
-  const adminCheck = requireAdmin(auth.session);
+  const adminCheck = await requireAdmin(auth.session);
   if (!adminCheck.allowed) {
     return NextResponse.json(
       jsonErrorStructured("FORBIDDEN", "Accesso riservato agli amministratori", requestId),

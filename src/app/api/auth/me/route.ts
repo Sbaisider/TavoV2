@@ -15,7 +15,7 @@ export async function GET(request: NextRequest) {
   }
   const session = auth.session;
   try {
-    const result = await meService({ uid: session.uid, role: session.role, tenantId: session.tenantId });
+    const result = await meService({ uid: session.uid, role: session.role, tenantId: session.tenantId, pa: session.pa });
     return NextResponse.json(
       jsonSuccess(
         {

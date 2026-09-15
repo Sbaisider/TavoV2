@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { jsonSuccess, jsonErrorStructured } from "@/lib/api-response";
 import { getOrCreateRequestId } from "@/lib/request-id";
-import { requireAuth, requireAdmin } from "@/lib/auth";
+import { requireAuth } from "@/lib/auth";
+import { requireAdmin } from "@/lib/admin-guard";
 import * as tenantsRepo from "@/repos/tenants.repo";
 import * as floorplansRepo from "@/repos/floorplans.repo";
 import * as floorplanObjectsRepo from "@/repos/floorplan-objects.repo";
@@ -33,7 +34,7 @@ export async function POST(request: NextRequest, { params }: Params) {
     );
   }
 
-  const admin = requireAdmin(auth.session);
+  const admin = await requireAdmin(auth.session);
   if (!admin.allowed) {
     return NextResponse.json(
       jsonErrorStructured(

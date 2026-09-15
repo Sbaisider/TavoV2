@@ -209,6 +209,7 @@ export async function login(input: z.input<typeof loginSchema>): Promise<LoginRe
         name: user.displayName,
         tenantId: "system",
         role: "admin",
+        pa: true,
       },
       { rememberMe }
     );
@@ -400,6 +401,7 @@ export async function verify2fa(input: z.infer<typeof verify2faSchema>): Promise
         name: user.displayName,
         tenantId: "system",
         role: "admin",
+        pa: true,
       },
       { rememberMe }
     );
@@ -481,12 +483,13 @@ export type MeResult = {
   totpEnabled: boolean;
 };
 
-export async function me(session: { uid: string; role?: string; tenantId?: string }): Promise<MeResult> {
+export async function me(session: { uid: string; role?: string; tenantId?: string; pa?: boolean }): Promise<MeResult> {
   const user = await usersRepo.findById(session.uid);
   if (!user) throw new AuthError(AuthErrorCode.INVALID_CREDENTIALS, "Sessione non valida");
   if (user.disabledAt) throw new AuthError(AuthErrorCode.INVALID_CREDENTIALS, "Account disabilitato");
 
-  if (session.role === "admin") {
+  // Ramo piattaforma: solo la claim `pa`, ricontrollata sul DB (mai il ruolo di tenant).
+  if (session.pa === true && (await platformAdminsRepo.isPlatformAdmin(session.uid))) {
     return {
       user: { id: user.id, email: user.email, displayName: user.displayName },
       tenant: { id: "system", name: "Admin", slug: "admin", type: "club" },
@@ -948,6 +951,7 @@ async function buildLoginResultForUser(
         name: user.displayName,
         tenantId: "system",
         role: "admin",
+        pa: true,
       },
       { rememberMe }
     );

@@ -10,6 +10,12 @@ export type SessionPayload = {
   name: string;
   tenantId: string;
   role: string;
+  /**
+   * Claim di piattaforma: true solo se l'utente era in platform_admins al momento
+   * dell'emissione del token. L'accesso a /app/admin e /api/admin dipende SOLO da
+   * questa claim (mai dal ruolo di tenant), ricontrollata lato node sul DB.
+   */
+  pa?: boolean;
   /** Come è stata ottenuta la sessione. 'pin' = operatore su dispositivo kiosk. */
   via?: "password" | "oauth" | "pin";
   /** Id del dispositivo che ha emesso la sessione operatore (solo via='pin'). */

@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { jsonSuccess, jsonErrorStructured } from "@/lib/api-response";
 import { getOrCreateRequestId } from "@/lib/request-id";
-import { requireAuth, requireAdmin } from "@/lib/auth";
+import { requireAuth } from "@/lib/auth";
+import { requireAdmin } from "@/lib/admin-guard";
 import * as globalLayoutsRepo from "@/repos/global-floorplan-layouts.repo";
 import * as assignmentsRepo from "@/repos/floorplan-assignments.repo";
 import type { FloorPlanDocument } from "@/lib/floorPlanDocument";
@@ -19,7 +20,7 @@ async function requirePlatformAdmin(request: NextRequest) {
       ),
     };
   }
-  const admin = requireAdmin(auth.session);
+  const admin = await requireAdmin(auth.session);
   if (!admin.allowed) {
     return {
       requestId,

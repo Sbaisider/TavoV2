@@ -10,6 +10,7 @@ import { getOrCreateRequestId } from "@/lib/request-id";
 import { createSessionToken, getCookieName, getCookieOptions } from "@/lib/auth";
 import { requireFreshAuth } from "@/lib/auth-guards";
 import { changePassword, AuthError, AuthErrorCode } from "@/services/auth.service";
+import * as platformAdminsRepo from "@/repos/platformAdmins.repo";
 
 export const runtime = "nodejs";
 
@@ -53,12 +54,17 @@ export async function POST(request: NextRequest) {
     // changePassword bumpa tokens_valid_after → la sessione corrente verrebbe revocata.
     // Riemetto subito un cookie fresco (stesso secondo) così l'utente resta loggato,
     // mentre eventuali altre sessioni (es. cookie rubato) restano invalidate.
+    // La claim `pa` non si copia mai alla cieca: si riemette solo se l'utente
+    // è ANCORA in platform_admins al momento del cambio password.
+    const stillPlatformAdmin =
+      session.pa === true && (await platformAdminsRepo.isPlatformAdmin(session.uid));
     const freshToken = await createSessionToken({
       uid: session.uid,
       email: session.email,
       name: session.name,
       tenantId: session.tenantId,
       role: session.role,
+      ...(stillPlatformAdmin ? { pa: true } : {}),
     });
     const response = NextResponse.json(jsonSuccess({ ok: true }, requestId), { status: 200 });
     response.cookies.set(getCookieName(), freshToken, getCookieOptions());

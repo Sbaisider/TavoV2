@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { jsonSuccess, jsonErrorStructured } from "@/lib/api-response";
 import { getOrCreateRequestId } from "@/lib/request-id";
-import { requireAuth, requireAdmin } from "@/lib/auth";
+import { requireAuth } from "@/lib/auth";
+import { requireAdmin } from "@/lib/admin-guard";
 import { requireMembership } from "@/lib/rbac";
 import * as floorplansRepo from "@/repos/floorplans.repo";
 import * as locationsRepo from "@/repos/locations.repo";
@@ -101,7 +102,7 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const admin = requireAdmin(auth.session);
+  const admin = await requireAdmin(auth.session);
   if (!admin.allowed) {
     return NextResponse.json(
       jsonErrorStructured("FORBIDDEN", "Solo platform admin possono creare piantine", requestId),

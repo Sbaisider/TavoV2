@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { jsonSuccess, jsonErrorStructured } from "@/lib/api-response";
 import { getOrCreateRequestId } from "@/lib/request-id";
-import { requireAuth, requireAdmin } from "@/lib/auth";
+import { requireAuth } from "@/lib/auth";
+import { requireAdmin } from "@/lib/admin-guard";
 import * as assignmentsService from "@/services/admin-floorplan-assignment.service";
 
 function mapAssignmentErrorToStatus(code: string): number {
@@ -30,7 +31,7 @@ export async function GET(request: NextRequest) {
       { status: 401 }
     );
   }
-  const admin = requireAdmin(auth.session);
+  const admin = await requireAdmin(auth.session);
   if (!admin.allowed) {
     return NextResponse.json(
       jsonErrorStructured("FORBIDDEN", "Solo amministratori piattaforma", requestId),
@@ -65,7 +66,7 @@ export async function POST(request: NextRequest) {
       { status: 401 }
     );
   }
-  const admin = requireAdmin(auth.session);
+  const admin = await requireAdmin(auth.session);
   if (!admin.allowed) {
     return NextResponse.json(
       jsonErrorStructured("FORBIDDEN", "Solo amministratori piattaforma", requestId),
@@ -121,7 +122,7 @@ export async function DELETE(request: NextRequest) {
       { status: 401 }
     );
   }
-  const admin = requireAdmin(auth.session);
+  const admin = await requireAdmin(auth.session);
   if (!admin.allowed) {
     return NextResponse.json(
       jsonErrorStructured("FORBIDDEN", "Solo amministratori piattaforma", requestId),

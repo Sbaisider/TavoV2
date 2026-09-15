@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { jsonSuccess, jsonErrorStructured } from "@/lib/api-response";
 import { getOrCreateRequestId } from "@/lib/request-id";
-import { requireAuth } from "@/lib/auth";
+import { requireFreshAuth } from "@/lib/auth-guards";
 import { requireAdmin } from "@/lib/admin-guard";
 import * as floorplanTemplatesRepo from "@/repos/floorplan-templates.repo";
 import { createEmptyDocument, documentToJson } from "@/lib/floorPlanDocument";
@@ -9,7 +9,7 @@ import { createEmptyDocument, documentToJson } from "@/lib/floorPlanDocument";
 /** GET /api/admin/floorplan-templates — list all templates (platform admin only). */
 export async function GET(request: NextRequest) {
   const requestId = getOrCreateRequestId(request.headers);
-  const auth = await requireAuth(request);
+  const auth = await requireFreshAuth(request);
   if (!auth.session) {
     return NextResponse.json(
       jsonErrorStructured("UNAUTHORIZED", "Sessione richiesta", requestId),
@@ -30,7 +30,7 @@ export async function GET(request: NextRequest) {
 /** POST /api/admin/floorplan-templates — create template (platform admin only). */
 export async function POST(request: NextRequest) {
   const requestId = getOrCreateRequestId(request.headers);
-  const auth = await requireAuth(request);
+  const auth = await requireFreshAuth(request);
   if (!auth.session) {
     return NextResponse.json(
       jsonErrorStructured("UNAUTHORIZED", "Sessione richiesta", requestId),

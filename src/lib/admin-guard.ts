@@ -9,16 +9,17 @@
  */
 import { redirect } from "next/navigation";
 import * as platformAdminsRepo from "@/repos/platformAdmins.repo";
-import { requireSession } from "./auth";
+import { requireFreshSession } from "./auth-guards";
 import type { SessionPayload } from "./session";
 
 /**
  * Require platform admin session in server components/layouts.
- * Redirects to /accedi if unauthenticated, to /app if not platform admin.
- * Use in /app/admin layout.
+ * Redirects to /accedi if unauthenticated or revoked, to /app if not platform
+ * admin. La sessione è "fresca": tokens_valid_after e disabledAt valgono anche
+ * qui (G-05), non solo sulle API club. Use in /app/admin layout.
  */
 export async function requireAdminSession(): Promise<SessionPayload> {
-  const session = await requireSession();
+  const session = await requireFreshSession();
   if (session.pa !== true) redirect("/app");
   const stillAdmin = await platformAdminsRepo.isPlatformAdmin(session.uid);
   if (!stillAdmin) redirect("/app");

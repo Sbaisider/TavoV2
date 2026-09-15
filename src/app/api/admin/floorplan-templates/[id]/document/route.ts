@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { jsonSuccess, jsonErrorStructured } from "@/lib/api-response";
 import { getOrCreateRequestId } from "@/lib/request-id";
-import { requireAuth } from "@/lib/auth";
+import { requireFreshAuth } from "@/lib/auth-guards";
 import { requireAdmin } from "@/lib/admin-guard";
 import * as floorplanTemplatesRepo from "@/repos/floorplan-templates.repo";
 import { parseDocumentJson } from "@/lib/floorPlanDocument";
@@ -11,7 +11,7 @@ type Params = { params: Promise<{ id: string }> };
 /** GET /api/admin/floorplan-templates/:id/document — get document JSON (platform admin only). */
 export async function GET(request: NextRequest, { params }: Params) {
   const requestId = getOrCreateRequestId(request.headers);
-  const auth = await requireAuth(request);
+  const auth = await requireFreshAuth(request);
   if (!auth.session) {
     return NextResponse.json(
       jsonErrorStructured("UNAUTHORIZED", "Sessione richiesta", requestId),
@@ -40,7 +40,7 @@ export async function GET(request: NextRequest, { params }: Params) {
 /** PUT /api/admin/floorplan-templates/:id/document — save document JSON (platform admin only). */
 export async function PUT(request: NextRequest, { params }: Params) {
   const requestId = getOrCreateRequestId(request.headers);
-  const auth = await requireAuth(request);
+  const auth = await requireFreshAuth(request);
   if (!auth.session) {
     return NextResponse.json(
       jsonErrorStructured("UNAUTHORIZED", "Sessione richiesta", requestId),

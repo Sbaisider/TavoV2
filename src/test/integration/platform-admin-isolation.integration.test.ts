@@ -25,6 +25,7 @@ import { hash } from "bcryptjs";
 import { generate } from "otplib";
 import { db } from "@/db";
 import * as schema from "@/db/schema";
+import { eq } from "drizzle-orm";
 import * as usersRepo from "@/repos/users.repo";
 import { createSessionToken, getCookieName, verifySessionToken } from "@/lib/auth";
 import { middleware } from "@/middleware";
@@ -152,11 +153,21 @@ describe("Platform admin isolation (TS-0.1)", () => {
   it("operatore PIN con ruolo admin → 403 su /api/admin/*", async () => {
     const { userId, email } = await seedUser();
     const { tenantId } = await seedClubWithMembership(userId, "admin");
+    // Device valido: la sessione PIN è "fresca" (non 401) ma senza claim pa → 403.
+    const deviceId = crypto.randomUUID();
+    await db.insert(schema.devices).values({
+      id: deviceId,
+      tenantId,
+      name: "Kiosk PA Isolation",
+      createdByUserId: userId,
+      createdAt: Date.now(),
+      revokedAt: null,
+    });
     const cookie = await cookieFor(userId, email, {
       tenantId,
       role: "admin",
       via: "pin",
-      deviceId: crypto.randomUUID(),
+      deviceId,
     });
     const res = await adminPendingGET(adminApiReq(cookie));
     expect(res.status).toBe(403);
@@ -210,6 +221,38 @@ describe("Platform admin isolation (TS-0.1)", () => {
     const clubSession = await verifySessionToken(clubResult.sessionToken);
     expect(clubSession?.role).toBe("admin");
     expect(clubSession?.pa).toBeUndefined();
+  });
+
+  it("token pa revocato (tokens_valid_after nel futuro) → 401 su /api/admin/* (G-05)", async () => {
+    const { userId, email } = await seedUser({ platformAdmin: true });
+    const cookie = await cookieFor(userId, email, { tenantId: "system", role: "admin", pa: true });
+    const okRes = await adminPendingGET(adminApiReq(cookie));
+    expect(okRes.status).toBe(200);
+    await db
+      .update(schema.users)
+      .set({ tokensValidAfter: Date.now() + 60_000 })
+      .where(eq(schema.users.id, userId));
+    const revokedRes = await adminPendingGET(adminApiReq(cookie));
+    expect(revokedRes.status).toBe(401);
+  });
+
+  it("account disabilitato tra password e 2FA: verify2fa rifiuta e non emette la sessione", async () => {
+    const { userId, email } = await seedUser({ platformAdmin: true });
+    const setup = await twoFASetup(userId);
+    await twoFAEnable(userId, await generate({ secret: setup.secret }));
+    await usersRepo.setLastTotpStep(userId, 0);
+
+    const loginResult = await login({ email, password: PASSWORD });
+    if (!("twoFactorRequired" in loginResult) || loginResult.twoFactorRequired !== true) {
+      throw new Error("Atteso challenge 2FA");
+    }
+    await db
+      .update(schema.users)
+      .set({ disabledAt: new Date().toISOString() })
+      .where(eq(schema.users.id, userId));
+    await expect(
+      verify2fa({ challengeId: loginResult.challengeId, code: await generate({ secret: setup.secret }) })
+    ).rejects.toMatchObject({ code: "INVALID_CREDENTIALS" });
   });
 
   it("platform admin con TOTP attivo: login → challenge 2FA; dopo verify2fa pa e accesso mantenuti", async () => {

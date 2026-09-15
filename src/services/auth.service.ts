@@ -355,7 +355,13 @@ export async function verify2fa(input: z.infer<typeof verify2faSchema>): Promise
   }
 
   const user = await usersRepo.findById(challenge.userId);
-  if (!user || !user.totpEnabled || !user.totpSecretEnc) {
+  // TS-0.1: l'account può essere stato disabilitato tra lo step password e la
+  // verifica 2FA (finestra di 5 minuti del challenge): mai emettere la sessione
+  // — tantomeno quella con claim `pa` — per un account disabilitato.
+  if (!user || user.disabledAt) {
+    throw new AuthError(AuthErrorCode.INVALID_CREDENTIALS, "Account disabilitato");
+  }
+  if (!user.totpEnabled || !user.totpSecretEnc) {
     throw new AuthError(AuthErrorCode.TWO_FACTOR_INVALID, "Configurazione 2FA non valida.");
   }
 

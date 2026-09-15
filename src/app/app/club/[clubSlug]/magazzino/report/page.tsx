@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import styles from "../../../club.module.css";
 import { requireSession } from "@/lib/auth";
 import { requireMembership } from "@/lib/rbac";
+import { FINANCE_READ_ROLES } from "@/lib/session";
 import * as tenantsRepo from "@/repos/tenants.repo";
 import * as warehouseReports from "@/services/warehouse-reports.service";
 import * as productsRepo from "@/repos/products.repo";
@@ -17,6 +18,20 @@ export default async function MagazzinoReportPage({ params }: Props) {
   if (!tenant) notFound();
   const ctx = await requireMembership(tenant.id, session);
   if (!ctx) notFound();
+
+  // TS-0.1: i report di magazzino (valore inventario, consumi) sono dati
+  // finanziari: stesso gate FINANCE_READ_ROLES delle GET warehouse-reports/*.
+  if (!(FINANCE_READ_ROLES as readonly string[]).includes(ctx.membership.role)) {
+    return (
+      <main className={styles.main}>
+        <h1 className={styles.pageTitle}>Magazzino</h1>
+        <MagazzinoTabsNav clubSlug={clubSlug} />
+        <div className={styles.clubTabContent}>
+          <p>Report riservati ai ruoli owner, amministratore e manager.</p>
+        </div>
+      </main>
+    );
+  }
 
   // Fetch parallelo: consumi 30gg default + slow movers 30gg default + valore inventario
   // + lista prodotti per il dropdown filtro consumi.

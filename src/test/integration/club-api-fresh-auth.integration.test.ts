@@ -25,6 +25,7 @@ import { GET as liveTablesGET } from "@/app/api/club/[clubSlug]/live-tables/rout
 import { GET as serataStreamGET } from "@/app/api/club/[clubSlug]/serata-stream/route";
 import { GET as devicesGET } from "@/app/api/club/[clubSlug]/devices/route";
 import { GET as eventRevenueGET } from "@/app/api/club/[clubSlug]/event-revenue/route";
+import { GET as receiptGET } from "@/app/api/club/[clubSlug]/reservations/[reservationId]/receipt/route";
 
 const now = () => new Date().toISOString();
 
@@ -192,6 +193,30 @@ describe("Club API fresh auth (TS-0.1)", () => {
     );
     expect(managerRes.status).not.toBe(403);
     expect(managerRes.status).not.toBe(401);
+  });
+
+  it("ricevuta prenotazione: pr → 403; cassa supera il gate di ruolo (poi 404 su id inesistente)", async () => {
+    const fx = await seedTenantLocationsOpenEventAndVenueTables();
+    const fakeReservationId = crypto.randomUUID();
+    const receiptCtx = { params: Promise.resolve({ clubSlug: fx.clubSlug, reservationId: fakeReservationId }) };
+
+    const pr = await seedMember(fx.tenantId, "pr");
+    const prCookie = await cookieFor(pr.userId, pr.email, fx.tenantId, "pr");
+    const prRes = await receiptGET(
+      req(`/api/club/${fx.clubSlug}/reservations/${fakeReservationId}/receipt`, prCookie),
+      receiptCtx
+    );
+    expect(prRes.status).toBe(403);
+
+    // cassa incassa il cover al tavolo: supera il gate (FINANCE_READ_ROLES + cassa)
+    // e arriva al 404 della risorsa inesistente, non a un 403 di ruolo.
+    const cassa = await seedMember(fx.tenantId, "cassa");
+    const cassaCookie = await cookieFor(cassa.userId, cassa.email, fx.tenantId, "cassa");
+    const cassaRes = await receiptGET(
+      req(`/api/club/${fx.clubSlug}/reservations/${fakeReservationId}/receipt`, cassaCookie),
+      receiptCtx
+    );
+    expect(cassaRes.status).toBe(404);
   });
 
   it("guardia statica: nessuna route club usa più requireAuth puro", () => {

@@ -55,14 +55,10 @@ Send the token in `Authorization: Bearer <token>` or in cookie `tavo_session` fo
 
 ## Customer (auth required)
 
-- **POST /api/requests/affiliate** — Affiliate request. Body: `{ clubName, city?, address?, instagram?, contactPhone?, noteFromUser? }`.
-- **POST /api/requests/join** — Join-club request. Body: `{ targetTenantId, requestedRole, requestedScopeJson? }`.
+- **POST /api/affiliations/request** — Affiliate request. Body: `{ clubName, city?, address?, instagram?, contactPhone?, noteFromUser? }`. Approvazione solo dal platform admin (`POST /api/admin/affiliations/[id]/approve`).
 
 ## Staff (auth + membership with admin/manager/owner)
 
-- **GET /api/staff/requests** — List PENDING access requests the staff can act on.
-- **POST /api/staff/requests/[requestId]/approve** — Approve access request.
-- **POST /api/staff/requests/[requestId]/reject** — Reject. Optional body: `{ noteFromAdmin? }`.
 - **POST /api/staff/pr-entries/[entryId]/approve** — Approve PR entry.
 - **POST /api/staff/pr-entries/[entryId]/reject** — Reject PR entry.
 - **POST /api/staff/pr-entries/[entryId]/checkin** — Check-in PR entry (must be APPROVED).

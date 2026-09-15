@@ -22,11 +22,13 @@
 import { describe, it, expect, beforeAll } from "vitest";
 import { NextRequest } from "next/server";
 import { hash } from "bcryptjs";
+import { generate } from "otplib";
 import { db } from "@/db";
 import * as schema from "@/db/schema";
+import * as usersRepo from "@/repos/users.repo";
 import { createSessionToken, getCookieName, verifySessionToken } from "@/lib/auth";
 import { middleware } from "@/middleware";
-import { login } from "@/services/auth.service";
+import { login, verify2fa, twoFASetup, twoFAEnable } from "@/services/auth.service";
 import { GET as adminPendingGET } from "@/app/api/admin/affiliations/pending/route";
 import { POST as passwordChangePOST } from "@/app/api/auth/password/change/route";
 
@@ -50,7 +52,10 @@ async function seedUser(opts?: { platformAdmin?: boolean }): Promise<{ userId: s
   return { userId, email };
 }
 
-async function seedClubWithMembership(userId: string, role: string): Promise<{ tenantId: string }> {
+async function seedClubWithMembership(
+  userId: string,
+  role: "owner" | "admin" | "manager"
+): Promise<{ tenantId: string }> {
   const tenantId = crypto.randomUUID();
   await db.insert(schema.tenants).values({
     id: tenantId,
@@ -205,6 +210,32 @@ describe("Platform admin isolation (TS-0.1)", () => {
     const clubSession = await verifySessionToken(clubResult.sessionToken);
     expect(clubSession?.role).toBe("admin");
     expect(clubSession?.pa).toBeUndefined();
+  });
+
+  it("platform admin con TOTP attivo: login → challenge 2FA; dopo verify2fa pa e accesso mantenuti", async () => {
+    const { userId, email } = await seedUser({ platformAdmin: true });
+    const setup = await twoFASetup(userId);
+    await twoFAEnable(userId, await generate({ secret: setup.secret }));
+    // Anti-replay: twoFAEnable consuma lo step corrente; azzerarlo rende accettabile
+    // un nuovo codice dello stesso step senza attendere 30s (stesso pattern di auth-2fa).
+    await usersRepo.setLastTotpStep(userId, 0);
+
+    const loginResult = await login({ email, password: PASSWORD });
+    if (!("twoFactorRequired" in loginResult) || loginResult.twoFactorRequired !== true) {
+      throw new Error("Il login del platform admin con TOTP deve richiedere la 2FA");
+    }
+
+    const verifyResult = await verify2fa({
+      challengeId: loginResult.challengeId,
+      code: await generate({ secret: setup.secret }),
+    });
+    const session = await verifySessionToken(verifyResult.sessionToken);
+    expect(session?.pa).toBe(true);
+    expect(verifyResult.redirectTo).toBe("/app/admin");
+
+    const cookie = `${getCookieName()}=${encodeURIComponent(verifyResult.sessionToken)}`;
+    const apiRes = await adminPendingGET(adminApiReq(cookie));
+    expect(apiRes.status).toBe(200);
   });
 
   it("cambio password: il platform admin mantiene pa e l'accesso a /api/admin/*", async () => {

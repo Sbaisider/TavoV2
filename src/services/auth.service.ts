@@ -199,6 +199,28 @@ export async function login(input: z.input<typeof loginSchema>): Promise<LoginRe
     throw new AuthError(AuthErrorCode.INVALID_CREDENTIALS, "Email o password non validi");
   }
 
+  // 2FA PRIMA di qualunque emissione di sessione: vale anche per il platform admin
+  // (TS-0.1: il ramo admin non deve bypassare il TOTP) e per gli utenti senza
+  // membership. La sessione viene emessa solo da verify2fa, che riconosce il
+  // platform admin ed emette la claim `pa`.
+  if (user.totpEnabled) {
+    const challengeId = randomUUID();
+    const expiresAt = now + 5 * 60 * 1000;
+    await authChallengesRepo.createChallenge({
+      id: challengeId,
+      userId: user.id,
+      type: "2fa",
+      expiresAt,
+      consumedAt: null,
+      createdAt: now,
+      // rememberMe + method propagati allo step 2FA: il cookie viene emesso solo
+      // dopo verify2fa, che li rilegge dal challenge (durata cookie + login_history).
+      rememberMe,
+      method: "password",
+    });
+    return { twoFactorRequired: true as const, challengeId };
+  }
+
   const isAdmin = await platformAdminsRepo.isPlatformAdmin(user.id);
   if (isAdmin) {
     await usersRepo.resetFailedLoginAndSetLastLogin(user.id);
@@ -258,24 +280,6 @@ export async function login(input: z.input<typeof loginSchema>): Promise<LoginRe
 
   if (!chosen.tenant) throw new AuthError(AuthErrorCode.INVALID_CREDENTIALS, "Tenant non trovato");
   const tenant = chosen.tenant;
-
-  if (user.totpEnabled) {
-    const challengeId = randomUUID();
-    const expiresAt = now + 5 * 60 * 1000;
-    await authChallengesRepo.createChallenge({
-      id: challengeId,
-      userId: user.id,
-      type: "2fa",
-      expiresAt,
-      consumedAt: null,
-      createdAt: now,
-      // rememberMe + method propagati allo step 2FA: il cookie viene emesso solo
-      // dopo verify2fa, che li rilegge dal challenge (durata cookie + login_history).
-      rememberMe,
-      method: "password",
-    });
-    return { twoFactorRequired: true as const, challengeId };
-  }
 
   await usersRepo.resetFailedLoginAndSetLastLogin(user.id);
 
@@ -941,6 +945,27 @@ async function buildLoginResultForUser(
   if (!user) throw new AuthError(AuthErrorCode.INVALID_CREDENTIALS, "Utente non trovato");
   if (user.disabledAt) throw new AuthError(AuthErrorCode.INVALID_CREDENTIALS, "Account disabilitato");
 
+  // Se 2FA attivo, emette challenge anche su OAuth (defense-in-depth) e PRIMA del
+  // ramo platform admin (TS-0.1: l'admin non deve bypassare il TOTP; la sessione
+  // con claim `pa` la emette verify2fa). rememberMe + method propagati al challenge:
+  // verify2fa li rilegge per la durata cookie e per registrare il metodo reale
+  // (oauth_*) in login_history.
+  if (user.totpEnabled) {
+    const challengeId = randomUUID();
+    const expiresAt = Date.now() + 5 * 60 * 1000;
+    await authChallengesRepo.createChallenge({
+      id: challengeId,
+      userId: user.id,
+      type: "2fa",
+      expiresAt,
+      consumedAt: null,
+      createdAt: Date.now(),
+      rememberMe,
+      method: opts?.method ?? "password",
+    });
+    return { twoFactorRequired: true as const, challengeId };
+  }
+
   const isAdmin = await platformAdminsRepo.isPlatformAdmin(user.id);
   if (isAdmin) {
     await usersRepo.resetFailedLoginAndSetLastLogin(user.id);
@@ -963,25 +988,6 @@ async function buildLoginResultForUser(
       redirectTo: "/app/admin",
       rememberMe,
     };
-  }
-
-  // Se 2FA attivo, emette challenge anche su OAuth (defense-in-depth).
-  // rememberMe + method propagati al challenge: verify2fa li rilegge per la
-  // durata cookie e per registrare il metodo reale (oauth_*) in login_history.
-  if (user.totpEnabled) {
-    const challengeId = randomUUID();
-    const expiresAt = Date.now() + 5 * 60 * 1000;
-    await authChallengesRepo.createChallenge({
-      id: challengeId,
-      userId: user.id,
-      type: "2fa",
-      expiresAt,
-      consumedAt: null,
-      createdAt: Date.now(),
-      rememberMe,
-      method: opts?.method ?? "password",
-    });
-    return { twoFactorRequired: true as const, challengeId };
   }
 
   const membershipsList = await userTenantsRepo.findAllByUserId(user.id);

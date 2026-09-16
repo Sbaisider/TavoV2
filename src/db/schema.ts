@@ -5,6 +5,7 @@ import {
   integer,
   index,
   uniqueIndex,
+  check,
 } from "drizzle-orm/sqlite-core";
 
 // --- Users & tenants ---
@@ -61,18 +62,20 @@ export const emailVerificationTokens = sqliteTable("email_verification_tokens", 
   id: text("id").primaryKey(),
   pendingUserId: text("pending_user_id")
     .notNull()
-    .references(() => pendingUsers.id),
+    .references(() => pendingUsers.id, { onDelete: "cascade" }),
   tokenHash: text("token_hash").notNull().unique(),
   expiresAt: integer("expires_at").notNull(),
   usedAt: integer("used_at"),
-  createdAt: integer("created_at").notNull(),
+  createdAt: integer("created_at")
+    .notNull()
+    .default(sql`(strftime('%s','now') * 1000)`),
 });
 
 export const tenants = sqliteTable("tenants", {
   id: text("id").primaryKey(),
   name: text("name").notNull(),
-  slug: text("slug").notNull().unique(),
-  type: text("type", { enum: ["club", "personal"] }).notNull(),
+  slug: text("slug").notNull().unique().default(""),
+  type: text("type", { enum: ["club", "personal"] }).notNull().default("club"),
   status: text("status", { enum: ["active", "suspended"] }).notNull(),
   plan: text("plan").notNull(),
   createdAt: text("created_at").notNull(),
@@ -232,6 +235,7 @@ export const venueTables = sqliteTable(
   },
   (table) => ({
     tenantLocationIdx: index("venue_tables_tenant_location_idx").on(table.tenantId, table.locationId),
+    floorplanIdIdx: index("venue_tables_floorplan_id_idx").on(table.floorplanId),
   })
 );
 
@@ -262,20 +266,26 @@ export const publicClubProfiles = sqliteTable("public_club_profiles", {
 
 // --- Events & PR lists ---
 
-export const formats = sqliteTable("formats", {
-  id: text("id").primaryKey(),
-  tenantId: text("tenant_id").notNull().references(() => tenants.id),
-  name: text("name").notNull(),
-  description: text("description"),
-  createdAt: text("created_at").notNull(),
-});
+export const formats = sqliteTable(
+  "formats",
+  {
+    id: text("id").primaryKey(),
+    tenantId: text("tenant_id").notNull().references(() => tenants.id),
+    name: text("name").notNull(),
+    description: text("description"),
+    createdAt: text("created_at").notNull(),
+  },
+  (table) => ({
+    tenantNameUnique: uniqueIndex("formats_tenant_name_unique").on(table.tenantId, table.name),
+  })
+);
 
 export const events = sqliteTable(
   "events",
   {
     id: text("id").primaryKey(),
     tenantId: text("tenant_id").notNull().references(() => tenants.id),
-    formatId: text("format_id").references(() => formats.id),
+    formatId: text("format_id").references(() => formats.id, { onDelete: "set null" }),
     locationId: text("location_id").notNull().references(() => locations.id),
     name: text("name").notNull(),
     dateStart: text("date_start").notNull(),
@@ -430,7 +440,11 @@ export const products = sqliteTable(
   (table) => ({
     tenantIdx: index("products_tenant_id_idx").on(table.tenantId),
     tenantActiveIdx: index("products_tenant_active_idx").on(table.tenantId, table.active),
-    tenantMenuVisibleIdx: index("products_menu_visible_idx").on(table.tenantId, table.menuVisible),
+    tenantMenuVisibleIdx: index("products_menu_visible_idx")
+      .on(table.tenantId, table.menuVisible)
+      .where(sql`${table.active} = 1`),
+    priceCheck: check("products_default_price_cents_check", sql`${table.defaultPriceCents} >= 0`),
+    activeCheck: check("products_active_check", sql`${table.active} IN (0, 1)`),
   })
 );
 
@@ -463,6 +477,14 @@ export const menus = sqliteTable(
   },
   (table) => ({
     tenantIdx: index("menus_tenant_idx").on(table.tenantId),
+    /** Nome univoco per tenant tra i menù non archiviati. */
+    uniqueNamePerTenant: uniqueIndex("menus_unique_name_per_tenant")
+      .on(table.tenantId, table.name)
+      .where(sql`${table.archivedAt} IS NULL`),
+    /** Un solo menù attivo per tenant. */
+    oneActivePerTenant: uniqueIndex("menus_one_active_per_tenant")
+      .on(table.tenantId)
+      .where(sql`${table.isActive} = 1 AND ${table.archivedAt} IS NULL`),
   })
 );
 
@@ -486,7 +508,7 @@ export const menuItems = sqliteTable(
     id: text("id").primaryKey(),
     tenantId: text("tenant_id").notNull().references(() => tenants.id),
     menuId: text("menu_id").notNull().references(() => menus.id, { onDelete: "cascade" }),
-    productId: text("product_id").notNull().references(() => products.id),
+    productId: text("product_id").notNull().references(() => products.id, { onDelete: "restrict" }),
     priceCents: integer("price_cents").notNull(),
     sortOrder: integer("sort_order").notNull().default(0),
     isVisible: integer("is_visible", { mode: "boolean" }).notNull().default(true),
@@ -498,6 +520,7 @@ export const menuItems = sqliteTable(
     menuIdx: index("menu_items_menu_idx").on(table.menuId),
     productIdx: index("menu_items_product_idx").on(table.productId),
     uniqueProductPerMenu: uniqueIndex("menu_items_unique_product_per_menu").on(table.menuId, table.productId),
+    priceCheck: check("menu_items_price_cents_check", sql`${table.priceCents} >= 0`),
   })
 );
 
@@ -524,6 +547,7 @@ export const productCategories = sqliteTable(
   (table) => ({
     tenantIdx: index("product_categories_tenant_idx").on(table.tenantId),
     tenantNameUdx: uniqueIndex("product_categories_tenant_name_uidx").on(table.tenantId, table.name),
+    activeCheck: check("product_categories_active_check", sql`${table.active} IN (0, 1)`),
   })
 );
 
@@ -547,6 +571,7 @@ export const productVolumes = sqliteTable(
   (table) => ({
     tenantIdx: index("product_volumes_tenant_idx").on(table.tenantId),
     tenantLabelUdx: uniqueIndex("product_volumes_tenant_label_uidx").on(table.tenantId, table.label),
+    activeCheck: check("product_volumes_active_check", sql`${table.active} IN (0, 1)`),
   })
 );
 
@@ -588,6 +613,10 @@ export const warehouseZones = sqliteTable(
     mainWarehousePerTenantUdx: uniqueIndex("warehouse_zones_main_per_tenant_uidx")
       .on(table.tenantId)
       .where(sql`${table.isMainWarehouse} = 1`),
+    activeForOrdersCheck: check(
+      "warehouse_zones_active_for_orders_check",
+      sql`${table.activeForOrders} IN (0, 1)`
+    ),
   })
 );
 
@@ -611,8 +640,8 @@ export const warehouseStock = sqliteTable(
   {
     id: text("id").primaryKey(),
     tenantId: text("tenant_id").notNull().references(() => tenants.id),
-    zoneId: text("zone_id").notNull().references(() => warehouseZones.id),
-    productId: text("product_id").notNull().references(() => products.id),
+    zoneId: text("zone_id").notNull().references(() => warehouseZones.id, { onDelete: "cascade" }),
+    productId: text("product_id").notNull().references(() => products.id, { onDelete: "cascade" }),
     quantity: integer("quantity").notNull().default(0),
     qtyReserved: integer("qty_reserved").notNull().default(0),
     /** Valore di default applicato al primo INSERT del prodotto in questa zona (opzionale). */
@@ -628,7 +657,15 @@ export const warehouseStock = sqliteTable(
   (table) => ({
     zoneIdx: index("warehouse_stock_zone_idx").on(table.zoneId),
     zoneProductUdx: uniqueIndex("warehouse_stock_zone_product_uidx").on(table.zoneId, table.productId),
-    thresholdIdx: index("warehouse_stock_threshold_idx").on(table.tenantId, table.lowThreshold),
+    thresholdIdx: index("warehouse_stock_threshold_idx")
+      .on(table.tenantId, table.lowThreshold)
+      .where(sql`${table.lowThreshold} IS NOT NULL`),
+    quantityCheck: check("warehouse_stock_quantity_check", sql`${table.quantity} >= 0`),
+    reservedCheck: check("warehouse_stock_qty_reserved_check", sql`${table.qtyReserved} >= 0`),
+    reservedLeQuantityCheck: check(
+      "warehouse_stock_reserved_le_quantity_check",
+      sql`${table.qtyReserved} <= ${table.quantity}`
+    ),
   })
 );
 
@@ -667,6 +704,23 @@ export const stockMovements = sqliteTable(
     fromZoneIdx: index("stock_movements_from_zone_idx").on(table.tenantId, table.fromZoneId),
     toZoneIdx: index("stock_movements_to_zone_idx").on(table.tenantId, table.toZoneId),
     typeIdx: index("stock_movements_type_idx").on(table.tenantId, table.type),
+    typeCheck: check(
+      "stock_movements_type_check",
+      sql`${table.type} IN ('LOAD','TRANSFER','ORDER_CONSUMED','ADJUSTMENT')`
+    ),
+    quantityCheck: check("stock_movements_quantity_check", sql`${table.quantity} >= 1`),
+    zonePresenceCheck: check(
+      "stock_movements_zone_presence_check",
+      sql`${table.fromZoneId} IS NOT NULL OR ${table.toZoneId} IS NOT NULL`
+    ),
+    typeZoneInvariantCheck: check(
+      "stock_movements_type_zone_invariant_check",
+      sql`(${table.type} = 'LOAD' AND ${table.fromZoneId} IS NULL AND ${table.toZoneId} IS NOT NULL) OR (${table.type} = 'ORDER_CONSUMED' AND ${table.fromZoneId} IS NOT NULL AND ${table.toZoneId} IS NULL) OR (${table.type} = 'TRANSFER' AND ${table.fromZoneId} IS NOT NULL AND ${table.toZoneId} IS NOT NULL AND ${table.fromZoneId} <> ${table.toZoneId}) OR (${table.type} = 'ADJUSTMENT' AND ((${table.fromZoneId} IS NOT NULL AND ${table.toZoneId} IS NULL) OR (${table.fromZoneId} IS NULL AND ${table.toZoneId} IS NOT NULL)))`
+    ),
+    reasonCheck: check(
+      "stock_movements_reason_check",
+      sql`${table.reason} IS NULL OR ${table.reason} IN ('ROTTURA','INVENTARIO','OMAGGIO','ERRORE_CARICO','ALTRO')`
+    ),
   })
 );
 
@@ -734,6 +788,7 @@ export const stockLoadItems = sqliteTable(
   (table) => ({
     loadIdx: index("stock_load_items_load_idx").on(table.loadId),
     productIdx: index("stock_load_items_product_idx").on(table.productId),
+    quantityCheck: check("stock_load_items_quantity_check", sql`${table.quantity} >= 1`),
   })
 );
 
@@ -816,6 +871,12 @@ export const eventOrders = sqliteTable(
     reservationIdIdx: index("event_orders_reservation_id_idx").on(table.reservationId),
     /** Index su (eventId, orderType) per query "tutti i walk-in di questa serata". */
     orderTypeIdx: index("event_orders_order_type_idx").on(table.eventId, table.orderType),
+    orderTypeCheck: check("event_orders_order_type_check", sql`${table.orderType} IN ('TABLE', 'WALKIN')`),
+    /** Invariante TABLE↔reservation: TABLE ha sempre la prenotazione, WALKIN mai. */
+    reservationInvariantCheck: check(
+      "event_orders_reservation_invariant_check",
+      sql`(${table.orderType} = 'TABLE' AND ${table.reservationId} IS NOT NULL) OR (${table.orderType} = 'WALKIN' AND ${table.reservationId} IS NULL)`
+    ),
   })
 );
 
@@ -848,6 +909,11 @@ export const eventOrderItems = sqliteTable(
   (table) => ({
     orderIdx: index("event_order_items_order_id_idx").on(table.orderId),
     productIdx: index("event_order_items_product_id_idx").on(table.productId),
+    quantityCheck: check("event_order_items_quantity_check", sql`${table.quantity} >= 1`),
+    priceCheck: check(
+      "event_order_items_unit_price_check",
+      sql`${table.unitPriceCentsSnapshot} >= 0`
+    ),
   })
 );
 
@@ -1365,3 +1431,34 @@ export type Device = typeof devices.$inferSelect;
 export type NewDevice = typeof devices.$inferInsert;
 export type PushSubscriptionRow = typeof pushSubscriptions.$inferSelect;
 export type NewPushSubscription = typeof pushSubscriptions.$inferInsert;
+
+// --- Analytics: viste salvate (migration 0063; allineata a schema.ts in TS-0.2) ---
+
+/**
+ * Viste salvate della pagina Analytics (H.8): preset per serata singola
+ * (`serata_id`) oppure per intervallo date (`range_from`/`range_to`).
+ * Usata via SQL raw da `src/services/analytics-saved-views.service.ts`.
+ */
+export const analyticsSavedViews = sqliteTable(
+  "analytics_saved_views",
+  {
+    id: text("id").primaryKey(),
+    tenantId: text("tenant_id")
+      .notNull()
+      .references(() => tenants.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    serataId: text("serata_id"),
+    rangeFrom: text("range_from"),
+    rangeTo: text("range_to"),
+    createdAt: text("created_at").notNull(),
+  },
+  (table) => ({
+    tenantUserIdx: index("analytics_saved_views_tenant_user_idx").on(table.tenantId, table.userId),
+  })
+);
+
+export type AnalyticsSavedView = typeof analyticsSavedViews.$inferSelect;
+export type NewAnalyticsSavedView = typeof analyticsSavedViews.$inferInsert;

@@ -13,7 +13,7 @@ La strategia adottata è "value-first con fondamenta non rinviabili": il Club re
 
 | Fase | Nome | Stato | % | Inizio | Fine prevista | Note |
 |---|---|---|---|---|---|---|
-| TS-0 | Messa in sicurezza, rete di test, fonte di verità | In corso | 95% | 14/09/2026 | 02/10/2026 | TS-0.1..TS-0.4 completate e mergiate su main (PR #1, #5, #3, #4) il 17/09/2026; tag `club-v1.12.1` e hotfix rilasciato sull'istanza demo locale con revoca di tutte le sessioni; CI e branch protection attive. Resta SOLO la LOI del pilota (azione umana, entro 02/10/2026) per chiudere la fase |
+| TS-0 | Messa in sicurezza, rete di test, fonte di verità | In corso | 95% | 14/09/2026 | 02/10/2026 | TS-0.1..TS-0.4 completate e mergiate su main (PR #1, #5, #3, #4) il 17/09/2026; tag `club-v1.12.1` e hotfix rilasciato sull'istanza demo locale con revoca di tutte le sessioni; CI attiva e verde. Branch protection BLOCCATA dal piano GitHub Free su repo privato: serve GitHub Pro (~4$/mese) o repo pubblico — decisione di Omar. Resta anche la LOI del pilota (entro 02/10/2026) |
 | TS-1 | Core minimo nel monolite: entitlement, stato tenant, gateway in-process, confini | Non iniziata | 0% | 05/10/2026 | 30/10/2026 | Richiede la decisione sullo schema URL (05/10/2026); nessun cambio di URL |
 | TS-2 | AI Gateway v0 e Club pronto per il pilota | Non iniziata | 0% | 02/11/2026 | 20/11/2026 | Richiede la decisione sull'OCR con provider esterno (02/11/2026) |
 | TS-3 | PostgreSQL: data access async, schema pg con campi standard, ETL | Non iniziata | 0% | 23/11/2026 | 22/01/2027 | 7 settimane di lavoro effettivo; pausa natalizia 21/12/2026–01/01/2027; freeze delle feature Club |
@@ -572,7 +572,7 @@ Criteri di accettazione:
 
 Criteri di accettazione:
 
-- [x] La CI è verde partendo da un clone pulito, senza `data/sqlite.db` (run verdi sulle PR #2/#5, #3, #4); branch protection su `main` con i due check obbligatori.
+- [ ] La CI è verde partendo da un clone pulito, senza `data/sqlite.db` (run verdi sulle PR #2/#5, #3, #4) ✅; branch protection su `main` NON attivabile: repo privato su piano GitHub Free (richiede GitHub Pro oppure repo pubblico — decisione di Omar, vedi Note della riga TS-0).
 - [x] Il job di drift è verde: `pnpm db:generate` non produce file in `drizzle/` e `scripts/check-schema-drift.ts` non rileva differenze; sensibilità provata (colonna solo in `schema.ts` → exit 1 e `db:generate` sporco).
 
 #### TS-0.3 — Igiene repo e tooling

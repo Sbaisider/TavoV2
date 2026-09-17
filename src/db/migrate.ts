@@ -22,89 +22,54 @@ const sqlite = new Database(dbPath);
 const migrationsFolder = path.join(process.cwd(), "drizzle");
 
 /**
- * If the DB was updated outside Drizzle (or a partial apply), 0028 can match the
- * target schema while `__drizzle_migrations` has no row — then the first ALTER ADD
- * `updated_at` fails with "duplicate column". Record 0028 as done when effects match.
+ * Adozione della baseline (TS-0.2). Le 67 migrazioni SQLite storiche sono
+ * archiviate in `drizzle-legacy/` e sostituite dalla singola `0000_baseline`,
+ * generata da `schema.ts` e verificata identica al DB reale con
+ * `scripts/check-schema-drift.ts`.
+ *
+ * Un database ESISTENTE (dev, istanza demo) contiene già lo schema ma non ha
+ * righe in `__drizzle_migrations` per la baseline: eseguirla farebbe fallire i
+ * CREATE TABLE. Se il DB ha già lo schema (tabella `users` presente) e la
+ * baseline non risulta applicata, la registriamo come applicata senza
+ * eseguirla, con lo stesso hash (sha256 del file) e lo stesso `created_at`
+ * (campo `when` del journal) che userebbe Drizzle.
+ *
+ * Un database NUOVO (test, E2E, CI) non ha la tabella `users`: la funzione non
+ * fa nulla e Drizzle applica la baseline normalmente.
  */
-function ensureGlobalFloorplanSnapshotMetadataMigrationRecorded(): void {
-  const journalTable = sqlite
-    .prepare(
-      "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = '__drizzle_migrations'"
-    )
+function adoptBaselineIfNeeded(): void {
+  const hasSchema = sqlite
+    .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'users'")
     .get();
-  if (!journalTable) return;
+  if (!hasSchema) return;
 
-  const hash =
-    "490b69290bb07920791b6a52dd593f1a9918330eec9797131cb16fb639329251";
-  const createdAt = 1772070600000;
-  const already = sqlite
-    .prepare("SELECT 1 FROM __drizzle_migrations WHERE hash = ?")
-    .get(hash);
-  if (already) return;
+  const journal = JSON.parse(
+    fs.readFileSync(path.join(migrationsFolder, "meta", "_journal.json"), "utf8")
+  ) as { entries: { tag: string; when: number }[] };
+  const baseline = journal.entries[0];
+  if (!baseline) return;
 
-  const colNames = (table: string): string[] =>
-    (
-      sqlite.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]
-    ).map((r) => r.name);
-
-  const globalCols = colNames("global_floorplan_layouts");
-  const assignCols = colNames("floorplan_assignments");
-  const looksApplied =
-    globalCols.includes("updated_at") &&
-    assignCols.includes("source_layout_id") &&
-    assignCols.includes("source_layout_updated_at") &&
-    assignCols.includes("materialized_floorplan_id");
-
-  if (looksApplied) {
-    sqlite
-      .prepare(
-        "INSERT INTO __drizzle_migrations (hash, created_at) VALUES (?, ?)"
-      )
-      .run(hash, createdAt);
-  }
-}
-
-/**
- * 0064 over-budget: le colonne `over_budget` / `over_budget_cents` su event_orders
- * possono già esistere nel DB anche senza record in `__drizzle_migrations` — es. dopo
- * un `git reset --hard` che annulla codice e file di migration ma NON il database sqlite
- * (non versionato). In quel caso il primo ALTER fallirebbe con "duplicate column".
- * Se le colonne ci sono già, assicura entrambe e marca 0064 come applicata (hash calcolato
- * dal file, così combacia con quello che userebbe Drizzle) invece di ri-eseguirla.
- */
-function ensureOverBudgetColumnsMigrationRecorded(): void {
-  const journalTable = sqlite
-    .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = '__drizzle_migrations'")
-    .get();
-  if (!journalTable) return; // DB fresco → Drizzle crea la tabella ed esegue 0064 normalmente.
-
-  const cols = (
-    sqlite.prepare("PRAGMA table_info(event_orders)").all() as { name: string }[]
-  ).map((r) => r.name);
-  if (!cols.includes("over_budget")) return; // Non ancora applicata → lascia fare a Drizzle.
-
-  if (!cols.includes("over_budget_cents")) {
-    sqlite.exec("ALTER TABLE event_orders ADD COLUMN over_budget_cents INTEGER NOT NULL DEFAULT 0");
-  }
-
-  const sqlPath = path.join(migrationsFolder, "0064_event_orders_over_budget.sql");
+  const sqlPath = path.join(migrationsFolder, `${baseline.tag}.sql`);
   const hash = createHash("sha256").update(fs.readFileSync(sqlPath).toString()).digest("hex");
+
+  sqlite.exec(
+    "CREATE TABLE IF NOT EXISTS __drizzle_migrations (id INTEGER PRIMARY KEY AUTOINCREMENT, hash TEXT NOT NULL, created_at NUMERIC)"
+  );
   const already = sqlite.prepare("SELECT 1 FROM __drizzle_migrations WHERE hash = ?").get(hash);
   if (already) return;
-  // created_at = `when` della entry 0064 nel journal: rende quel timestamp il massimo
-  // registrato, così Drizzle non considera 0064 come pendente.
+
   sqlite
     .prepare("INSERT INTO __drizzle_migrations (hash, created_at) VALUES (?, ?)")
-    .run(hash, 1783123200000);
+    .run(hash, baseline.when);
+  console.log(`Baseline ${baseline.tag} adottata su database esistente (nessuna esecuzione).`);
 }
 
 // Drizzle runs each migration batch inside BEGIN/COMMIT. SQLite ignores PRAGMA
-// foreign_keys changes while a transaction is open, so 0026 cannot toggle FK in-SQL.
-// Incoming FKs (table_reservations, event_table_live, …) block DROP venue_tables if ON.
+// foreign_keys changes while a transaction is open, so a migration cannot toggle
+// FK in-SQL; keep them OFF for the whole run like the legacy flow did.
 sqlite.pragma("foreign_keys = OFF");
 try {
-  ensureGlobalFloorplanSnapshotMetadataMigrationRecorded();
-  ensureOverBudgetColumnsMigrationRecorded();
+  adoptBaselineIfNeeded();
   const db = drizzle(sqlite, { schema });
   migrate(db, { migrationsFolder });
   console.log("Migrations complete.");

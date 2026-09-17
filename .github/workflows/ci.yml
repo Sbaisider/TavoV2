@@ -1,0 +1,83 @@
+# CI di Tavo System (TS-0.2).
+#
+# Due job obbligatori per la branch protection su main:
+#   - build-test: typecheck completo, lint, integration, build, E2E smoke.
+#     Il DB dei test nasce dalle migrazioni (vitest-setup / e2e/global-setup):
+#     nessun database preesistente nel checkout.
+#   - drift: `drizzle-kit check` (0.28) non confronta schema e database, quindi
+#     (a) `pnpm db:generate` non deve produrre file nuovi e
+#     (b) `scripts/check-schema-drift.ts` confronta davvero il DB migrato da
+#         vuoto con lo schema dichiarato (tabelle, colonne, indici parziali,
+#         CHECK normalizzati, UNIQUE, FK).
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-test:
+    name: Typecheck, lint, test, build, E2E smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.32.1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Typecheck (tsconfig completo)
+        run: pnpm typecheck
+      - name: Lint
+        run: pnpm lint
+      - name: Test integration (DB dalle migrazioni)
+        run: pnpm test:integration
+      - name: Build
+        run: pnpm build
+      - name: Install Playwright browsers
+        run: pnpm exec playwright install --with-deps chromium
+      - name: E2E smoke (DB dedicato data/e2e.db)
+        run: pnpm test:e2e e2e/smoke.spec.ts
+      - name: Upload Playwright traces on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-results
+          path: test-results/
+          retention-days: 7
+
+  drift:
+    name: Drift schema/migrazioni
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.32.1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: db:generate non deve produrre file
+        run: |
+          pnpm db:generate
+          if [ -n "$(git status --porcelain -- drizzle)" ]; then
+            echo "::error::pnpm db:generate ha prodotto o modificato file in drizzle/ — schema.ts e migrazioni non sono allineati."
+            git status --porcelain -- drizzle
+            exit 1
+          fi
+      - name: check-schema-drift (DB migrato da vuoto vs schema.ts)
+        run: pnpm exec tsx scripts/check-schema-drift.ts

@@ -1,3 +1,9 @@
+> **DOCUMENTO SUPERATO (TS-0.4, 17/09/2026).** Archiviato in `docs/legacy/club/` come
+> riferimento storico del solo verticale Club. La fonte di verità su architettura,
+> sequenza di lavoro e decisioni è `docs/TAVO_SYSTEM_ROADMAP.md`; le decisioni superate
+> sono elencate in `docs/adr/ADR-001-tavo-system.md`. Il contenuto sottostante è
+> congelato e non va aggiornato.
+
 # Step 7 — Active Event Context (Tables / Reservations) — Implementation Report
 
 ## 1. Summary

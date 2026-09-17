@@ -27,3 +27,6 @@ data/
 # Playwright
 test-results/
 playwright-report/
+
+# Upload locali (immagini prodotto) — via da git; object storage arriva in TS-4.2
+public/uploads/

@@ -46,9 +46,9 @@ $LogFile = Join-Path $LogDir 'backup.log'
 $stamp = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss')
 Add-Content -Path $LogFile -Value "[$stamp] avvio backup..."
 
-# Esegui il backup. npm.cmd perché su Windows `npm` è uno script .cmd.
+# Esegui il backup. pnpm.cmd perché su Windows `pnpm` è uno script .cmd.
 # La stdout/stderr finiscono nel log; $LASTEXITCODE è quello di npm/tsx.
-& npm.cmd run db:backup *>> $LogFile
+& pnpm.cmd run db:backup *>> $LogFile
 $code = $LASTEXITCODE
 
 $stamp = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss')

@@ -191,7 +191,7 @@ export const floorplanObjects = sqliteTable("floorplan_objects", {
   id: text("id").primaryKey(),
   tenantId: text("tenant_id").notNull().references(() => tenants.id),
   floorplanId: text("floorplan_id").notNull().references(() => floorplans.id),
-  /** Type: structural (LABEL,RECT,ELLIPSE,POLYGON) from template — read-only for club; or operational (TABLE,LABEL,OBSTACLE_RECT) added by club. See src/lib/floorplan-types.ts. */
+  /** Type: structural (LABEL,RECT,ELLIPSE,POLYGON) from template — read-only for club; or operational (TABLE,LABEL,OBSTACLE_RECT) added by club. Vocabolario storico in docs (ex src/lib/floorplan-types.ts, rimosso in TS-0.3). */
   type: text("type").notNull(),
   /** If true, object is template-derived structural base: visible but not editable/movable/deletable by club. If false, club-added operational object. */
   isLocked: integer("is_locked", { mode: "boolean" }).notNull().default(false),

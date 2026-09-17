@@ -13,8 +13,8 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "typecheck:scoped": "tsc --noEmit -p tsconfig.dx.json",
     "format": "prettier --write .",
-    "check:all": "npm run typecheck:scoped && npm run lint",
-    "check:all:full": "npm run typecheck && npm run lint",
+    "check:all": "pnpm run typecheck:scoped && pnpm run lint",
+    "check:all:full": "pnpm run typecheck && pnpm run lint",
     "make:admin": "tsx scripts/make-platform-admin.ts",
     "seed:pr-list": "tsx scripts/seed-pr-list.ts",
     "db:generate": "drizzle-kit generate",
@@ -33,9 +33,11 @@
     "mobile:android": "pnpm --filter mobile android",
     "mobile:ios": "pnpm --filter mobile ios"
   },
-  "workspaces": [
-    "apps/*"
-  ],
+  "packageManager": "pnpm@10.32.1",
+  "engines": {
+    "node": ">=20",
+    "pnpm": ">=10"
+  },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.32.1",
     "bcryptjs": "^2.4.3",

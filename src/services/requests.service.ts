@@ -4,6 +4,8 @@ import { accessRequests, memberships } from "@/db/schema";
 import { and, eq, sql } from "drizzle-orm";
 import { sendAffiliationRejectionEmail, sendAffiliationApprovalEmail } from "@/lib/mailer";
 import * as usersRepo from "@/repos/users.repo";
+import * as platformAdminsRepo from "@/repos/platformAdmins.repo";
+import { isAssignableClubRole, canApproveRequests, canManageTargetRole } from "@/lib/session";
 import { createNotification, channelEnabled } from "@/services/notifications.service";
 
 const MAX_PENDING_PER_USER = 3;
@@ -83,6 +85,13 @@ export async function createJoinRequest(
   if (!targetTenantId?.trim() || !requestedRole?.trim()) {
     return { error: "Target club and role are required" };
   }
+  // TS-0.1: il ruolo richiesto deve essere un ruolo di club assegnabile e non
+  // privilegiato. owner e admin non si chiedono in self-service: si ottengono
+  // solo tramite invito di un owner (canManageTargetRole in members.service).
+  const requestedRoleClean = requestedRole.trim();
+  if (!isAssignableClubRole(requestedRoleClean) || requestedRoleClean === "owner" || requestedRoleClean === "admin") {
+    return { error: "Invalid requested role" };
+  }
 
   const pendingCount = await db
     .select({ count: sql<number>`count(*)` })
@@ -117,7 +126,7 @@ export async function createJoinRequest(
     status: "PENDING",
     requestedByUserId: userId,
     targetTenantId,
-    requestedRole: requestedRole.trim(),
+    requestedRole: requestedRoleClean,
     requestedScopeJson: payload.requestedScopeJson ?? null,
     clubName: null,
     city: null,
@@ -166,6 +175,28 @@ export async function approveRequest(
 
   if (req.type === "JOIN_CLUB") {
     if (!req.targetTenantId) return { error: "Invalid join request: no target tenant" };
+
+    // TS-0.1 anti-escalation: l'approver deve avere un ruolo approver sul tenant
+    // DELLA RICHIESTA (mai cross-tenant) e poter gestire il ruolo richiesto.
+    const approverMembership = await db.query.memberships.findFirst({
+      where: and(
+        eq(memberships.tenantId, req.targetTenantId),
+        eq(memberships.userId, staffUserId),
+        sql`${memberships.revokedAt} IS NULL`
+      ),
+      columns: { role: true },
+    });
+    if (!approverMembership || !canApproveRequests(approverMembership.role)) {
+      return { error: "Not authorized to approve requests for this club" };
+    }
+    const role = (req.requestedRole ?? "").trim() || "staff";
+    if (!isAssignableClubRole(role)) {
+      return { error: "Invalid requested role" };
+    }
+    if (!canManageTargetRole(approverMembership.role, role)) {
+      return { error: "Not authorized to assign this role" };
+    }
+
     const existingMembership = await db.query.memberships.findFirst({
       where: and(
         eq(memberships.tenantId, req.targetTenantId),
@@ -178,13 +209,15 @@ export async function approveRequest(
       return { error: "User is already a member of this club" };
     }
     const membershipId = randomUUID();
-    const role = (req.requestedRole as "owner" | "admin" | "manager" | "staff" | "cambusa" | "pr") || "staff";
+    // Lo scope richiesto si rispetta: con un elenco di sedi la membership nasce
+    // LIMITED, altrimenti ALL (prima veniva sempre forzato ALL).
+    const scopeType = req.requestedScopeJson ? "LIMITED" : "ALL";
     try {
       sqliteDb.transaction(() => {
         sqliteDb.prepare(
           `INSERT INTO memberships (id, tenant_id, user_id, role, scope_type, scope_location_ids_json, created_at, revoked_at)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-        ).run(membershipId, req.targetTenantId, req.requestedByUserId, role, "ALL", req.requestedScopeJson ?? null, ts, null);
+        ).run(membershipId, req.targetTenantId, req.requestedByUserId, role, scopeType, req.requestedScopeJson ?? null, ts, null);
         sqliteDb.prepare(
           `UPDATE access_requests SET status = ?, reviewed_at = ?, reviewed_by_user_id = ? WHERE id = ?`
         ).run("APPROVED", ts, staffUserId, requestId);
@@ -201,6 +234,13 @@ export async function approveRequest(
   }
 
   if (req.type === "AFFILIATE_CLUB") {
+    // TS-0.1: un'affiliazione crea un nuovo tenant con un owner → la approva
+    // solo il platform admin (mai un approver di un altro tenant).
+    const approverIsPlatformAdmin = await platformAdminsRepo.isPlatformAdmin(staffUserId);
+    if (!approverIsPlatformAdmin) {
+      return { error: "Only the platform admin can approve affiliation requests" };
+    }
+
     const clubName = req.clubName || "New Club";
 
     if (process.env.NODE_ENV !== "production") {
@@ -496,8 +536,8 @@ export type StaffAccessRequestItem = {
 
 /**
  * List PENDING access requests that this staff user can act on.
- * For JOIN_CLUB: only requests targeting tenants where user has admin/manager/owner.
- * For AFFILIATE_CLUB: included if user has at least one approver membership (any tenant).
+ * Only JOIN_CLUB requests targeting tenants where user has admin/manager/owner.
+ * AFFILIATE_CLUB requests are platform-admin-only (listPendingAffiliationRequests).
  */
 export async function listStaffAccessRequests(
   staffUserId: string
@@ -514,7 +554,6 @@ export async function listStaffAccessRequests(
   const approverTenantIds = myMemberships
     .filter((m) => APPROVER_ROLES.includes(m.role as (typeof APPROVER_ROLES)[number]))
     .map((m) => m.tenantId);
-  const hasApproverRole = approverTenantIds.length > 0;
 
   const allPending = await db
     .select({
@@ -536,7 +575,8 @@ export async function listStaffAccessRequests(
     .where(eq(accessRequests.status, "PENDING"));
 
   const filtered = allPending.filter((r) => {
-    if (r.type === "AFFILIATE_CLUB") return hasApproverRole;
+    // TS-0.1: le AFFILIATE_CLUB non sono visibili agli approver di tenant —
+    // le vede e le approva solo il platform admin (/api/admin/affiliations).
     if (r.type === "JOIN_CLUB" && r.targetTenantId) {
       return approverTenantIds.includes(r.targetTenantId);
     }

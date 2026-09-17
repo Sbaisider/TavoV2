@@ -16,7 +16,7 @@ import {
 } from "@/services/event-analytics.service";
 import { listReconcilableOrdersForClosedEvent } from "@/services/event-orders.service";
 import { listSavedViews } from "@/services/analytics-saved-views.service";
-import { SERATA_OPERATIONAL_ROLES } from "@/lib/session";
+import { SERATA_OPERATIONAL_ROLES, FINANCE_READ_ROLES } from "@/lib/session";
 import { AnalyticsClient, type AnalyticsEventOption } from "./AnalyticsClient";
 
 type Props = {
@@ -38,6 +38,17 @@ export default async function ClubAnalyticsPage({ params, searchParams }: Props)
   if (!tenant) notFound();
   const ctx = await requireMembership(tenant.id, session);
   if (!ctx) notFound();
+
+  // TS-0.1: i dati finanziari sono riservati a FINANCE_READ_ROLES, anche in SSR
+  // (stesso gate delle GET event-analytics/event-revenue, che rispondono 403).
+  if (!(FINANCE_READ_ROLES as readonly string[]).includes(ctx.membership.role)) {
+    return (
+      <main className={styles.main}>
+        <h1 className={styles.pageTitle}>Analytics</h1>
+        <p>Sezione riservata ai ruoli owner, amministratore e manager.</p>
+      </main>
+    );
+  }
 
   // listByTenantId è ordinata per dateStart desc. Tengo aperte + chiuse:
   // draft/scheduled non hanno dati operativi, cancelled non interessa.

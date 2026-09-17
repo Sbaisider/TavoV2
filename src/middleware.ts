@@ -4,7 +4,9 @@ import { getSessionFromRequest } from "@/lib/auth";
 
 /**
  * Route guards:
- * - /app/admin/* → platform admin only (role === 'admin'); else redirect to /app
+ * - /app/admin/* → platform admin only (claim `pa` del JWT, senza DB all'edge;
+ *   il ricontrollo su platform_admins avviene lato node in requireAdminSession);
+ *   else redirect to /app
  * - /app/* → require session; else redirect to /accedi
  */
 export async function middleware(request: NextRequest) {
@@ -22,7 +24,7 @@ export async function middleware(request: NextRequest) {
   }
 
   if (pathname.startsWith("/app/admin")) {
-    if (session.role !== "admin") {
+    if (session.pa !== true) {
       return NextResponse.redirect(new URL("/app", request.url));
     }
   }

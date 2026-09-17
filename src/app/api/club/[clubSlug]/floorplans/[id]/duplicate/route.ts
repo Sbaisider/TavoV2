@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { jsonSuccess, jsonErrorStructured } from "@/lib/api-response";
 import { getOrCreateRequestId } from "@/lib/request-id";
-import { requireAuth, requireAdmin } from "@/lib/auth";
+import { requireFreshAuth } from "@/lib/auth-guards";
+import { requireAdmin } from "@/lib/admin-guard";
 import * as tenantsRepo from "@/repos/tenants.repo";
 import * as floorplansRepo from "@/repos/floorplans.repo";
 import * as floorplanObjectsRepo from "@/repos/floorplan-objects.repo";
@@ -16,7 +17,7 @@ type Params = { params: Promise<{ clubSlug: string; id: string }> };
  */
 export async function POST(request: NextRequest, { params }: Params) {
   const requestId = getOrCreateRequestId(request.headers);
-  const auth = await requireAuth(request);
+  const auth = await requireFreshAuth(request);
   if (!auth.session) {
     return NextResponse.json(
       jsonErrorStructured("UNAUTHORIZED", "Sessione richiesta", requestId),
@@ -33,7 +34,7 @@ export async function POST(request: NextRequest, { params }: Params) {
     );
   }
 
-  const admin = requireAdmin(auth.session);
+  const admin = await requireAdmin(auth.session);
   if (!admin.allowed) {
     return NextResponse.json(
       jsonErrorStructured(

@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { jsonSuccess, jsonErrorStructured } from "@/lib/api-response";
 import { getOrCreateRequestId } from "@/lib/request-id";
-import { requireAuth, requireAdmin } from "@/lib/auth";
+import { requireFreshAuth } from "@/lib/auth-guards";
+import { requireAdmin } from "@/lib/admin-guard";
 import { requireMembership } from "@/lib/rbac";
 import * as floorplansRepo from "@/repos/floorplans.repo";
 import * as locationsRepo from "@/repos/locations.repo";
@@ -9,7 +10,7 @@ import * as locationsRepo from "@/repos/locations.repo";
 /** GET /api/floorplans?tenantId=... or ?locationId=... — list floorplans (any member can view). */
 export async function GET(request: NextRequest) {
   const requestId = getOrCreateRequestId(request.headers);
-  const auth = await requireAuth(request);
+  const auth = await requireFreshAuth(request);
   if (!auth.session) {
     return NextResponse.json(
       jsonErrorStructured("UNAUTHORIZED", "Sessione richiesta", requestId),
@@ -61,7 +62,7 @@ export async function GET(request: NextRequest) {
 /** POST /api/floorplans — create a floorplan (owner/admin/manager). */
 export async function POST(request: NextRequest) {
   const requestId = getOrCreateRequestId(request.headers);
-  const auth = await requireAuth(request);
+  const auth = await requireFreshAuth(request);
   if (!auth.session) {
     return NextResponse.json(
       jsonErrorStructured("UNAUTHORIZED", "Sessione richiesta", requestId),
@@ -101,7 +102,7 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const admin = requireAdmin(auth.session);
+  const admin = await requireAdmin(auth.session);
   if (!admin.allowed) {
     return NextResponse.json(
       jsonErrorStructured("FORBIDDEN", "Solo platform admin possono creare piantine", requestId),

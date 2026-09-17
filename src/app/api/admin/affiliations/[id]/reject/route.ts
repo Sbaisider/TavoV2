@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { jsonSuccess, jsonErrorStructured } from "@/lib/api-response";
 import { getOrCreateRequestId } from "@/lib/request-id";
-import { requireAuth, requireAdmin } from "@/lib/auth";
+import { requireFreshAuth } from "@/lib/auth-guards";
+import { requireAdmin } from "@/lib/admin-guard";
 import { rejectRequest } from "@/services/requests.service";
 
 /**
@@ -12,14 +13,14 @@ export async function POST(
   { params }: { params: Promise<{ id: string }> }
 ) {
   const requestId = getOrCreateRequestId(request.headers);
-  const auth = await requireAuth(request);
+  const auth = await requireFreshAuth(request);
   if (!auth.session) {
     return NextResponse.json(
       jsonErrorStructured("UNAUTHORIZED", "Sessione richiesta", requestId),
       { status: 401 }
     );
   }
-  const adminCheck = requireAdmin(auth.session);
+  const adminCheck = await requireAdmin(auth.session);
   if (!adminCheck.allowed) {
     return NextResponse.json(
       jsonErrorStructured("FORBIDDEN", "Accesso riservato agli amministratori", requestId),

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { jsonSuccess, jsonErrorStructured } from "@/lib/api-response";
 import { getOrCreateRequestId } from "@/lib/request-id";
-import { requireAuth } from "@/lib/auth";
+import { requireFreshAuth } from "@/lib/auth-guards";
 import { requireMembership } from "@/lib/rbac";
 import * as tenantsRepo from "@/repos/tenants.repo";
 import { listSavedViews, createSavedView } from "@/services/analytics-saved-views.service";
@@ -13,7 +13,7 @@ import { listSavedViews, createSavedView } from "@/services/analytics-saved-view
  * Ogni membro gestisce solo le proprie viste (nessun gate di ruolo).
  */
 async function resolve(request: NextRequest, clubSlug: string, requestId: string) {
-  const auth = await requireAuth(request);
+  const auth = await requireFreshAuth(request);
   if (!auth.session) {
     return { error: NextResponse.json(jsonErrorStructured("UNAUTHORIZED", "Sessione richiesta", requestId), { status: 401 }) };
   }

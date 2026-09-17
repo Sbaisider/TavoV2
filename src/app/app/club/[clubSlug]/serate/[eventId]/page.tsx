@@ -6,6 +6,7 @@ import {
   SERATA_OPERATIONAL_ROLES,
   RESERVATION_CREATE_ROLES,
   LIVE_TABLE_EDIT_ROLES,
+  FINANCE_READ_ROLES,
 } from "@/lib/session";
 import * as tenantsRepo from "@/repos/tenants.repo";
 import * as eventsRepo from "@/repos/events.repo";
@@ -162,6 +163,9 @@ export default async function SerateDetailPage({ params }: Props) {
   const canEditLive = LIVE_TABLE_EDIT_ROLES.includes(
     ctx.membership.role as (typeof LIVE_TABLE_EDIT_ROLES)[number]
   );
+  // TS-0.1: export incassi solo ai ruoli finanza; ricevuta cover anche a cassa.
+  const canReadFinance = (FINANCE_READ_ROLES as readonly string[]).includes(ctx.membership.role);
+  const canDownloadReceipt = canReadFinance || ctx.membership.role === "cassa";
 
   const eventIsClosed = event.status === "closed";
   const serataIsOpen = event.status === "open";
@@ -191,6 +195,7 @@ export default async function SerateDetailPage({ params }: Props) {
         locationName={locationName}
         clubSlug={clubSlug}
         canManage={canManage}
+        canReadFinance={canReadFinance}
       />
       {eventLocationId && !hasFloorplanForLocation && (
         <div style={{ marginTop: "var(--space-6)" }}>
@@ -235,6 +240,7 @@ export default async function SerateDetailPage({ params }: Props) {
             orderTotalByReservation,
             tables,
             canManage: canManageReservationsUi,
+            canDownloadReceipt,
             serataIsOpen,
           }}
         />
@@ -256,6 +262,7 @@ export default async function SerateDetailPage({ params }: Props) {
               orderTotalByReservation={orderTotalByReservation}
               tables={tables}
               canManage={canManageReservationsUi}
+              canDownloadReceipt={canDownloadReceipt}
               serataIsOpen={serataIsOpen}
             />
           </div>

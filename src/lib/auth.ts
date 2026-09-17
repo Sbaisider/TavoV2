@@ -84,10 +84,11 @@ export async function verifySessionToken(token: string): Promise<SessionPayload 
     const name = payload.name as string;
     const tenantId = payload.tenantId as string;
     const role = payload.role as string;
+    const pa = payload.pa === true ? true : undefined;
     const via = payload.via as SessionPayload["via"] | undefined;
     const deviceId = payload.deviceId as string | undefined;
   if (!uid || !email || !tenantId || !role) return null;
-  return { uid, userId: uid, email, name: name ?? email, tenantId, role, via, deviceId, exp: payload.exp, iat: payload.iat };
+  return { uid, userId: uid, email, name: name ?? email, tenantId, role, pa, via, deviceId, exp: payload.exp, iat: payload.iat };
   } catch {
     return null;
   }
@@ -127,17 +128,6 @@ export async function requireSession(): Promise<SessionPayload> {
 }
 
 /**
- * Require platform admin session in server components/layouts.
- * Redirects to /accedi if unauthenticated, to /app if not admin.
- * Use in /app/admin layout.
- */
-export async function requireAdminSession(): Promise<SessionPayload> {
-  const session = await requireSession();
-  if (session.role !== "admin") redirect("/app");
-  return session;
-}
-
-/**
  * Require auth: returns session or null (caller returns 401).
  */
 export async function requireAuth(request: Request): Promise<{ session: SessionPayload } | { session: null; status: 401 }> {
@@ -146,14 +136,9 @@ export async function requireAuth(request: Request): Promise<{ session: SessionP
   return { session };
 }
 
-/**
- * Require platform admin. Use after requireAuth.
- * Returns 403 if session.role !== "admin".
- */
-export function requireAdmin(session: SessionPayload): { allowed: true } | { allowed: false; status: 403 } {
-  if (session.role === "admin") return { allowed: true };
-  return { allowed: false, status: 403 };
-}
+// requireAdmin e requireAdminSession vivono in src/lib/admin-guard.ts (node-only):
+// oltre alla claim `pa` ricontrollano platform_admins sul DB, e il repo non può
+// entrare nel bundle edge di questo modulo (importato dal middleware).
 
 /** @deprecated Use createSessionToken + cookie set in route. */
 export async function signToken(payload: { userId: string; email: string }): Promise<string> {

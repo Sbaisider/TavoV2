@@ -23,3 +23,7 @@ data/
 
 
 .eslintcache
+
+# Playwright
+test-results/
+playwright-report/

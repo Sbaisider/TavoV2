@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { jsonSuccess, jsonErrorStructured } from "@/lib/api-response";
 import { getOrCreateRequestId } from "@/lib/request-id";
-import { requireAuth } from "@/lib/auth";
+import { requireFreshAuth } from "@/lib/auth-guards";
 import { requireMembership, requireApproverRole } from "@/lib/rbac";
 import * as tenantsRepo from "@/repos/tenants.repo";
 import * as eventsRepo from "@/repos/events.repo";
@@ -14,7 +14,7 @@ import { createList, listListsForEvent } from "@/services/pr.service";
 
 async function resolveContext(request: NextRequest, clubSlug: string) {
   const requestId = getOrCreateRequestId(request.headers);
-  const auth = await requireAuth(request);
+  const auth = await requireFreshAuth(request);
   if (!auth.session || auth.session.userId === undefined) {
     return {
       error: NextResponse.json(jsonErrorStructured("UNAUTHORIZED", "Sessione richiesta", requestId), {

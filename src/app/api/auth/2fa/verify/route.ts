@@ -106,6 +106,13 @@ export async function POST(request: NextRequest) {
           { status: 400 }
         );
       }
+      // TS-0.1: account disabilitato tra password e verifica 2FA → 401, non 500.
+      if (e.code === AuthErrorCode.INVALID_CREDENTIALS) {
+        return NextResponse.json(
+          jsonErrorStructured(e.code, e.message, requestId),
+          { status: 401 }
+        );
+      }
     }
     return NextResponse.json(jsonError("Errore interno", requestId), { status: 500 });
   }

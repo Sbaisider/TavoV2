@@ -25,9 +25,11 @@ type Props = {
   locationName: string | null;
   clubSlug: string;
   canManage: boolean;
+  /** TS-0.1: i link di export incassi si mostrano solo ai ruoli FINANCE_READ_ROLES. */
+  canReadFinance: boolean;
 };
 
-export function EventDetailClient({ event, format, locationName, clubSlug, canManage }: Props) {
+export function EventDetailClient({ event, format, locationName, clubSlug, canManage, canReadFinance }: Props) {
   const router = useRouter();
   const [transitioning, setTransitioning] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -183,25 +185,28 @@ export function EventDetailClient({ event, format, locationName, clubSlug, canMa
                 </span>
               </div>
             )}
-            {/* Export incassi (read-only, ogni membro). Download via Content-Disposition lato server. */}
-            <div className={styles.serataEventActions}>
-              <span className={serateDash.cellActions}>
-                <a
-                  className={`btn small ${serateDash.actNeutral}`}
-                  href={`/api/club/${encodeURIComponent(clubSlug)}/event-payments?eventId=${encodeURIComponent(event.id)}&format=csv`}
-                  download
-                >
-                  Esporta incassi (CSV)
-                </a>
-                <a
-                  className={`btn small ${serateDash.actNeutral}`}
-                  href={`/api/club/${encodeURIComponent(clubSlug)}/event-revenue?eventId=${encodeURIComponent(event.id)}&format=csv`}
-                  download
-                >
-                  Report incassi serata (CSV)
-                </a>
-              </span>
-            </div>
+            {/* Export incassi (read-only, ruoli FINANCE_READ_ROLES — TS-0.1).
+                Download via Content-Disposition lato server, che applica lo stesso gate. */}
+            {canReadFinance && (
+              <div className={styles.serataEventActions}>
+                <span className={serateDash.cellActions}>
+                  <a
+                    className={`btn small ${serateDash.actNeutral}`}
+                    href={`/api/club/${encodeURIComponent(clubSlug)}/event-payments?eventId=${encodeURIComponent(event.id)}&format=csv`}
+                    download
+                  >
+                    Esporta incassi (CSV)
+                  </a>
+                  <a
+                    className={`btn small ${serateDash.actNeutral}`}
+                    href={`/api/club/${encodeURIComponent(clubSlug)}/event-revenue?eventId=${encodeURIComponent(event.id)}&format=csv`}
+                    download
+                  >
+                    Report incassi serata (CSV)
+                  </a>
+                </span>
+              </div>
+            )}
           </div>
         </div>
       </section>

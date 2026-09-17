@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { jsonSuccess, jsonErrorStructured } from "@/lib/api-response";
 import { getOrCreateRequestId } from "@/lib/request-id";
-import { requireAuth } from "@/lib/auth";
+import { requireFreshAuth } from "@/lib/auth-guards";
 import { requireMembership, requireTenantRole } from "@/lib/rbac";
 import * as tenantsRepo from "@/repos/tenants.repo";
 import * as warehouseService from "@/services/warehouse.service";
@@ -21,7 +21,7 @@ export async function GET(
   const { clubSlug, zoneId } = await params;
   const requestId = getOrCreateRequestId(request.headers);
 
-  const auth = await requireAuth(request);
+  const auth = await requireFreshAuth(request);
   if (!auth.session) {
     return NextResponse.json(jsonErrorStructured("UNAUTHORIZED", "Sessione richiesta", requestId), { status: 401 });
   }
@@ -56,7 +56,7 @@ export async function PATCH(
   const { clubSlug, zoneId } = await params;
   const requestId = getOrCreateRequestId(request.headers);
 
-  const auth = await requireAuth(request);
+  const auth = await requireFreshAuth(request);
   if (!auth.session) {
     return NextResponse.json(jsonErrorStructured("UNAUTHORIZED", "Sessione richiesta", requestId), { status: 401 });
   }
@@ -111,7 +111,7 @@ export async function DELETE(
   const { clubSlug, zoneId } = await params;
   const requestId = getOrCreateRequestId(request.headers);
 
-  const auth = await requireAuth(request);
+  const auth = await requireFreshAuth(request);
   if (!auth.session) {
     return NextResponse.json(jsonErrorStructured("UNAUTHORIZED", "Sessione richiesta", requestId), { status: 401 });
   }

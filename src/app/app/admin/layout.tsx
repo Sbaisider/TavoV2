@@ -1,11 +1,12 @@
-import { requireAdminSession } from "@/lib/auth";
+import { requireAdminSession } from "@/lib/admin-guard";
 import Link from "next/link";
 import { AdminNav } from "./AdminNav";
 import styles from "./admin.module.css";
 
 /**
- * Server-side admin guard: /app/admin/* requires platform admin (session.role === "admin").
- * Middleware also enforces this; layout is defense-in-depth.
+ * Server-side admin guard: /app/admin/* requires platform admin (claim `pa` del JWT,
+ * ricontrollata su platform_admins). Middleware also enforces the claim; layout is
+ * defense-in-depth with the DB recheck.
  */
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
   await requireAdminSession();

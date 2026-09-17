@@ -270,6 +270,12 @@ type Props = {
   initialReservations: Reservation[];
   tables: Table[];
   canManage: boolean;
+  /**
+   * TS-0.1: la ricevuta cover espone importi e metodo di pagamento — il link si
+   * mostra solo ai ruoli che possono scaricarla (FINANCE_READ_ROLES + cassa);
+   * il gate vero resta comunque sul server (route receipt).
+   */
+  canDownloadReceipt?: boolean;
   /** Serata in stato `open`: il modale modifica prenotazione mostra il controllo Stato. */
   serataIsOpen: boolean;
   /**
@@ -322,6 +328,7 @@ export function EventTavoliSection({
   orderTotalByReservation,
   tables,
   canManage,
+  canDownloadReceipt = false,
   serataIsOpen,
 }: Props) {
   const router = useRouter();
@@ -804,14 +811,17 @@ export function EventTavoliSection({
                     })()}
                   </button>
                 ) : null}
-                {/* T2 — ricevuta PDF del cover (read-only). Download via Content-Disposition. */}
-                <a
-                  className={`btn small ${serateDash.actNeutral}`}
-                  href={`/api/club/${encodeURIComponent(clubSlug)}/reservations/${encodeURIComponent(r.id)}/receipt`}
-                  download
-                >
-                  Ricevuta
-                </a>
+                {/* T2 — ricevuta PDF del cover (read-only). Download via Content-Disposition.
+                    TS-0.1: visibile solo ai ruoli finanza + cassa (server: 403 per gli altri). */}
+                {canDownloadReceipt && (
+                  <a
+                    className={`btn small ${serateDash.actNeutral}`}
+                    href={`/api/club/${encodeURIComponent(clubSlug)}/reservations/${encodeURIComponent(r.id)}/receipt`}
+                    download
+                  >
+                    Ricevuta
+                  </a>
+                )}
                 {canManage ? (
                   <>
                     {/* T3 — segna l'intero cover come incassato (solo serata aperta). */}

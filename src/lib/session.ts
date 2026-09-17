@@ -10,6 +10,12 @@ export type SessionPayload = {
   name: string;
   tenantId: string;
   role: string;
+  /**
+   * Claim di piattaforma: true solo se l'utente era in platform_admins al momento
+   * dell'emissione del token. L'accesso a /app/admin e /api/admin dipende SOLO da
+   * questa claim (mai dal ruolo di tenant), ricontrollata lato node sul DB.
+   */
+  pa?: boolean;
   /** Come è stata ottenuta la sessione. 'pin' = operatore su dispositivo kiosk. */
   via?: "password" | "oauth" | "pin";
   /** Id del dispositivo che ha emesso la sessione operatore (solo via='pin'). */
@@ -62,6 +68,15 @@ export type LiveTableEditRole = (typeof LIVE_TABLE_EDIT_ROLES)[number];
 export function canApproveRequests(role: string): boolean {
   return APPROVER_ROLES.includes(role as StaffRole);
 }
+
+/**
+ * Ruoli che possono leggere i dati finanziari del club: report incassi
+ * (event-revenue), pagamenti, analytics e report di magazzino (TS-0.1).
+ * Composizione iniziale proposta dalla roadmap: owner, admin, manager.
+ * L'inclusione di "cassa" si valida col pilota dopo il rilascio dell'hotfix.
+ */
+export const FINANCE_READ_ROLES = ["owner", "admin", "manager"] as const;
+export type FinanceReadRole = (typeof FINANCE_READ_ROLES)[number];
 
 /**
  * Ruoli assegnabili a un membro del club tramite invito o cambio ruolo (RBAC team).

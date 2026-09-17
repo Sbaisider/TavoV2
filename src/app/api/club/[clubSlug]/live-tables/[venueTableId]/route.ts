@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { jsonSuccess, jsonErrorStructured } from "@/lib/api-response";
 import { getOrCreateRequestId } from "@/lib/request-id";
-import { requireAuth } from "@/lib/auth";
+import { requireFreshAuth } from "@/lib/auth-guards";
 import { requireTenantRole } from "@/lib/rbac";
 import { guardVenueTableInScope } from "@/lib/club-scope-guard";
 import { LIVE_TABLE_EDIT_ROLES } from "@/lib/session";
@@ -53,7 +53,7 @@ export async function PATCH(
   { params }: { params: Promise<{ clubSlug: string; venueTableId: string }> }
 ) {
   const requestId = getOrCreateRequestId(request.headers);
-  const auth = await requireAuth(request);
+  const auth = await requireFreshAuth(request);
   if (!auth.session) {
     return NextResponse.json(
       jsonErrorStructured("UNAUTHORIZED", "Sessione richiesta", requestId),
@@ -224,7 +224,7 @@ export async function DELETE(
   { params }: { params: Promise<{ clubSlug: string; venueTableId: string }> }
 ) {
   const requestId = getOrCreateRequestId(request.headers);
-  const auth = await requireAuth(request);
+  const auth = await requireFreshAuth(request);
   if (!auth.session) {
     return NextResponse.json(
       jsonErrorStructured("UNAUTHORIZED", "Sessione richiesta", requestId),

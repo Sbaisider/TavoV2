@@ -2,7 +2,7 @@
  * Floorplan document model for platform-admin global layouts and templates.
  * Structural: LABEL, RECT, ELLIPSE, POLYGON.
  * Operational for assignment: TABLE (stable `code` links to venue_tables after materialize + sync).
- * OBSTACLE_RECT stays club-side only in floorplan_objects; see src/lib/floorplan-types.ts.
+ * OBSTACLE_RECT stays club-side only in floorplan_objects; vocabolario storico ex src/lib/floorplan-types.ts (rimosso in TS-0.3).
  */
 
 export const DEFAULT_CANVAS_W = 1920;

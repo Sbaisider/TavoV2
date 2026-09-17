@@ -12,6 +12,19 @@ import { EVENT_ORDER_SOURCE_UI } from "@/lib/orders/order-source";
 import * as reservationsService from "@/services/reservations.service";
 import { seedTenantLocationsOpenEventAndVenueTables } from "./reservations-domain.fixtures";
 
+async function seedFixtureUser(): Promise<{ id: string; email: string; displayName: string }> {
+  const id = crypto.randomUUID();
+  const email = `fx-${id.slice(0, 8)}@test.local`;
+  await db.insert(schema.users).values({
+    id,
+    email,
+    passwordHash: "x",
+    displayName: "Fixture User",
+    createdAt: new Date().toISOString(),
+  });
+  return { id, email, displayName: "Fixture User" };
+}
+
 describe("event order draft — serata aperta (happy path API + DB)", () => {
   beforeAll(() => {
     const url = process.env.DATABASE_URL ?? "";
@@ -26,13 +39,13 @@ describe("event order draft — serata aperta (happy path API + DB)", () => {
     const fx = await seedTenantLocationsOpenEventAndVenueTables();
     const t = new Date().toISOString();
 
-    const [user] = await db.select().from(schema.users).limit(1);
-    expect(user).toBeDefined();
+    // TS-0.2: il DB di test nasce vuoto dalle migrazioni — l'utente si crea qui.
+    const user = await seedFixtureUser();
 
     await db.insert(schema.memberships).values({
       id: crypto.randomUUID(),
       tenantId: fx.tenantId,
-      userId: user!.id,
+      userId: user.id,
       role: "manager",
       scopeType: "ALL",
       scopeLocationIdsJson: null,
@@ -51,9 +64,9 @@ describe("event order draft — serata aperta (happy path API + DB)", () => {
     const reservationId = created.reservation.id;
 
     const token = await createSessionToken({
-      uid: user!.id,
-      email: user!.email,
-      name: user!.displayName,
+      uid: user.id,
+      email: user.email,
+      name: user.displayName,
       tenantId: fx.tenantId,
       role: "manager",
     });

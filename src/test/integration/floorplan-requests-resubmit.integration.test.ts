@@ -21,6 +21,18 @@ async function seedClubTenantNoFloorplan(): Promise<{ tenantId: string }> {
   return { tenantId };
 }
 
+async function seedFixtureUserId(): Promise<string> {
+  const id = crypto.randomUUID();
+  await db.insert(schema.users).values({
+    id,
+    email: `fx-${id.slice(0, 8)}@test.local`,
+    passwordHash: "x",
+    displayName: "Fixture User",
+    createdAt: new Date().toISOString(),
+  });
+  return id;
+}
+
 describe("floorplan requests resubmit (integration)", () => {
   beforeAll(() => {
     const url = process.env.DATABASE_URL ?? "";
@@ -33,9 +45,8 @@ describe("floorplan requests resubmit (integration)", () => {
 
   it("REJECTED → nuova richiesta → REJECTED → nuova richiesta ancora consentita", async () => {
     const { tenantId } = await seedClubTenantNoFloorplan();
-    const [user] = await db.select().from(schema.users).limit(1);
-    expect(user).toBeDefined();
-    const userId = user!.id;
+    // TS-0.2: il DB di test nasce vuoto dalle migrazioni — l'utente si crea qui.
+    const userId = await seedFixtureUserId();
 
     const r1 = await floorplanRequestsService.createRequestForTenant({
       tenantId,
@@ -78,8 +89,7 @@ describe("floorplan requests resubmit (integration)", () => {
 
   it("findLatestByTenantId restituisce il createdAt più recente", async () => {
     const { tenantId } = await seedClubTenantNoFloorplan();
-    const [user] = await db.select().from(schema.users).limit(1);
-    const userId = user!.id;
+    const userId = await seedFixtureUserId();
     const t0 = new Date("2020-01-01T00:00:00.000Z").toISOString();
     const t1 = new Date("2020-01-02T00:00:00.000Z").toISOString();
     const idOld = crypto.randomUUID();
@@ -110,8 +120,7 @@ describe("floorplan requests resubmit (integration)", () => {
 
   it("blocca creazione solo se ultima richiesta è PENDING", async () => {
     const { tenantId } = await seedClubTenantNoFloorplan();
-    const [user] = await db.select().from(schema.users).limit(1);
-    const userId = user!.id;
+    const userId = await seedFixtureUserId();
 
     const ok1 = await floorplanRequestsService.createRequestForTenant({
       tenantId,

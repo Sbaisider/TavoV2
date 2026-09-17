@@ -18,23 +18,22 @@ pnpm test:e2e        # headless
 pnpm test:e2e:ui     # interattivo (Playwright UI)
 ```
 
-`global-setup.ts` seeda in modo idempotente l'utente e la serata "smoke" prima della
-run. `playwright.config.ts` avvia da solo `pnpm dev` su `http://localhost:3000` (o
-riusa un server già attivo). Cambia base URL con `E2E_BASE_URL`.
+`global-setup.ts` ricrea a ogni run il DB dedicato `data/e2e.db` dalle migrazioni e
+lo seeda in TypeScript (TS-0.2). `playwright.config.ts` avvia un server dedicato su
+`http://localhost:3210` con `DATABASE_URL=file:./data/e2e.db`: il DB di sviluppo
+`data/sqlite.db` non viene mai toccato. Cambia base URL con `E2E_BASE_URL`.
 
-**Credenziali seed:** `smoke@tavo.local` / `SmokeTest-2026` (owner del club `smoke-club`, sede `sede-smoke`).
+**Credenziali seed:** `smoke@tavo.local` / `SmokeTest-2026` (owner del club `smoke-club`,
+sede `sede-smoke`); `pa-smoke@tavo.local` / `SmokeTest-2026` (platform admin).
 
 ## Spec
 
 - `smoke.spec.ts` — login → area autenticata. Se si rompe, l'app non è avviabile.
 - `floorplan-flow.spec.ts` — apertura serata + sezione tavoli (lato club). Contiene
   lo skeleton `fixme` del flusso piantina completo (admin→assegna→materializza→prenota→live),
-  da completare dopo aver seedato un platform admin (`pnpm make:admin <email>`) e confermato i selettori.
+  da completare in TS-2.3 (il platform admin `pa-smoke@tavo.local` è già nel seed).
 
 ## Note
 
-- **Isolamento dati:** oggi la run gira sul DB di sviluppo (`data/sqlite.db`). Per non
-  sporcare i dati di sviluppo, in futuro puntare server + seed a un DB dedicato
-  (es. `DATABASE_URL=file:./data/e2e.db` con migrazione + seed prima della run).
 - I selettori marcati `TODO` vanno confermati/sostituiti con `data-testid` stabili
-  quando si irrobustiscono le spec.
+  quando si irrobustiscono le spec (TS-2.3).

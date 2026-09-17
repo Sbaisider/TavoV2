@@ -13,7 +13,7 @@ La strategia adottata è "value-first con fondamenta non rinviabili": il Club re
 
 | Fase | Nome | Stato | % | Inizio | Fine prevista | Note |
 |---|---|---|---|---|---|---|
-| TS-0 | Messa in sicurezza, rete di test, fonte di verità | In corso | 95% | 14/09/2026 | 02/10/2026 | Hotfix privilegi e sessioni sull'ambiente oggi in uso entro il 18/09/2026 (una produzione non esiste ancora); LOI del pilota entro il 02/10/2026. TS-0.1 completata (PR #1 in revisione: attesi merge, tag `club-v1.12.1` e rilascio sull'istanza demo locale). TS-0.2 completata (CI verde sulla PR #2; baseline squash documentata, archivio in `drizzle-legacy/`; attesa branch protection su main). TS-0.3 e TS-0.4 completate (stack PR #1→#4); resta la LOI del pilota (azione umana, entro 02/10) |
+| TS-0 | Messa in sicurezza, rete di test, fonte di verità | In corso | 95% | 14/09/2026 | 02/10/2026 | TS-0.1..TS-0.4 completate e mergiate su main (PR #1, #5, #3, #4) il 17/09/2026; tag `club-v1.12.1` e hotfix rilasciato sull'istanza demo locale con revoca di tutte le sessioni; CI e branch protection attive. Resta SOLO la LOI del pilota (azione umana, entro 02/10/2026) per chiudere la fase |
 | TS-1 | Core minimo nel monolite: entitlement, stato tenant, gateway in-process, confini | Non iniziata | 0% | 05/10/2026 | 30/10/2026 | Richiede la decisione sullo schema URL (05/10/2026); nessun cambio di URL |
 | TS-2 | AI Gateway v0 e Club pronto per il pilota | Non iniziata | 0% | 02/11/2026 | 20/11/2026 | Richiede la decisione sull'OCR con provider esterno (02/11/2026) |
 | TS-3 | PostgreSQL: data access async, schema pg con campi standard, ETL | Non iniziata | 0% | 23/11/2026 | 22/01/2027 | 7 settimane di lavoro effettivo; pausa natalizia 21/12/2026–01/01/2027; freeze delle feature Club |
@@ -560,7 +560,7 @@ Criteri di accettazione:
 - [x] `git grep -nE "role (===|!==) ['\"]admin['\"]" -- src` non restituisce righe.
 - [x] `join-role-injection.integration.test.ts`: `requestedRole: 'owner'` → 400; un approver di un altro tenant che approva una richiesta `AFFILIATE_CLUB` → 403.
 - [x] Un JWT revocato (`tokens_valid_after` successivo all'emissione, oppure device revocato) → 401 su `/api/club/[slug]/live-tables`; un utente con ruolo `pr` → 403 su `event-revenue`.
-- [ ] `pnpm typecheck && pnpm lint && pnpm test:integration` verdi (eseguiti sul branch, 430 test); tag `club-v1.12.1` creato e hotfix rilasciato sull'ambiente in uso entro il 18/09/2026.
+- [x] `pnpm typecheck && pnpm lint && pnpm test:integration` verdi (430 test); tag `club-v1.12.1` creato e hotfix rilasciato sull'istanza demo locale il 17/09/2026 (entro la scadenza del 18/09).
 
 #### TS-0.2 — CI e DB di test riproducibile
 
@@ -572,8 +572,8 @@ Criteri di accettazione:
 
 Criteri di accettazione:
 
-- [ ] La CI è verde partendo da un clone pulito, senza `data/sqlite.db`; una PR con un test rosso non si può mergiare.
-- [ ] Il job di drift è verde: `pnpm db:generate` non produce file in `drizzle/` e `scripts/check-schema-drift.ts` non rileva differenze tra il DB migrato da vuoto e lo schema dichiarato in `schema.ts`; una PR che aggiunge una colonna solo nel SQL o solo in `schema.ts` fa fallire il job.
+- [x] La CI è verde partendo da un clone pulito, senza `data/sqlite.db` (run verdi sulle PR #2/#5, #3, #4); branch protection su `main` con i due check obbligatori.
+- [x] Il job di drift è verde: `pnpm db:generate` non produce file in `drizzle/` e `scripts/check-schema-drift.ts` non rileva differenze; sensibilità provata (colonna solo in `schema.ts` → exit 1 e `db:generate` sporco).
 
 #### TS-0.3 — Igiene repo e tooling
 

@@ -1,7 +1,14 @@
 # TAVÒ V1 — System Specification
 
+> **SPECIFICA DEL SOLO VERTICALE CLUB (TS-0.4, 17/09/2026).** Questo documento resta
+> il riferimento per il dettaglio funzionale del verticale Club, ma NON governa più
+> architettura, sequenza di lavoro o decisioni tecniche: quelle vivono in
+> `docs/TAVO_SYSTEM_ROADMAP.md`. Le sezioni §3, §7.1, §14, §32, §34 e §35.11
+> contengono decisioni superate, elencate con la loro riconciliazione in
+> `docs/adr/ADR-001-tavo-system.md`.
+
 Versione: V1 baseline architetturale e funzionale  
-Stato: decisioni consolidate  
+Stato: decisioni consolidate (superate in parte — vedi nota sopra)  
 Scopo: documento guida per progettazione, implementazione e traduzione in task tecnici, con particolare attenzione all'uso da parte di Cursor.
 
 ---
@@ -1346,7 +1353,7 @@ La cosa più importante è questa:
 
 ## 35. Aggiornamento sprint 2026-05-15 (Step 14)
 
-Questa sezione riassume le modifiche strutturali introdotte nello sprint del 2026-05-15. Fa fede su quanto specificato sopra dove c'è discordanza; vedi `docs/IMPLEMENTATION_ROADMAP.md` Step 14 per dettagli implementativi puntuali.
+Questa sezione riassume le modifiche strutturali introdotte nello sprint del 2026-05-15. Fa fede su quanto specificato sopra dove c'è discordanza. (Il vecchio `docs/IMPLEMENTATION_ROADMAP.md` citato qui è stato rimosso; i report storici che lo referenziano sono archiviati in `docs/legacy/club/`.)
 
 ### 35.1 Nominazione moduli — Cambusa → Ordini
 Il modulo storicamente chiamato **Cambusa** è stato rinominato in **Ordini** in tutta la UI e nella documentazione strategica. La voce di sidebar del club, i titoli pagina, i ruoli operativi visualizzati, e i riferimenti nei termini/prezzi mostrano ora "Ordini". I path tecnici interni (`/app/club/[slug]/cambusa/*`, namespace `src/lib/cambusa/*`, funzione `IconCambusa`) restano invariati: non sono visibili all'utente finale.

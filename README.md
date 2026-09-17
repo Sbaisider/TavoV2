@@ -1,12 +1,17 @@
-# Tavò MVP Backend
+# Tavo System (TavoV2)
 
-Backend-only MVP: DB (SQLite + Drizzle), services, and API routes. No new UI; respects existing style/floorplan seeds (plain CSS, no Tailwind/shadcn; floorplan files unchanged).
+Piattaforma gestionale per locali e hospitality in trasformazione da gestionale Club
+(TavoV2) a piattaforma modulare Tavo System: Core comune, verticali Club/Restaurant/Hotel,
+AI Gateway. Stack attuale: Next.js, SQLite + Drizzle, plain CSS.
+
+**Fonte di verità su architettura, sequenza e decisioni:** [docs/TAVO_SYSTEM_ROADMAP.md](docs/TAVO_SYSTEM_ROADMAP.md)
+(ADR in [docs/adr/](docs/adr/), regole per gli assistenti AI in [CLAUDE.md](CLAUDE.md), documenti storici in [docs/legacy/club/](docs/legacy/club/)).
 
 ## Setup
 
 1. Copy `.env.example` to `.env` and set:
    - `DATABASE_URL` — e.g. `file:./data/sqlite.db`
-   - `JWT_SECRET` — long random string (min 16 chars)
+   - `AUTH_SECRET` — stringa casuale lunga (min 32 caratteri)
 
 2. Install and build native deps (required for SQLite):
    ```bash
@@ -28,7 +33,7 @@ Backend-only MVP: DB (SQLite + Drizzle), services, and API routes. No new UI; re
 
 ## Database backup
 
-Snapshot WAL-safe del DB SQLite. Manuale: `npm run db:backup`. Scheduling (Windows Task
+Snapshot WAL-safe del DB SQLite. Manuale: `pnpm run db:backup`. Scheduling (Windows Task
 Scheduler / cron) e ripristino: vedi [docs/db-backup.md](docs/db-backup.md).
 
 ## API response shape
@@ -45,7 +50,9 @@ Use header `x-request-id` to pass a request ID; otherwise one is generated.
 - **POST /api/auth/signup** — Body: `{ email, password, displayName, phone? }`. Returns `{ token, user }`.
 - **POST /api/auth/login** — Body: `{ email, password }`. Returns `{ token, user }`.
 
-Send the token in `Authorization: Bearer <token>` or in cookie `tavo_session` for protected routes.
+L'autenticazione usa SOLO il cookie httpOnly `tavo_session` (JWT): non esiste supporto
+`Authorization: Bearer` (arriverà per i client nativi in TS-9.1). L'area di piattaforma
+(`/app/admin`, `/api/admin`) richiede la claim `pa`, non un ruolo di tenant.
 
 ## Public (no auth)
 

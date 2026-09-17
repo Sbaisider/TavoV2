@@ -13,7 +13,7 @@ La strategia adottata è "value-first con fondamenta non rinviabili": il Club re
 
 | Fase | Nome | Stato | % | Inizio | Fine prevista | Note |
 |---|---|---|---|---|---|---|
-| TS-0 | Messa in sicurezza, rete di test, fonte di verità | In corso | 70% | 14/09/2026 | 02/10/2026 | Hotfix privilegi e sessioni sull'ambiente oggi in uso entro il 18/09/2026 (una produzione non esiste ancora); LOI del pilota entro il 02/10/2026. TS-0.1 completata (PR #1 in revisione: attesi merge, tag `club-v1.12.1` e rilascio sull'istanza demo locale). TS-0.2 completata sul branch `ts-0.2/ci-db-test` con baseline squash documentata delle migrazioni (archivio in `drizzle-legacy/`): attesi prima run CI verde su GitHub e branch protection su main |
+| TS-0 | Messa in sicurezza, rete di test, fonte di verità | In corso | 95% | 14/09/2026 | 02/10/2026 | Hotfix privilegi e sessioni sull'ambiente oggi in uso entro il 18/09/2026 (una produzione non esiste ancora); LOI del pilota entro il 02/10/2026. TS-0.1 completata (PR #1 in revisione: attesi merge, tag `club-v1.12.1` e rilascio sull'istanza demo locale). TS-0.2 completata (CI verde sulla PR #2; baseline squash documentata, archivio in `drizzle-legacy/`; attesa branch protection su main). TS-0.3 e TS-0.4 completate (stack PR #1→#4); resta la LOI del pilota (azione umana, entro 02/10) |
 | TS-1 | Core minimo nel monolite: entitlement, stato tenant, gateway in-process, confini | Non iniziata | 0% | 05/10/2026 | 30/10/2026 | Richiede la decisione sullo schema URL (05/10/2026); nessun cambio di URL |
 | TS-2 | AI Gateway v0 e Club pronto per il pilota | Non iniziata | 0% | 02/11/2026 | 20/11/2026 | Richiede la decisione sull'OCR con provider esterno (02/11/2026) |
 | TS-3 | PostgreSQL: data access async, schema pg con campi standard, ETL | Non iniziata | 0% | 23/11/2026 | 22/01/2027 | 7 settimane di lavoro effettivo; pausa natalizia 21/12/2026–01/01/2027; freeze delle feature Club |
@@ -597,7 +597,7 @@ Criteri di accettazione:
 
 Criteri di accettazione:
 
-- [ ] `README.md` e `CLAUDE.md` puntano a `docs/TAVO_SYSTEM_ROADMAP.md`; `git grep -n "IMPLEMENTATION_ROADMAP" -- docs README.md` non restituisce rimandi attivi fuori da `docs/legacy/`.
+- [x] `README.md` e `CLAUDE.md` puntano a `docs/TAVO_SYSTEM_ROADMAP.md`; `git grep -n "IMPLEMENTATION_ROADMAP" -- docs README.md` non restituisce rimandi attivi fuori da `docs/legacy/`.
 - [ ] LOI firmata entro il 02/10/2026, oppure spostamento del gate registrato nella tabella di avanzamento con la nuova data.
 
 **Migrazioni DB.** Nessuna migrazione funzionale. `schema.ts` viene allineato al DB esistente; se necessario si produce una baseline squash delle migrazioni SQLite, verificata dal job di drift.

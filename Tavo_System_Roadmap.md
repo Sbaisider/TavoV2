@@ -13,7 +13,7 @@ La strategia adottata è "value-first con fondamenta non rinviabili": il Club re
 
 | Fase | Nome | Stato | % | Inizio | Fine prevista | Note |
 |---|---|---|---|---|---|---|
-| TS-0 | Messa in sicurezza, rete di test, fonte di verità | In corso | 35% | 14/09/2026 | 02/10/2026 | Hotfix privilegi e sessioni sull'ambiente oggi in uso entro il 18/09/2026 (una produzione non esiste ancora); LOI del pilota entro il 02/10/2026. TS-0.1 completata sul branch `ts-0.1/hotfix-privilegi` (PR in revisione): attesi merge, tag `club-v1.12.1` e rilascio sull'istanza demo locale |
+| TS-0 | Messa in sicurezza, rete di test, fonte di verità | In corso | 60% | 14/09/2026 | 02/10/2026 | Hotfix privilegi e sessioni sull'ambiente oggi in uso entro il 18/09/2026 (una produzione non esiste ancora); LOI del pilota entro il 02/10/2026. TS-0.1 completata (PR #1 in revisione: attesi merge, tag `club-v1.12.1` e rilascio sull'istanza demo locale). TS-0.2 completata sul branch `ts-0.2/ci-db-test` con baseline squash documentata delle migrazioni (archivio in `drizzle-legacy/`): attesi prima run CI verde su GitHub e branch protection su main |
 | TS-1 | Core minimo nel monolite: entitlement, stato tenant, gateway in-process, confini | Non iniziata | 0% | 05/10/2026 | 30/10/2026 | Richiede la decisione sullo schema URL (05/10/2026); nessun cambio di URL |
 | TS-2 | AI Gateway v0 e Club pronto per il pilota | Non iniziata | 0% | 02/11/2026 | 20/11/2026 | Richiede la decisione sull'OCR con provider esterno (02/11/2026) |
 | TS-3 | PostgreSQL: data access async, schema pg con campi standard, ETL | Non iniziata | 0% | 23/11/2026 | 22/01/2027 | 7 settimane di lavoro effettivo; pausa natalizia 21/12/2026–01/01/2027; freeze delle feature Club |

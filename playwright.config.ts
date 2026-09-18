@@ -32,6 +32,8 @@ export default defineConfig({
     timeout: 120_000,
     env: {
       DATABASE_URL: "file:./data/e2e.db",
+      // Build dir dedicata: nessuna contesa di .next con un dev server attivo.
+      NEXT_DIST_DIR: ".next-e2e",
     },
   },
 });

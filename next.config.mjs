@@ -8,6 +8,10 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const nextConfig = {
   reactStrictMode: true,
   outputFileTracingRoot: path.join(__dirname),
+  // Directory di build isolabile via env (TS-1.1): il server E2E (porta 3210)
+  // usa .next-e2e così non contende .next al dev server sulla 3000. In build
+  // e dev normali resta .next.
+  distDir: process.env.NEXT_DIST_DIR ?? ".next",
 };
 
 // Performance budget (P2): genera i report di bundle size quando ANALYZE=true.

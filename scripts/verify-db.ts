@@ -347,6 +347,53 @@ function run(db: Database.Database): void {
   }
   console.log("");
 
+  // --- Entitlement (TS-1.1) ---
+  console.log("=== Entitlement (TS-1.1) ===");
+  {
+    const hasTables = db
+      .prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='tenant_modules'")
+      .get();
+    if (!hasTables) {
+      issues.push("entitlement: tabella tenant_modules assente (migrazione 0001 non applicata)");
+      console.log("  tenant_modules mancante (VIOLATION)");
+    } else {
+      const clubsWithoutModule = db
+        .prepare(
+          `SELECT t.id, t.slug FROM tenants t
+           WHERE t.type = 'club'
+             AND NOT EXISTS (
+               SELECT 1 FROM tenant_modules tm
+               WHERE tm.tenant_id = t.id AND tm.module_key = 'club'
+                 AND tm.status IN ('active','trial') AND tm.deleted_at IS NULL
+             )`
+        )
+        .all() as { id: string; slug: string }[];
+      for (const r of clubsWithoutModule) {
+        issues.push(`entitlement: tenant club ${r.slug} senza modulo club attivo`);
+        console.log(`  tenant ${r.slug}: modulo club NON attivo (VIOLATION)`);
+      }
+      const pilotFeatures = db
+        .prepare(
+          `SELECT pf.feature_key FROM plan_features pf
+           JOIN plans p ON p.id = pf.plan_id
+           WHERE p.code = 'pilot' AND pf.enabled = 1 AND pf.deleted_at IS NULL`
+        )
+        .all() as { feature_key: string }[];
+      const keys = new Set(pilotFeatures.map((f) => f.feature_key));
+      for (const required of ["club.floorplan", "club.ocr_bolle"]) {
+        if (!keys.has(required)) {
+          issues.push(`entitlement: feature ${required} non abilitata nel piano pilot`);
+          console.log(`  piano pilot: feature ${required} mancante (VIOLATION)`);
+        }
+      }
+      if (clubsWithoutModule.length === 0 && keys.has("club.floorplan") && keys.has("club.ocr_bolle")) {
+        const clubCount = (db.prepare("SELECT COUNT(*) c FROM tenants WHERE type='club'").get() as { c: number }).c;
+        console.log(`  entitlement OK: ${clubCount} tenant club con modulo attivo; piano pilot completo`);
+      }
+    }
+  }
+  console.log("");
+
   // --- Summary ---
   console.log("=== Summary ===");
   if (issues.length === 0) {

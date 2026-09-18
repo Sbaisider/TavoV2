@@ -317,9 +317,10 @@ export async function approveRequest(
         }
 
         let r: { changes: number; lastInsertRowid: number | bigint };
+        // TS-1.1: il tenant nasce già entitled — piano pilot e moduli core+club attivi.
         r = sqliteDb.prepare(
           `INSERT INTO tenants (id, name, slug, type, status, plan, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`
-        ).run(tenantId, txClubName, slug, "club", "active", "default", ts) as { changes: number; lastInsertRowid: number | bigint };
+        ).run(tenantId, txClubName, slug, "club", "active", "pilot", ts) as { changes: number; lastInsertRowid: number | bigint };
         if (process.env.NODE_ENV !== "production") console.log("[approveRequest] 1. INSERT tenants -> result.changes =", r.changes);
         if (r.changes !== 1) throw new Error(`INSERT tenants failed: changes=${r.changes}`);
 
@@ -335,6 +336,14 @@ export async function approveRequest(
         ).run(membershipId, tenantId, txRequestedByUserId, "owner", "ALL", null, ts, null) as { changes: number; lastInsertRowid: number | bigint };
         if (process.env.NODE_ENV !== "production") console.log("[approveRequest] 3. INSERT memberships -> result.changes =", r.changes);
         if (r.changes !== 1) throw new Error(`INSERT memberships failed: changes=${r.changes}`);
+
+        for (const moduleKey of ["core", "club"]) {
+          r = sqliteDb.prepare(
+            `INSERT INTO tenant_modules (id, tenant_id, module_key, status, activated_at, source, created_at, updated_at)
+             VALUES (?, ?, ?, 'active', ?, 'manual', ?, ?)`
+          ).run(`tm-${moduleKey}-${tenantId}`, tenantId, moduleKey, ts, ts, ts) as { changes: number; lastInsertRowid: number | bigint };
+          if (r.changes !== 1) throw new Error(`INSERT tenant_modules(${moduleKey}) failed: changes=${r.changes}`);
+        }
 
         r = sqliteDb.prepare(
           `INSERT INTO public_club_profiles (id, tenant_id, slug, display_name, logo_asset_id, is_published, created_at)

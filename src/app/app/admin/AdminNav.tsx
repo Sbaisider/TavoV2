@@ -95,7 +95,7 @@ const navItems: NavItem[] = [
   { href: "/app/admin", label: "Panoramica", icon: IconDashboard },
   { href: "/app/admin/affiliations", label: "Richieste di affiliazione", icon: IconHandshake },
   { href: "/app/admin/piantine", label: "Piantine", icon: IconMap },
-  { href: "/app/admin/clubs", label: "Club", icon: IconBuildings },
+  { href: "/app/admin/tenants", label: "Tenant", icon: IconBuildings },
   { href: "/app/admin/users", label: "Utenti", icon: IconUsers },
 ];
 

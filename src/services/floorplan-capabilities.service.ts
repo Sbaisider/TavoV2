@@ -1,5 +1,6 @@
 import * as floorplansRepo from "@/repos/floorplans.repo";
 import * as floorplanRequestsRepo from "@/repos/floorplan-requests.repo";
+import { requireFeature } from "@/modules/core/entitlements/entitlements.service";
 import type { Floorplan, FloorplanObject, FloorplanRequest, VenueTable } from "@/db/schema";
 
 /**
@@ -36,6 +37,10 @@ export type FloorplanCapabilityInfo = {
  * - canUseFloorplanFeatures(tenantId) → true when the club has at least one active floorplan.
  */
 export async function canUseFloorplanFeatures(tenantId: string): Promise<boolean> {
+  // TS-1.1 (G-02): la feature di piano club.floorplan gata tutto, in aggiunta
+  // alla presenza di una piantina attiva.
+  const feature = await requireFeature(tenantId, "club.floorplan");
+  if (!feature.ok) return false;
   const floorplans = await floorplansRepo.listByTenantId(tenantId);
   return floorplans.some((fp) => fp.isActive);
 }
@@ -49,6 +54,8 @@ export async function canUseFloorplanFeaturesForLocation(
   tenantId: string,
   locationId: string
 ): Promise<boolean> {
+  const feature = await requireFeature(tenantId, "club.floorplan");
+  if (!feature.ok) return false;
   const floorplans = await floorplansRepo.listByLocationId(locationId);
   return floorplans.some((fp) => fp.tenantId === tenantId && fp.isActive);
 }

@@ -4,6 +4,7 @@ node_modules
 
 # Next
 .next
+.next-e2e
 out
 
 # Env

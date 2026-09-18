@@ -24,6 +24,35 @@ export type AuditAction =
   | "auth.account_exported"
   | "auth.account_deleted";
 
+/**
+ * Evento di piattaforma sul tenant (TS-1.1): azioni del platform admin dalla
+ * console (cambio stato, piano, moduli, override). Best-effort come gli altri
+ * writer; il writer unico audit.record() arriva in TS-5.4.
+ */
+export async function recordPlatformEvent(input: {
+  tenantId: string;
+  actorUserId: string;
+  action: string;
+  entityType: string;
+  entityId: string;
+  meta?: Record<string, unknown>;
+}): Promise<void> {
+  try {
+    await db.insert(auditLog).values({
+      id: randomUUID(),
+      tenantId: input.tenantId,
+      actorUserId: input.actorUserId,
+      action: input.action,
+      entityType: input.entityType,
+      entityId: input.entityId,
+      metaJson: input.meta ? JSON.stringify(input.meta) : "{}",
+      createdAt: new Date().toISOString(),
+    });
+  } catch (err) {
+    console.warn("[auditLog] recordPlatformEvent failed (best-effort)", { action: input.action, err });
+  }
+}
+
 export async function recordAuthEvent(
   actorUserId: string,
   action: AuditAction,

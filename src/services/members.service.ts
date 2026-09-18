@@ -23,6 +23,7 @@ import { createInvite } from "@/services/invites.service";
 import { sendInviteEmail } from "@/lib/mailer";
 import { isAssignableClubRole, canManageTargetRole, roleLabelIt } from "@/lib/session";
 import { serializeScopeLocationIds } from "@/lib/location-scope";
+import { checkLimit } from "@/modules/core/entitlements/entitlements.service";
 
 type Fail = { ok: false; code: string; message: string };
 
@@ -136,6 +137,12 @@ export async function inviteMember(input: InviteMemberInput): Promise<InviteMemb
   const email = input.email.trim().toLowerCase();
   if (!email || !EMAIL_RE.test(email)) {
     return { ok: false, code: "VALIDATION_ERROR", message: "Email non valida" };
+  }
+  // TS-1.1 (G-02): limite utenti del piano (membri attivi del tenant).
+  const memberCount = (await userTenantsRepo.listMembersByTenant(input.tenantId)).length;
+  const usersLimit = await checkLimit(input.tenantId, "users.max", memberCount);
+  if (!usersLimit.ok) {
+    return { ok: false, code: usersLimit.code, message: "Limite di utenti del piano raggiunto" };
   }
   if (!isAssignableClubRole(input.role)) {
     return { ok: false, code: "VALIDATION_ERROR", message: "Ruolo non valido" };
@@ -373,6 +380,14 @@ export async function createPinOperator(
   }
   if (!PIN_RE.test(input.pin)) {
     return { ok: false, code: "VALIDATION_ERROR", message: "Il PIN deve avere 4-6 cifre" };
+  }
+  // TS-1.1 (G-02): limite operatori PIN del piano (membri con account pin).
+  const operatorCount = (await userTenantsRepo.listMembersByTenant(input.tenantId)).filter(
+    (m) => m.accountType === "pin"
+  ).length;
+  const staffLimit = await checkLimit(input.tenantId, "staff.max", operatorCount);
+  if (!staffLimit.ok) {
+    return { ok: false, code: staffLimit.code, message: "Limite di operatori del piano raggiunto" };
   }
   const resolvedScope = await resolveScopeForWrite(input.tenantId, input);
   if (!resolvedScope.ok) return resolvedScope;

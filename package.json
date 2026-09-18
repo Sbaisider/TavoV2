@@ -27,8 +27,8 @@
     "db:studio": "drizzle-kit studio",
     "wipe:discoteche": "tsx scripts/wipe-discoteche.ts",
     "test:integration": "vitest run --config vitest.config.mjs",
-    "test:e2e": "playwright test",
-    "test:e2e:ui": "playwright test --ui",
+    "test:e2e": "tsx scripts/run-e2e.ts",
+    "test:e2e:ui": "tsx scripts/run-e2e.ts --ui",
     "mobile:dev": "pnpm --filter mobile dev",
     "mobile:android": "pnpm --filter mobile android",
     "mobile:ios": "pnpm --filter mobile ios"

@@ -10,14 +10,14 @@ export async function createTenant(data: NewTenant) {
 export async function findBySlug(slug: string) {
   return db.query.tenants.findFirst({
     where: eq(tenants.slug, slug),
-    columns: { id: true, name: true, slug: true, type: true, createdAt: true },
+    columns: { id: true, name: true, slug: true, type: true, status: true, plan: true, createdAt: true },
   });
 }
 
 export async function findById(id: string) {
   return db.query.tenants.findFirst({
     where: eq(tenants.id, id),
-    columns: { id: true, name: true, slug: true, type: true, createdAt: true },
+    columns: { id: true, name: true, slug: true, type: true, status: true, plan: true, createdAt: true },
   });
 }
 

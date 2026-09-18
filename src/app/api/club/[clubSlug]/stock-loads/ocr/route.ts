@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { jsonSuccess, jsonErrorStructured } from "@/lib/api-response";
 import { getOrCreateRequestId } from "@/lib/request-id";
 import { requireFreshAuth } from "@/lib/auth-guards";
+import { requireFeature } from "@/modules/core/entitlements/entitlements.service";
 import { requireTenantRole } from "@/lib/rbac";
 import * as tenantsRepo from "@/repos/tenants.repo";
 import * as productsService from "@/services/products.service";
@@ -65,6 +66,15 @@ export async function POST(
         requestId
       ),
       { status: 403 }
+    );
+  }
+
+  // TS-1.1 (G-02): l'OCR delle bolle è una feature di piano (club.ocr_bolle).
+  const feature = await requireFeature(tenant.id, "club.ocr_bolle");
+  if (!feature.ok) {
+    return NextResponse.json(
+      jsonErrorStructured(feature.code, "L'OCR delle bolle non è incluso nel piano", requestId),
+      { status: feature.httpStatus }
     );
   }
 

@@ -13,7 +13,9 @@
 import type { TableReservation } from "@/db/schema";
 import { randomUUID } from "crypto";
 import { db } from "@/db";
-import { auditLog } from "@/db/schema";
+import { auditLog, tableReservations as schemaTableReservations } from "@/db/schema";
+import { and, eq, sql } from "drizzle-orm";
+import { checkLimit } from "@/modules/core/entitlements/entitlements.service";
 import { buildPaymentSummaryForLiveFromReservation } from "@/lib/reservation-live-display";
 import { getWorkingEventForTenant } from "@/lib/active-event";
 import * as eventTableLiveRepo from "@/repos/event-table-live.repo";
@@ -493,6 +495,32 @@ export async function createReservation(
   payload: CreateReservationPayload,
   actorUserId: string | null
 ): Promise<CreateReservationResult> {
+  // TS-1.1 (G-02): limite prenotazioni/mese del piano (mese corrente, createdAt).
+  const monthPrefix = new Date().toISOString().slice(0, 7);
+  const monthCount = (
+    db
+      .select({ id: schemaTableReservations.id })
+      .from(schemaTableReservations)
+      .where(
+        and(
+          eq(schemaTableReservations.tenantId, tenantId),
+          sql`${schemaTableReservations.createdAt} LIKE ${monthPrefix + "%"}`
+        )
+      )
+      .all() as { id: string }[]
+  ).length;
+  const limitCheck = await checkLimit(tenantId, "reservations.monthly_max", monthCount);
+  if (!limitCheck.ok) {
+    return {
+      ok: false,
+      code: limitCheck.code,
+      message:
+        limitCheck.code === "LIMIT_REACHED"
+          ? "Limite di prenotazioni del mese raggiunto per il piano"
+          : "Account sospeso",
+    };
+  }
+
   let eventId: string;
   let eventLocationId: string;
 

@@ -14,7 +14,7 @@ La strategia adottata è "value-first con fondamenta non rinviabili": il Club re
 | Fase | Nome | Stato | % | Inizio | Fine prevista | Note |
 |---|---|---|---|---|---|---|
 | TS-0 | Messa in sicurezza, rete di test, fonte di verità | In corso | 95% | 14/09/2026 | 02/10/2026 | TS-0.1..TS-0.4 completate e mergiate su main (PR #1, #5, #3, #4) il 17/09/2026; tag `club-v1.12.1` e hotfix rilasciato sull'istanza demo locale con revoca di tutte le sessioni; CI attiva e verde. Branch protection BLOCCATA dal piano GitHub Free su repo privato: serve GitHub Pro (~4$/mese) o repo pubblico — decisione di Omar. Resta anche la LOI del pilota (entro 02/10/2026) |
-| TS-1 | Core minimo nel monolite: entitlement, stato tenant, gateway in-process, confini | Non iniziata | 0% | 05/10/2026 | 30/10/2026 | Richiede la decisione sullo schema URL (05/10/2026); nessun cambio di URL |
+| TS-1 | Core minimo nel monolite: entitlement, stato tenant, gateway in-process, confini | In corso | 40% | 18/09/2026 | 30/10/2026 | Avviata in anticipo il 18/09/2026 (TS-0 chiusa in anticipo; resta solo la LOI). D-03 chiusa (ADR-002, opzione a). TS-1.1 completata sul branch `ts-1.1/entitlements` (PR in revisione); backfill applicato al DB demo |
 | TS-2 | AI Gateway v0 e Club pronto per il pilota | Non iniziata | 0% | 02/11/2026 | 20/11/2026 | Richiede la decisione sull'OCR con provider esterno (02/11/2026) |
 | TS-3 | PostgreSQL: data access async, schema pg con campi standard, ETL | Non iniziata | 0% | 23/11/2026 | 22/01/2027 | 7 settimane di lavoro effettivo; pausa natalizia 21/12/2026–01/01/2027; freeze delle feature Club |
 | TS-4 | Cloud UE e go-live pilota Tavo x Club | Non iniziata | 0% | 25/01/2027 | 19/02/2027 | Milestone M1: prima serata reale del pilota il 27/02/2027 |
@@ -643,9 +643,9 @@ Criteri di accettazione:
 
 Criteri di accettazione (l'enforcement su tutte le API arriva con il codemod di TS-1.2, quindi qui si verificano servizio, layout e i punti già collegati):
 
-- [ ] **(nuovo)** `src/test/integration/entitlements.integration.test.ts`: con il modulo `club` disattivato `requireModule('club')` restituisce `MODULE_NOT_ACTIVE` e il layout `src/app/app/club/[clubSlug]/layout.tsx` mostra la pagina "non incluso"; con tenant `suspended` il servizio restituisce `TENANT_SUSPENDED` e il layout mostra la pagina "account sospeso".
-- [ ] Con `locations.max` raggiunto, `POST /api/locations` risponde 409 `LIMIT_REACHED`.
-- [ ] `pnpm db:verify` conferma che ogni tenant club ha il modulo `club` attivo e le feature `club.floorplan` e `club.ocr_bolle` abilitate; le suite integration ed E2E esistenti restano verdi senza modifiche ai test.
+- [x] **(nuovo)** `src/test/integration/entitlements.integration.test.ts`: con il modulo `club` disattivato `requireModule('club')` restituisce `MODULE_NOT_ACTIVE` e il layout `src/app/app/club/[clubSlug]/layout.tsx` mostra la pagina "non incluso"; con tenant `suspended` il servizio restituisce `TENANT_SUSPENDED` e il layout mostra la pagina "account sospeso".
+- [x] Con `locations.max` raggiunto, `POST /api/locations` risponde 409 `LIMIT_REACHED`.
+- [x] `pnpm db:verify` conferma che ogni tenant club ha il modulo `club` attivo e le feature `club.floorplan` e `club.ocr_bolle` abilitate; le suite integration ed E2E esistenti restano verdi senza modifiche ai test.
 
 #### TS-1.2 — withTenantRoute e matrice di sicurezza
 
@@ -1668,7 +1668,7 @@ Le decisioni sono ordinate per scadenza. Quando una decisione viene presa si scr
 |---|---|---|---|---|---|
 | D-01 | Partire col pilota in stagione su SQLite prima di PostgreSQL? | (a) Go-live solo dopo PG (27/02/2027); (b) pilota assistito su host singolo SQLite + Litestream dopo TS-2 (dicembre 2026), un solo tenant, cutover in TS-3 | Go-live dopo PG, a meno che la LOI imponga una partenza a dicembre; in quel caso l'opzione (b), senza billing e con cutover in una finestra diurna. | 02/10/2026 | Aperta |
 | D-02 | Modello commerciale del pilota e strumento di fatturazione | (a) Canone pilot con fattura manuale SDI, poi Stripe; (b) pilota gratuito; (c) Stripe dal go-live | Canone pilot ridotto fatturato a mano tramite provider SDI dal 27/02/2027; Stripe Billing in TS-5.5. | 02/10/2026 | Aperta |
-| D-03 | Schema URL per tenant e modulo | (a) `/app/t/[tenantSlug]/<modulo>` + `/api/t/[tenantSlug]/<modulo>`; (b) `/app/<verticale>/[slug]`; (c) sottodominio per tenant | (a): il resolver di TS-1.2 va progettato così da subito, mentre gli URL si spostano in TS-6.1. | 05/10/2026 | Aperta |
+| D-03 | Schema URL per tenant e modulo | (a) `/app/t/[tenantSlug]/<modulo>` + `/api/t/[tenantSlug]/<modulo>`; (b) `/app/<verticale>/[slug]`; (c) sottodominio per tenant | (a): il resolver di TS-1.2 va progettato così da subito, mentre gli URL si spostano in TS-6.1. | 05/10/2026 | Chiusa 18/09/2026 — [ADR-002](adr/ADR-002-schema-url-tenant-modulo.md), opzione (a) |
 | D-04 | Aggiungere un secondo sviluppatore (assunzione o contractor)? | (a) Solo founder + AI; (b) secondo dev da novembre 2026; (c) secondo dev da aprile 2027 | Da novembre 2026 se il budget lo permette (TS-2 in parallelo a TS-3.1, circa −3 settimane); al più tardi da aprile 2027 per parallelizzare TS-6 e TS-9.1–9.2. | 30/10/2026 | Aperta |
 | D-05 | OCR dei DDT (dati riservati) su provider esterno prima dell'AI locale | (a) Sì, con opt-in, DPA e conferma umana; (b) no finché non c'è AI locale; (c) ibrido: Tesseract locale + LLM su testo anonimizzato | Sì, con opt-in per tenant (`allow_external_confidential`), DPA e no-training, informativa aggiornata e conferma umana; rivalutare in TS-9.4 con lo stesso eval set. | 02/11/2026 | Aperta |
 | D-06 | Provider cloud: hosting, PostgreSQL, storage, Redis | (a) PaaS a container UE + PG gestito (per esempio Neon o Supabase usato solo come PG) + R2; (b) Vercel + DB gestito; (c) IaaS gestito in proprio | (a): processo Node persistente per SSE e worker, PG gestito UE con PITR, R2; Redis gestito da TS-6.5. | 23/11/2026 | Aperta |

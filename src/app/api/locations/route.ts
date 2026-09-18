@@ -4,6 +4,7 @@ import { getOrCreateRequestId } from "@/lib/request-id";
 import { requireAuth } from "@/lib/auth";
 import { requireMembership, requireTenantRole } from "@/lib/rbac";
 import * as locationsRepo from "@/repos/locations.repo";
+import { checkLimit } from "@/modules/core/entitlements/entitlements.service";
 
 const ALLOWED_ROLES = ["owner", "admin", "manager"] as const;
 
@@ -88,6 +89,16 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(
       jsonErrorStructured("FORBIDDEN", "Solo owner, admin o manager possono creare sedi", requestId),
       { status: 403 }
+    );
+  }
+
+  // TS-1.1 (G-02): limite di piano sulle sedi. Assente/null = illimitato.
+  const currentLocations = await locationsRepo.listByTenantId(tenantId);
+  const limitCheck = await checkLimit(tenantId, "locations.max", currentLocations.length);
+  if (!limitCheck.ok) {
+    return NextResponse.json(
+      jsonErrorStructured(limitCheck.code, "Limite di sedi del piano raggiunto", requestId),
+      { status: limitCheck.httpStatus }
     );
   }
 

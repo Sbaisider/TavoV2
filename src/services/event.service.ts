@@ -1,7 +1,9 @@
 import { randomUUID } from "crypto";
 import { sqliteDb } from "@/db";
 import * as formatsRepo from "@/repos/formats.repo";
+import * as eventsRepo from "@/repos/events.repo";
 import type { InsertEvent } from "@/repos/events.repo";
+import { checkLimit } from "@/modules/core/entitlements/entitlements.service";
 import { EVENT_RULES, dayKeyRome } from "@/lib/events/rules";
 import { createNotification } from "@/services/notifications.service";
 
@@ -72,6 +74,10 @@ export const ERROR_CODES = {
   /** Regola Tavò discoteche: una sola serata per club per giorno (vedi rules.ts). */
   EVENT_DAY_TAKEN: "EVENT_DAY_TAKEN",
   VALIDATION_ERROR: "VALIDATION_ERROR",
+  /** TS-1.1: limite events.monthly_max del piano raggiunto (409). */
+  LIMIT_REACHED: "LIMIT_REACHED",
+  /** TS-1.1: tenant sospeso o cancellato (423). */
+  TENANT_SUSPENDED: "TENANT_SUSPENDED",
 } as const;
 
 export type TransitionError = {
@@ -177,6 +183,20 @@ export async function createEvent(
     if (format.tenantId !== payload.tenantId) {
       return { ok: false, code: ERROR_CODES.VALIDATION_ERROR, error: "Format non appartiene a questo club" };
     }
+  }
+
+  // TS-1.1 (G-02): limite serate/mese del piano, sul mese della data della serata.
+  const monthKey = payload.dateStart.slice(0, 7);
+  const eventsInMonth = (await eventsRepo.listByTenantId(payload.tenantId)).filter(
+    (e) => e.dateStart.slice(0, 7) === monthKey && e.status !== "cancelled"
+  ).length;
+  const limitCheck = await checkLimit(payload.tenantId, "events.monthly_max", eventsInMonth);
+  if (!limitCheck.ok) {
+    const message =
+      limitCheck.code === "LIMIT_REACHED"
+        ? "Limite di serate del mese raggiunto per il piano"
+        : "Account sospeso";
+    return { ok: false, code: limitCheck.code as (typeof ERROR_CODES)[keyof typeof ERROR_CODES], error: message };
   }
 
   const id = randomUUID();

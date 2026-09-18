@@ -50,7 +50,16 @@ export default async function globalSetup(): Promise<void> {
       .prepare(
         "INSERT INTO tenants (id, name, slug, type, status, plan, created_at) VALUES (?,?,?,?,?,?,?)"
       )
-      .run(tid, "Smoke Club", "smoke-club", "club", "active", "test", now);
+      .run(tid, "Smoke Club", "smoke-club", "club", "active", "pilot", now);
+    // TS-1.1: il tenant di test nasce entitled (piano pilot + moduli attivi),
+    // altrimenti il gate requireModule('club') del layout bloccherebbe gli E2E.
+    for (const moduleKey of ["core", "club"]) {
+      sqlite
+        .prepare(
+          "INSERT INTO tenant_modules (id, tenant_id, module_key, status, activated_at, source, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)"
+        )
+        .run(crypto.randomUUID(), tid, moduleKey, "active", now, "manual", now, now);
+    }
     sqlite
       .prepare(
         "INSERT INTO locations (id, tenant_id, name, slug, timezone, is_active, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)"

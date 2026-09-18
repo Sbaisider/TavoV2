@@ -82,7 +82,13 @@ export function statusForServiceCode(code: string): number {
     case "ALREADY_MEMBER":
     case "INVITE_EXISTS":
     case "LAST_OWNER":
+    case "LIMIT_REACHED":
       return 409;
+    case "MODULE_NOT_ACTIVE":
+    case "FEATURE_NOT_INCLUDED":
+      return 403;
+    case "TENANT_SUSPENDED":
+      return 423;
     default:
       return 400;
   }

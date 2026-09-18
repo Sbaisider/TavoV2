@@ -76,7 +76,15 @@ export const tenants = sqliteTable("tenants", {
   name: text("name").notNull(),
   slug: text("slug").notNull().unique().default(""),
   type: text("type", { enum: ["club", "personal"] }).notNull().default("club"),
-  status: text("status", { enum: ["active", "suspended"] }).notNull(),
+  /**
+   * Ciclo di vita del tenant (TS-1.1). Esteso oltre active/suspended a livello
+   * applicativo (la colonna SQLite non ha CHECK): trial → active → past_due →
+   * suspended → cancelled. suspended = 423 TENANT_SUSPENDED su tutte le API.
+   */
+  status: text("status", {
+    enum: ["trial", "active", "past_due", "suspended", "cancelled"],
+  }).notNull(),
+  /** Riferimento logico a plans.code (da TS-1.1; FK applicativa, non fisica). */
   plan: text("plan").notNull(),
   createdAt: text("created_at").notNull(),
 });
@@ -1462,3 +1470,140 @@ export const analyticsSavedViews = sqliteTable(
 
 export type AnalyticsSavedView = typeof analyticsSavedViews.$inferSelect;
 export type NewAnalyticsSavedView = typeof analyticsSavedViews.$inferInsert;
+
+// --- Entitlement: piani, moduli e feature per tenant (TS-1.1, migration 0001) ---
+//
+// Regola commerciale e tecnica: modulo non venduto = modulo inaccessibile.
+// `plans`/`plan_modules`/`plan_features` sono dati di piattaforma (nessun
+// tenant_id); `tenant_modules` e `tenant_feature_overrides` sono dati di tenant
+// con tenant_id come prima colonna degli indici (G-09/P-01). Tutte nascono con
+// i campi standard; created_by/updated_by si valorizzeranno dal contesto della
+// richiesta (AsyncLocalStorage, TS-1.2) — fino ad allora restano null.
+// `source` vale sempre 'manual' finché non esiste il billing (TS-5.5).
+
+export const plans = sqliteTable(
+  "plans",
+  {
+    id: text("id").primaryKey(),
+    /** Codice logico referenziato da tenants.plan (es. "pilot"). */
+    code: text("code").notNull(),
+    name: text("name").notNull(),
+    active: integer("active", { mode: "boolean" }).notNull().default(true),
+    createdAt: text("created_at").notNull(),
+    updatedAt: text("updated_at").notNull(),
+    createdBy: text("created_by").references(() => users.id),
+    updatedBy: text("updated_by").references(() => users.id),
+    deletedAt: text("deleted_at"),
+  },
+  (table) => ({
+    codeUdx: uniqueIndex("plans_code_udx").on(table.code),
+  })
+);
+
+export const planModules = sqliteTable(
+  "plan_modules",
+  {
+    id: text("id").primaryKey(),
+    planId: text("plan_id")
+      .notNull()
+      .references(() => plans.id, { onDelete: "cascade" }),
+    /** Chiave modulo dal registro tipizzato (core, club, restaurant, hotel). */
+    moduleKey: text("module_key").notNull(),
+    createdAt: text("created_at").notNull(),
+    updatedAt: text("updated_at").notNull(),
+    createdBy: text("created_by").references(() => users.id),
+    updatedBy: text("updated_by").references(() => users.id),
+    deletedAt: text("deleted_at"),
+  },
+  (table) => ({
+    planModuleUdx: uniqueIndex("plan_modules_plan_module_udx").on(table.planId, table.moduleKey),
+  })
+);
+
+export const planFeatures = sqliteTable(
+  "plan_features",
+  {
+    id: text("id").primaryKey(),
+    planId: text("plan_id")
+      .notNull()
+      .references(() => plans.id, { onDelete: "cascade" }),
+    /** Chiave feature o limite dal registro (club.floorplan, users.max, …). */
+    featureKey: text("feature_key").notNull(),
+    enabled: integer("enabled", { mode: "boolean" }).notNull().default(true),
+    /** Valore del limite per le chiavi LIMITS; null = illimitato. */
+    limitValue: integer("limit_value"),
+    createdAt: text("created_at").notNull(),
+    updatedAt: text("updated_at").notNull(),
+    createdBy: text("created_by").references(() => users.id),
+    updatedBy: text("updated_by").references(() => users.id),
+    deletedAt: text("deleted_at"),
+  },
+  (table) => ({
+    planFeatureUdx: uniqueIndex("plan_features_plan_feature_udx").on(table.planId, table.featureKey),
+  })
+);
+
+export const tenantModules = sqliteTable(
+  "tenant_modules",
+  {
+    id: text("id").primaryKey(),
+    tenantId: text("tenant_id")
+      .notNull()
+      .references(() => tenants.id, { onDelete: "cascade" }),
+    moduleKey: text("module_key").notNull(),
+    status: text("status", { enum: ["active", "trial", "suspended", "disabled"] })
+      .notNull()
+      .default("active"),
+    activatedAt: text("activated_at"),
+    expiresAt: text("expires_at"),
+    /** Origine dell'attivazione: 'manual' fino al billing (TS-5.5). */
+    source: text("source").notNull().default("manual"),
+    createdAt: text("created_at").notNull(),
+    updatedAt: text("updated_at").notNull(),
+    createdBy: text("created_by").references(() => users.id),
+    updatedBy: text("updated_by").references(() => users.id),
+    deletedAt: text("deleted_at"),
+  },
+  (table) => ({
+    tenantModuleUdx: uniqueIndex("tenant_modules_tenant_module_udx").on(
+      table.tenantId,
+      table.moduleKey
+    ),
+    tenantIdx: index("tenant_modules_tenant_idx").on(table.tenantId),
+  })
+);
+
+export const tenantFeatureOverrides = sqliteTable(
+  "tenant_feature_overrides",
+  {
+    id: text("id").primaryKey(),
+    tenantId: text("tenant_id")
+      .notNull()
+      .references(() => tenants.id, { onDelete: "cascade" }),
+    featureKey: text("feature_key").notNull(),
+    /** Override del flag; null = non tocca enabled del piano. */
+    enabled: integer("enabled", { mode: "boolean" }),
+    /** Override del limite; null = non tocca il limite del piano. */
+    limitValue: integer("limit_value"),
+    reason: text("reason"),
+    expiresAt: text("expires_at"),
+    createdAt: text("created_at").notNull(),
+    updatedAt: text("updated_at").notNull(),
+    createdBy: text("created_by").references(() => users.id),
+    updatedBy: text("updated_by").references(() => users.id),
+    deletedAt: text("deleted_at"),
+  },
+  (table) => ({
+    tenantFeatureUdx: uniqueIndex("tenant_feature_overrides_tenant_feature_udx").on(
+      table.tenantId,
+      table.featureKey
+    ),
+    tenantIdx: index("tenant_feature_overrides_tenant_idx").on(table.tenantId),
+  })
+);
+
+export type Plan = typeof plans.$inferSelect;
+export type PlanModule = typeof planModules.$inferSelect;
+export type PlanFeature = typeof planFeatures.$inferSelect;
+export type TenantModule = typeof tenantModules.$inferSelect;
+export type TenantFeatureOverride = typeof tenantFeatureOverrides.$inferSelect;

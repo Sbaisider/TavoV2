@@ -63,6 +63,11 @@ export default async function AppHubPage() {
   return (
     <main className={styles.page}>
       <AmbientBackground />
+      {session.pa === true ? (
+        <Link href="/app/admin" className={styles.adminPill}>
+          Console piattaforma →
+        </Link>
+      ) : null}
       <section className={styles.splitHero} aria-label="Scegli dove andare">
         {/* ============== Sinistra: Customer Area ============== */}
         <div className={styles.splitArea} data-variant="personal">

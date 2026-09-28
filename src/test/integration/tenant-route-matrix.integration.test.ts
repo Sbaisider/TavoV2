@@ -103,6 +103,165 @@ const CONVERTED: ConvertedRoute[] = [
     load: () => import("@/app/api/club/[clubSlug]/event-orders/[orderId]/zone/route"),
   },
   { rel: "pr-checkin", load: () => import("@/app/api/club/[clubSlug]/pr-checkin/route") },
+  // ONDATA 3 — magazzino e menu.
+  { rel: "menus", load: () => import("@/app/api/club/[clubSlug]/menus/route") },
+  { rel: "menus/[menuId]", load: () => import("@/app/api/club/[clubSlug]/menus/[menuId]/route") },
+  {
+    rel: "menus/[menuId]/activate",
+    load: () => import("@/app/api/club/[clubSlug]/menus/[menuId]/activate/route"),
+  },
+  {
+    rel: "menus/[menuId]/items",
+    load: () => import("@/app/api/club/[clubSlug]/menus/[menuId]/items/route"),
+  },
+  {
+    rel: "menus/[menuId]/items/[itemId]",
+    load: () => import("@/app/api/club/[clubSlug]/menus/[menuId]/items/[itemId]/route"),
+  },
+  {
+    rel: "menus/[menuId]/items/batch-price",
+    load: () => import("@/app/api/club/[clubSlug]/menus/[menuId]/items/batch-price/route"),
+  },
+  {
+    rel: "menus/[menuId]/items/reorder",
+    load: () => import("@/app/api/club/[clubSlug]/menus/[menuId]/items/reorder/route"),
+  },
+  { rel: "products", load: () => import("@/app/api/club/[clubSlug]/products/route") },
+  {
+    rel: "products/[productId]",
+    load: () => import("@/app/api/club/[clubSlug]/products/[productId]/route"),
+  },
+  {
+    rel: "products/[productId]/archive",
+    load: () => import("@/app/api/club/[clubSlug]/products/[productId]/archive/route"),
+  },
+  {
+    rel: "products/[productId]/image",
+    load: () => import("@/app/api/club/[clubSlug]/products/[productId]/image/route"),
+  },
+  {
+    rel: "products/[productId]/restore",
+    load: () => import("@/app/api/club/[clubSlug]/products/[productId]/restore/route"),
+  },
+  {
+    rel: "product-categories",
+    load: () => import("@/app/api/club/[clubSlug]/product-categories/route"),
+  },
+  {
+    rel: "product-categories/[id]",
+    load: () => import("@/app/api/club/[clubSlug]/product-categories/[id]/route"),
+  },
+  { rel: "product-volumes", load: () => import("@/app/api/club/[clubSlug]/product-volumes/route") },
+  {
+    rel: "product-volumes/[id]",
+    load: () => import("@/app/api/club/[clubSlug]/product-volumes/[id]/route"),
+  },
+  { rel: "warehouse-main", load: () => import("@/app/api/club/[clubSlug]/warehouse-main/route") },
+  {
+    rel: "warehouse-movements",
+    load: () => import("@/app/api/club/[clubSlug]/warehouse-movements/route"),
+  },
+  {
+    rel: "warehouse-reports/consumption",
+    load: () => import("@/app/api/club/[clubSlug]/warehouse-reports/consumption/route"),
+  },
+  {
+    rel: "warehouse-reports/inventory-value",
+    load: () => import("@/app/api/club/[clubSlug]/warehouse-reports/inventory-value/route"),
+  },
+  {
+    rel: "warehouse-reports/slow-movers",
+    load: () => import("@/app/api/club/[clubSlug]/warehouse-reports/slow-movers/route"),
+  },
+  { rel: "warehouse-stock", load: () => import("@/app/api/club/[clubSlug]/warehouse-stock/route") },
+  {
+    rel: "warehouse-stock/adjust",
+    load: () => import("@/app/api/club/[clubSlug]/warehouse-stock/adjust/route"),
+  },
+  {
+    rel: "warehouse-stock/alerts",
+    load: () => import("@/app/api/club/[clubSlug]/warehouse-stock/alerts/route"),
+  },
+  {
+    rel: "warehouse-stock/transfer",
+    load: () => import("@/app/api/club/[clubSlug]/warehouse-stock/transfer/route"),
+  },
+  { rel: "warehouse-zones", load: () => import("@/app/api/club/[clubSlug]/warehouse-zones/route") },
+  {
+    rel: "warehouse-zones/[zoneId]",
+    load: () => import("@/app/api/club/[clubSlug]/warehouse-zones/[zoneId]/route"),
+  },
+  {
+    rel: "warehouse-zones/[zoneId]/stock/[productId]",
+    load: () => import("@/app/api/club/[clubSlug]/warehouse-zones/[zoneId]/stock/[productId]/route"),
+  },
+  {
+    rel: "warehouse-zones/[zoneId]/transfer",
+    load: () => import("@/app/api/club/[clubSlug]/warehouse-zones/[zoneId]/transfer/route"),
+  },
+  { rel: "stock-loads", load: () => import("@/app/api/club/[clubSlug]/stock-loads/route") },
+  {
+    rel: "stock-loads/[loadId]",
+    load: () => import("@/app/api/club/[clubSlug]/stock-loads/[loadId]/route"),
+  },
+  { rel: "stock-loads/ocr", load: () => import("@/app/api/club/[clubSlug]/stock-loads/ocr/route") },
+  // ONDATA 4 — team, analytics, finanza, piantine.
+  {
+    rel: "analytics/saved-views",
+    load: () => import("@/app/api/club/[clubSlug]/analytics/saved-views/route"),
+  },
+  {
+    rel: "analytics/saved-views/[viewId]",
+    load: () => import("@/app/api/club/[clubSlug]/analytics/saved-views/[viewId]/route"),
+  },
+  { rel: "audit-log", load: () => import("@/app/api/club/[clubSlug]/audit-log/route") },
+  { rel: "devices", load: () => import("@/app/api/club/[clubSlug]/devices/route") },
+  {
+    rel: "devices/[deviceId]/revoke",
+    load: () => import("@/app/api/club/[clubSlug]/devices/[deviceId]/revoke/route"),
+  },
+  { rel: "event-analytics", load: () => import("@/app/api/club/[clubSlug]/event-analytics/route") },
+  { rel: "event-payments", load: () => import("@/app/api/club/[clubSlug]/event-payments/route") },
+  { rel: "event-revenue", load: () => import("@/app/api/club/[clubSlug]/event-revenue/route") },
+  {
+    rel: "floorplan-request",
+    load: () => import("@/app/api/club/[clubSlug]/floorplan-request/route"),
+  },
+  {
+    rel: "floorplan-requests",
+    load: () => import("@/app/api/club/[clubSlug]/floorplan-requests/route"),
+  },
+  { rel: "floorplans", load: () => import("@/app/api/club/[clubSlug]/floorplans/route") },
+  // ECCEZIONE DOCUMENTATA: floorplans/[id]/duplicate è platform-admin-only
+  // (requireAdmin via claim pa, nessuna membership sul tenant) — withTenantRoute
+  // non è applicabile; la route va spostata sotto /api/admin in TS-2.3.
+  {
+    rel: "invites/[inviteId]/revoke",
+    load: () => import("@/app/api/club/[clubSlug]/invites/[inviteId]/revoke/route"),
+  },
+  { rel: "members", load: () => import("@/app/api/club/[clubSlug]/members/route") },
+  {
+    rel: "members/[userId]/revoke",
+    load: () => import("@/app/api/club/[clubSlug]/members/[userId]/revoke/route"),
+  },
+  {
+    rel: "members/[userId]/role",
+    load: () => import("@/app/api/club/[clubSlug]/members/[userId]/role/route"),
+  },
+  { rel: "operators", load: () => import("@/app/api/club/[clubSlug]/operators/route") },
+  {
+    rel: "operators/[userId]/pin",
+    load: () => import("@/app/api/club/[clubSlug]/operators/[userId]/pin/route"),
+  },
+  {
+    rel: "operators/[userId]/revoke",
+    load: () => import("@/app/api/club/[clubSlug]/operators/[userId]/revoke/route"),
+  },
+  { rel: "pr-lists", load: () => import("@/app/api/club/[clubSlug]/pr-lists/route") },
+  {
+    rel: "pr-lists/[listId]/entries",
+    load: () => import("@/app/api/club/[clubSlug]/pr-lists/[listId]/entries/route"),
+  },
 ];
 
 const HTTP_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;

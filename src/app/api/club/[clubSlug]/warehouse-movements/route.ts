@@ -1,9 +1,6 @@
-import { NextRequest, NextResponse } from "next/server";
-import { jsonSuccess, jsonErrorStructured } from "@/lib/api-response";
-import { getOrCreateRequestId } from "@/lib/request-id";
-import { requireFreshAuth } from "@/lib/auth-guards";
-import { requireMembership } from "@/lib/rbac";
-import * as tenantsRepo from "@/repos/tenants.repo";
+import { NextResponse } from "next/server";
+import { jsonSuccess } from "@/lib/api-response";
+import { withTenantRoute } from "@/modules/core/tenancy/with-tenant-route";
 import * as stockMovementsService from "@/services/stock-movements.service";
 import type { StockMovementType } from "@/db/schema";
 
@@ -22,39 +19,9 @@ import type { StockMovementType } from "@/db/schema";
  *
  * Lettura aperta a qualsiasi membro del tenant (read-only).
  */
-export async function GET(
-  request: NextRequest,
-  { params }: { params: Promise<{ clubSlug: string }> }
-) {
-  const { clubSlug } = await params;
-  const requestId = getOrCreateRequestId(request.headers);
-
-  const auth = await requireFreshAuth(request);
-  if (!auth.session) {
-    return NextResponse.json(
-      jsonErrorStructured("UNAUTHORIZED", "Sessione richiesta", requestId),
-      { status: 401 }
-    );
-  }
-
-  const tenant = await tenantsRepo.findBySlug(clubSlug);
-  if (!tenant) {
-    return NextResponse.json(
-      jsonErrorStructured("NOT_FOUND", "Club non trovato", requestId),
-      { status: 404 }
-    );
-  }
-
-  const ctx = await requireMembership(tenant.id, auth.session);
-  if (!ctx) {
-    return NextResponse.json(
-      jsonErrorStructured("FORBIDDEN", "Accesso al club negato", requestId),
-      { status: 403 }
-    );
-  }
-
+export const GET = withTenantRoute<{ clubSlug: string }>({}, async (request, ctx) => {
   const sp = request.nextUrl.searchParams;
-  const movements = await stockMovementsService.listMovements(tenant.id, {
+  const movements = await stockMovementsService.listMovements(ctx.tenant.id, {
     productId: sp.get("productId") ?? undefined,
     zoneId: sp.get("zoneId") ?? undefined,
     type: (sp.get("type") as StockMovementType | null) ?? undefined,
@@ -62,5 +29,5 @@ export async function GET(
     dateTo: sp.get("dateTo") ?? undefined,
   });
 
-  return NextResponse.json(jsonSuccess(movements, requestId));
-}
+  return NextResponse.json(jsonSuccess(movements, ctx.requestId));
+});

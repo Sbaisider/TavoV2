@@ -1,9 +1,6 @@
-import { NextRequest, NextResponse } from "next/server";
-import { jsonSuccess, jsonErrorStructured } from "@/lib/api-response";
-import { getOrCreateRequestId } from "@/lib/request-id";
-import { requireFreshAuth } from "@/lib/auth-guards";
-import { requireMembership } from "@/lib/rbac";
-import * as tenantsRepo from "@/repos/tenants.repo";
+import { NextResponse } from "next/server";
+import { jsonSuccess } from "@/lib/api-response";
+import { withTenantRoute } from "@/modules/core/tenancy/with-tenant-route";
 import * as warehouseService from "@/services/warehouse.service";
 
 /**
@@ -21,42 +18,12 @@ import * as warehouseService from "@/services/warehouse.service";
  * Query param opzionale ?countOnly=1 → ritorna `{ count: number }` invece della
  * lista. Usato dal badge contatore nella sidebar Magazzino.
  */
-export async function GET(
-  request: NextRequest,
-  { params }: { params: Promise<{ clubSlug: string }> }
-) {
-  const { clubSlug } = await params;
-  const requestId = getOrCreateRequestId(request.headers);
-
-  const auth = await requireFreshAuth(request);
-  if (!auth.session) {
-    return NextResponse.json(
-      jsonErrorStructured("UNAUTHORIZED", "Sessione richiesta", requestId),
-      { status: 401 }
-    );
-  }
-
-  const tenant = await tenantsRepo.findBySlug(clubSlug);
-  if (!tenant) {
-    return NextResponse.json(
-      jsonErrorStructured("NOT_FOUND", "Club non trovato", requestId),
-      { status: 404 }
-    );
-  }
-
-  const ctx = await requireMembership(tenant.id, auth.session);
-  if (!ctx) {
-    return NextResponse.json(
-      jsonErrorStructured("FORBIDDEN", "Accesso al club negato", requestId),
-      { status: 403 }
-    );
-  }
-
+export const GET = withTenantRoute<{ clubSlug: string }>({}, async (request, ctx) => {
   if (request.nextUrl.searchParams.get("countOnly") === "1") {
-    const count = await warehouseService.countAlerts(tenant.id);
-    return NextResponse.json(jsonSuccess({ count }, requestId));
+    const count = await warehouseService.countAlerts(ctx.tenant.id);
+    return NextResponse.json(jsonSuccess({ count }, ctx.requestId));
   }
 
-  const alerts = await warehouseService.listAlerts(tenant.id);
-  return NextResponse.json(jsonSuccess(alerts, requestId));
-}
+  const alerts = await warehouseService.listAlerts(ctx.tenant.id);
+  return NextResponse.json(jsonSuccess(alerts, ctx.requestId));
+});

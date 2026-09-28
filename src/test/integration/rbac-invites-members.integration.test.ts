@@ -42,6 +42,19 @@ async function seedTenant(): Promise<{ tenantId: string; slug: string }> {
     plan: "test",
     createdAt: nowIso(),
   });
+  // TS-1.2: withTenantRoute richiede il modulo club attivo.
+  await db.insert(schema.tenantModules).values(
+    ["core", "club"].map((moduleKey) => ({
+      id: crypto.randomUUID(),
+      tenantId,
+      moduleKey,
+      status: "active" as const,
+      activatedAt: nowIso(),
+      source: "manual",
+      createdAt: nowIso(),
+      updatedAt: nowIso(),
+    }))
+  );
   return { tenantId, slug };
 }
 

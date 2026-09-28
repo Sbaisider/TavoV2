@@ -340,16 +340,16 @@ describe("SC6 — member location-scope enforcement", () => {
     const s = await setup();
     const path = `/api/events?tenantId=${encodeURIComponent(s.fx.tenantId)}`;
 
-    const resB = await eventsListGET(getReq(path, s.cookieLimitedB));
+    const resB = await eventsListGET(getReq(path, s.cookieLimitedB), { params: Promise.resolve({}) });
     const jsonB = (await resB.json()) as { ok: boolean; data: Array<{ id: string }> };
     expect(jsonB.ok).toBe(true);
     expect(jsonB.data.some((e) => e.id === s.fx.eventOpenId)).toBe(false);
 
-    const resA = await eventsListGET(getReq(path, s.cookieLimitedA));
+    const resA = await eventsListGET(getReq(path, s.cookieLimitedA), { params: Promise.resolve({}) });
     const jsonA = (await resA.json()) as { data: Array<{ id: string }> };
     expect(jsonA.data.some((e) => e.id === s.fx.eventOpenId)).toBe(true);
 
-    const resOwner = await eventsListGET(getReq(path, s.cookieOwner));
+    const resOwner = await eventsListGET(getReq(path, s.cookieOwner), { params: Promise.resolve({}) });
     const jsonOwner = (await resOwner.json()) as { data: Array<{ id: string }> };
     expect(jsonOwner.data.some((e) => e.id === s.fx.eventOpenId)).toBe(true);
   });

@@ -16,4 +16,4 @@ handler invocato direttamente (vedi `scripts/bench-live-tables.ts`).
 | Data | Commit | Fase | p50 | p95 | p99 | media | max |
 |---|---|---|---|---|---|---|---|
 | 2026-09-28 | pre-codemod (main `1428fe5`) | **Baseline** | 5,684 ms | **11,166 ms** | 16,142 ms | 6,557 ms | 28,772 ms |
-| — | — | Dopo ondata 4 (da misurare) | — | ≤ 26,166 ms | — | — | — |
+| 2026-09-28 | dopo ondata 5 (88/89 route su withTenantRoute) | **Finale** | 5,816 ms | **7,286 ms** (−3,88 vs baseline, budget ≤ 26,166) | 7,890 ms | 5,995 ms | 11,213 ms |

@@ -27,10 +27,19 @@ import { createSessionToken, getCookieName } from "@/lib/auth";
 /* ------------------------------------------------------------------ config */
 
 type ConvertedRoute = {
-  /** Percorso relativo a src/app/api/club/[clubSlug]/ senza /route.ts. */
+  /**
+   * Percorso relativo a src/app/api/club/[clubSlug]/ senza /route.ts —
+   * oppure, per le route "flat" (gruppo tenantId), relativo a src/app/api/.
+   */
   rel: string;
   /** Modulo per l'import dinamico (letterale, risolto dall'alias @/). */
   load: () => Promise<Record<string, unknown>>;
+  /**
+   * Route fuori da /api/club: il tenant arriva da query o body per metodo
+   * (le route con tenantFrom "resolver" non stanno nella matrice universale:
+   * servono risorse seminate, coperte dai loro test dedicati).
+   */
+  flat?: { methods: Record<string, "query" | "body"> };
 };
 
 // ONDATA 1 — live e stream.
@@ -262,6 +271,19 @@ const CONVERTED: ConvertedRoute[] = [
     rel: "pr-lists/[listId]/entries",
     load: () => import("@/app/api/club/[clubSlug]/pr-lists/[listId]/entries/route"),
   },
+  // ONDATA 5 — route "flat" con tenantId in query/body (S6). I metodi con
+  // tenantFrom "resolver" (tenant dalla risorsa) non stanno nella matrice
+  // universale: servono risorse seminate, coperte dai test dedicati.
+  { rel: "events", load: () => import("@/app/api/events/route"), flat: { methods: { GET: "query", POST: "body" } } },
+  { rel: "formats", load: () => import("@/app/api/formats/route"), flat: { methods: { GET: "query", POST: "body" } } },
+  { rel: "locations", load: () => import("@/app/api/locations/route"), flat: { methods: { GET: "query", POST: "body" } } },
+  { rel: "tables", load: () => import("@/app/api/tables/route"), flat: { methods: { POST: "body" } } },
+  { rel: "floorplans", load: () => import("@/app/api/floorplans/route"), flat: { methods: { POST: "body" } } },
+  {
+    rel: "floorplan-requests",
+    load: () => import("@/app/api/floorplan-requests/route"),
+    flat: { methods: { GET: "query", POST: "body" } },
+  },
 ];
 
 const HTTP_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
@@ -270,7 +292,7 @@ const HTTP_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
 
 const now = () => new Date().toISOString();
 
-type SeededTenant = { slug: string; cookie: string };
+type SeededTenant = { slug: string; tenantId: string; cookie: string };
 
 async function seedTenantWithMember(opts: {
   status?: "active" | "suspended";
@@ -325,7 +347,7 @@ async function seedTenantWithMember(opts: {
     role: "owner",
     via: "password",
   });
-  return { slug, cookie: `${getCookieName()}=${encodeURIComponent(token)}` };
+  return { slug, tenantId, cookie: `${getCookieName()}=${encodeURIComponent(token)}` };
 }
 
 let clubA: SeededTenant; // attivo, moduli ok — bersaglio del caso "altro tenant"
@@ -369,15 +391,45 @@ type Handler = (
 
 async function invoke(
   handler: Handler,
-  rel: string,
+  route: ConvertedRoute,
   method: string,
-  clubSlug: string,
+  target: SeededTenant,
   cookie?: string
 ): Promise<Response> {
-  const params = buildParams(rel, clubSlug);
   const headers = new Headers();
   if (cookie) headers.set("cookie", cookie);
-  const req = new NextRequest(buildUrl(rel, params), { method, headers });
+
+  if (route.flat) {
+    const from = route.flat.methods[method];
+    const params: Record<string, string> = {};
+    const pathPart = route.rel
+      .split("/")
+      .map((s) => {
+        const m = s.match(/^\[(.+)\]$/);
+        if (!m) return s;
+        params[m[1]] = crypto.randomUUID();
+        return params[m[1]];
+      })
+      .join("/");
+    const url =
+      from === "query"
+        ? `http://localhost/api/${pathPart}?tenantId=${target.tenantId}`
+        : `http://localhost/api/${pathPart}`;
+    if (from === "body") {
+      headers.set("content-type", "application/json");
+      const req = new NextRequest(url, {
+        method,
+        headers,
+        body: JSON.stringify({ tenantId: target.tenantId }),
+      });
+      return handler(req, { params: Promise.resolve(params) });
+    }
+    const req = new NextRequest(url, { method, headers });
+    return handler(req, { params: Promise.resolve(params) });
+  }
+
+  const params = buildParams(route.rel, target.slug);
+  const req = new NextRequest(buildUrl(route.rel, params), { method, headers });
   return handler(req, { params: Promise.resolve(params) });
 }
 
@@ -412,24 +464,21 @@ describe("Matrice route tenant (TS-1.2)", () => {
           const mod = await route.load();
           const handler = mod[method] as Handler | undefined;
           if (!handler) return; // metodo non esposto da questa route
+          if (route.flat && !route.flat.methods[method]) return;
 
+          await expectDenied(await invoke(handler, route, method, clubA), 401, "UNAUTHORIZED");
           await expectDenied(
-            await invoke(handler, route.rel, method, clubA.slug),
-            401,
-            "UNAUTHORIZED"
-          );
-          await expectDenied(
-            await invoke(handler, route.rel, method, clubA.slug, clubB.cookie),
+            await invoke(handler, route, method, clubA, clubB.cookie),
             403,
             "FORBIDDEN"
           );
           await expectDenied(
-            await invoke(handler, route.rel, method, clubC.slug, clubC.cookie),
+            await invoke(handler, route, method, clubC, clubC.cookie),
             403,
             "MODULE_NOT_ACTIVE"
           );
           await expectDenied(
-            await invoke(handler, route.rel, method, clubD.slug, clubD.cookie),
+            await invoke(handler, route, method, clubD, clubD.cookie),
             423,
             "TENANT_SUSPENDED"
           );
@@ -439,7 +488,7 @@ describe("Matrice route tenant (TS-1.2)", () => {
   }
 
   it("la lista CONVERTED non contiene duplicati", () => {
-    const rels = CONVERTED.map((r) => r.rel);
-    expect(new Set(rels).size).toBe(rels.length);
+    const keys = CONVERTED.map((r) => `${r.flat ? "flat:" : "club:"}${r.rel}`);
+    expect(new Set(keys).size).toBe(keys.length);
   });
 });

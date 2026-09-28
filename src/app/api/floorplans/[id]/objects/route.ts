@@ -3,7 +3,7 @@ import { jsonSuccess, jsonErrorStructured } from "@/lib/api-response";
 import { getOrCreateRequestId } from "@/lib/request-id";
 import { requireFreshAuth } from "@/lib/auth-guards";
 import { requireAdmin } from "@/lib/admin-guard";
-import { requireMembership } from "@/lib/rbac";
+import { withTenantRoute } from "@/modules/core/tenancy/with-tenant-route";
 import * as floorplansRepo from "@/repos/floorplans.repo";
 import * as floorplanObjectsRepo from "@/repos/floorplan-objects.repo";
 import { syncOperationalTablesFromAssignedLayout } from "@/services/floorplan-materialization.service";
@@ -12,38 +12,26 @@ import { purgeStaleEventTableLiveRowsForTenant } from "@/services/event-table-li
 type Params = { params: Promise<{ id: string }> };
 
 /** GET /api/floorplans/:id/objects — list objects for a floorplan (any member can view). */
-export async function GET(request: NextRequest, { params }: Params) {
-  const requestId = getOrCreateRequestId(request.headers);
-  const auth = await requireFreshAuth(request);
-  if (!auth.session) {
-    return NextResponse.json(
-      jsonErrorStructured("UNAUTHORIZED", "Sessione richiesta", requestId),
-      { status: 401 }
-    );
+export const GET = withTenantRoute<{ id: string }>(
+  {
+    tenantFrom: "resolver",
+    tenantResolver: async (_request, params) =>
+      (await floorplansRepo.getById(params.id))?.tenantId ?? null,
+  },
+  async (_request, ctx) => {
+    const objects = await floorplanObjectsRepo.listByFloorplanId(ctx.params.id);
+    return NextResponse.json(jsonSuccess(objects, ctx.requestId));
   }
+);
 
-  const { id: floorplanId } = await params;
-  const floorplan = await floorplansRepo.getById(floorplanId);
-  if (!floorplan) {
-    return NextResponse.json(
-      jsonErrorStructured("NOT_FOUND", "Piantina non trovata", requestId),
-      { status: 404 }
-    );
-  }
-
-  const ctx = await requireMembership(floorplan.tenantId, auth.session);
-  if (!ctx) {
-    return NextResponse.json(
-      jsonErrorStructured("FORBIDDEN", "Accesso non autorizzato", requestId),
-      { status: 403 }
-    );
-  }
-
-  const objects = await floorplanObjectsRepo.listByFloorplanId(floorplanId);
-  return NextResponse.json(jsonSuccess(objects, requestId));
-}
-
-/** PUT /api/floorplans/:id/objects — replace operational objects; locked (template-derived) objects are preserved. */
+/**
+ * PUT /api/floorplans/:id/objects — replace operational objects; locked (template-derived) objects are preserved.
+ *
+ * Eccezione TS-1.2 (come floorplans/[id]/duplicate): route platform-admin-only
+ * (claim `pa`, nessuna membership sul tenant) — withTenantRoute imporrebbe una
+ * membership che il platform admin non ha. Resta fuori dal wrapper finché non
+ * trasloca sotto /api/admin (TS-2.3).
+ */
 export async function PUT(request: NextRequest, { params }: Params) {
   const requestId = getOrCreateRequestId(request.headers);
   const auth = await requireFreshAuth(request);

@@ -78,10 +78,23 @@ export type TenantRouteOptions = {
   approver?: boolean;
   /** Messaggio del 403 di ruolo, per conservare i testi esistenti delle route. */
   roleMessage?: string;
-  /** Da dove arriva il tenant: slug nel path (default) o tenantId in query/body. */
-  tenantFrom?: "path" | "query" | "body";
+  /**
+   * Da dove arriva il tenant: slug nel path (default), tenantId in query/body,
+   * oppure "resolver" per le route-figlie che lo derivano dalla risorsa
+   * (es. DELETE /api/events/[eventId] → tenant dell'evento).
+   */
+  tenantFrom?: "path" | "query" | "body" | "resolver";
   /** Nome del param/campo: default "clubSlug" (path) o "tenantId" (query/body). */
   tenantParam?: string;
+  /**
+   * Con tenantFrom "resolver": restituisce il tenantId della risorsa o null
+   * (→ 404, stessa risposta di una risorsa inesistente: niente leak cross-tenant).
+   * Deve essere una PURA lookup (repo by id), mai contenere logica di autorizzazione.
+   */
+  tenantResolver?: (
+    request: NextRequest,
+    params: Record<string, string>
+  ) => Promise<string | null> | string | null;
   /** Rate limit per route: chiave = scope + tenant (+ utente con keyBy: "user"). */
   rateLimit?: { scope: string; limit: number; windowMs: number; keyBy?: "tenant" | "user" };
   /** Idempotenza su mutazioni critiche (header Idempotency-Key). */
@@ -105,7 +118,7 @@ async function resolveTenant(
   request: NextRequest,
   params: Record<string, string>,
   opts: TenantRouteOptions
-): Promise<Awaited<ReturnType<typeof tenantsRepo.findBySlug>> | "BAD_BODY" | null> {
+): Promise<Awaited<ReturnType<typeof tenantsRepo.findBySlug>> | "BAD_BODY" | "MISSING" | null> {
   const from = opts.tenantFrom ?? "path";
   if (from === "path") {
     const slug = params[opts.tenantParam ?? "clubSlug"];
@@ -114,6 +127,11 @@ async function resolveTenant(
   }
   if (from === "query") {
     const id = request.nextUrl.searchParams.get(opts.tenantParam ?? "tenantId");
+    if (!id) return "MISSING";
+    return tenantsRepo.findById(id);
+  }
+  if (from === "resolver") {
+    const id = await opts.tenantResolver?.(request, params);
     if (!id) return null;
     return tenantsRepo.findById(id);
   }
@@ -121,7 +139,7 @@ async function resolveTenant(
   try {
     const body = (await request.clone().json()) as Record<string, unknown> | null;
     const id = body?.[opts.tenantParam ?? "tenantId"];
-    if (typeof id !== "string" || id.length === 0) return null;
+    if (typeof id !== "string" || id.length === 0) return "MISSING";
     return tenantsRepo.findById(id);
   } catch {
     return "BAD_BODY";
@@ -169,6 +187,14 @@ export function withTenantRoute<P extends Record<string, string> = Record<string
     const tenant = await resolveTenant(request, params, opts);
     if (tenant === "BAD_BODY") {
       return errorResponse("BAD_REQUEST", "JSON non valido", requestId, 400);
+    }
+    if (tenant === "MISSING") {
+      return errorResponse(
+        "BAD_REQUEST",
+        `${opts.tenantParam ?? "tenantId"} is required`,
+        requestId,
+        400
+      );
     }
     if (!tenant) {
       return errorResponse("NOT_FOUND", "Club non trovato", requestId, 404);

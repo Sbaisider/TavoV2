@@ -220,7 +220,8 @@ describe("Entitlements (TS-1.1)", () => {
         method: "POST",
         headers,
         body: JSON.stringify({ tenantId, name: "Sede Due" }),
-      })
+      }),
+      { params: Promise.resolve({}) }
     );
     expect(res.status).toBe(409);
     const body = await res.json();

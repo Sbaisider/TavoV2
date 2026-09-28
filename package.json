@@ -15,6 +15,7 @@
     "format": "prettier --write .",
     "check:all": "pnpm run typecheck:scoped && pnpm run lint",
     "check:all:full": "pnpm run typecheck && pnpm run lint",
+    "bench:live-tables": "tsx scripts/bench-live-tables.ts",
     "make:admin": "tsx scripts/make-platform-admin.ts",
     "seed:pr-list": "tsx scripts/seed-pr-list.ts",
     "db:generate": "drizzle-kit generate",

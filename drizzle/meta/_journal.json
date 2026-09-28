@@ -15,6 +15,13 @@
       "when": 1789724181222,
       "tag": "0001_entitlements",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1790628110936,
+      "tag": "0002_ai_gateway",
+      "breakpoints": true
     }
   ]
 }

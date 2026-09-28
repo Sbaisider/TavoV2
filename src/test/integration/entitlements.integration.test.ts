@@ -137,7 +137,15 @@ describe("Entitlements (TS-1.1)", () => {
       where: (f, { eq }) => eq(f.planId, plan!.id),
     });
     const keys = features.map((f) => f.featureKey).sort();
-    expect(keys).toEqual(["club.floorplan", "club.ocr_bolle", "core.analytics.export"]);
+    // TS-2.1 aggiunge le chiavi AI al pilot (0002_ai_gateway).
+    expect(keys).toEqual([
+      "ai.enabled",
+      "ai.monthly_budget_cents",
+      "ai.provider.anthropic",
+      "club.floorplan",
+      "club.ocr_bolle",
+      "core.analytics.export",
+    ]);
   });
 
   it("modulo club non attivo → MODULE_NOT_ACTIVE 403", async () => {

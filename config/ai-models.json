@@ -1,0 +1,23 @@
+{
+  "$comment": "TS-2.1 (G-06): unico posto dei model ID. Chiavi logiche referenziate dai task; prezzi in USD per milione di token. Override completo via env AI_MODELS_CONFIG (JSON).",
+  "models": {
+    "vision.extract.standard": {
+      "provider": "anthropic",
+      "modelId": "claude-sonnet-4-6",
+      "pricing": { "inputPerMTokUsd": 3, "outputPerMTokUsd": 15, "cacheReadPerMTokUsd": 0.3, "cacheWritePerMTokUsd": 3.75 },
+      "capabilities": { "maxImageBytes": 5242880, "supportsPdf": false }
+    },
+    "vision.extract.economy": {
+      "provider": "anthropic",
+      "modelId": "claude-haiku-4-5-20251001",
+      "pricing": { "inputPerMTokUsd": 1, "outputPerMTokUsd": 5, "cacheReadPerMTokUsd": 0.1, "cacheWritePerMTokUsd": 1.25 },
+      "capabilities": { "maxImageBytes": 5242880, "supportsPdf": false }
+    },
+    "text.standard": {
+      "provider": "anthropic",
+      "modelId": "claude-sonnet-4-6",
+      "pricing": { "inputPerMTokUsd": 3, "outputPerMTokUsd": 15, "cacheReadPerMTokUsd": 0.3, "cacheWritePerMTokUsd": 3.75 },
+      "capabilities": {}
+    }
+  }
+}

@@ -1607,3 +1607,98 @@ export type PlanModule = typeof planModules.$inferSelect;
 export type PlanFeature = typeof planFeatures.$inferSelect;
 export type TenantModule = typeof tenantModules.$inferSelect;
 export type TenantFeatureOverride = typeof tenantFeatureOverrides.$inferSelect;
+
+/* ============================================================
+ * AI Gateway (TS-2.1, G-06..G-08).
+ * ============================================================ */
+
+/**
+ * Log di ogni chiamata AI (ledger append-only come audit_log: niente
+ * updated_* né deleted_at). L'input non si salva MAI in chiaro: solo hash sha256
+ * e dimensione. L'output si salva solo per sensibilità `public`; altrimenti
+ * solo il suo hash.
+ */
+export const aiRequests = sqliteTable(
+  "ai_requests",
+  {
+    id: text("id").primaryKey(),
+    tenantId: text("tenant_id")
+      .notNull()
+      .references(() => tenants.id, { onDelete: "cascade" }),
+    userId: text("user_id").references(() => users.id),
+    /** Modulo chiamante dal registro (core, club, …). */
+    module: text("module").notNull(),
+    /** Task registrato, es. `inventory.ddt_extract`. */
+    task: text("task").notNull(),
+    promptVersion: integer("prompt_version").notNull(),
+    sensitivity: text("sensitivity", {
+      enum: ["public", "confidential", "restricted"],
+    }).notNull(),
+    provider: text("provider"),
+    model: text("model"),
+    status: text("status", { enum: ["pending", "ok", "error"] }).notNull(),
+    errorCode: text("error_code"),
+    /** sha256 esadecimale dell'input serializzato. */
+    inputHash: text("input_hash").notNull(),
+    inputBytes: integer("input_bytes").notNull(),
+    tokensIn: integer("tokens_in"),
+    tokensOut: integer("tokens_out"),
+    tokensCacheRead: integer("tokens_cache_read"),
+    tokensCacheWrite: integer("tokens_cache_write"),
+    /** Costo in micro-dollari (1e-6 USD): interi, niente float sui soldi. */
+    costMicros: integer("cost_micros"),
+    latencyMs: integer("latency_ms"),
+    attempt: integer("attempt").notNull().default(1),
+    requestId: text("request_id").notNull(),
+    idempotencyKey: text("idempotency_key"),
+    /** Output JSON in chiaro SOLO per sensitivity = public. */
+    outputJson: text("output_json"),
+    outputHash: text("output_hash"),
+    createdAt: text("created_at").notNull(),
+    createdBy: text("created_by").references(() => users.id),
+  },
+  (table) => ({
+    tenantCreatedIdx: index("ai_requests_tenant_created_idx").on(table.tenantId, table.createdAt),
+    tenantTaskCreatedIdx: index("ai_requests_tenant_task_created_idx").on(
+      table.tenantId,
+      table.task,
+      table.createdAt
+    ),
+    outputOnlyPublicCheck: check(
+      "ai_requests_output_only_public",
+      sql`output_json IS NULL OR sensitivity = 'public'`
+    ),
+  })
+);
+
+/** Impostazioni AI per tenant: consenso, budget, kill switch locale. */
+export const tenantAiSettings = sqliteTable(
+  "tenant_ai_settings",
+  {
+    id: text("id").primaryKey(),
+    tenantId: text("tenant_id")
+      .notNull()
+      .references(() => tenants.id, { onDelete: "cascade" }),
+    aiEnabled: integer("ai_enabled", { mode: "boolean" }).notNull().default(true),
+    /** Consenso all'invio di dati `confidential` a provider esterni (G-07). */
+    allowExternalConfidential: integer("allow_external_confidential", { mode: "boolean" })
+      .notNull()
+      .default(false),
+    externalConsentAt: text("external_consent_at"),
+    externalConsentBy: text("external_consent_by").references(() => users.id),
+    /** Budget mensile in centesimi; null = usa il limite del piano (ai.monthly_budget_cents). */
+    monthlyBudgetCents: integer("monthly_budget_cents"),
+    budgetMode: text("budget_mode", { enum: ["soft", "hard"] }).notNull().default("hard"),
+    createdAt: text("created_at").notNull(),
+    updatedAt: text("updated_at").notNull(),
+    createdBy: text("created_by").references(() => users.id),
+    updatedBy: text("updated_by").references(() => users.id),
+    deletedAt: text("deleted_at"),
+  },
+  (table) => ({
+    tenantUdx: uniqueIndex("tenant_ai_settings_tenant_udx").on(table.tenantId),
+  })
+);
+
+export type AiRequest = typeof aiRequests.$inferSelect;
+export type TenantAiSettings = typeof tenantAiSettings.$inferSelect;

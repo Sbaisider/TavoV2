@@ -15,7 +15,7 @@ La strategia adottata è "value-first con fondamenta non rinviabili": il Club re
 |---|---|---|---|---|---|---|
 | TS-0 | Messa in sicurezza, rete di test, fonte di verità | In corso | 95% | 14/09/2026 | 02/10/2026 | TS-0.1..TS-0.4 completate e mergiate su main (PR #1, #5, #3, #4) il 17/09/2026; tag `club-v1.12.1` e hotfix rilasciato sull'istanza demo locale con revoca di tutte le sessioni; CI attiva e verde. Branch protection BLOCCATA dal piano GitHub Free su repo privato: serve GitHub Pro (~4$/mese) o repo pubblico — decisione di Omar. Resta anche la LOI del pilota (entro 02/10/2026) |
 | TS-1 | Core minimo nel monolite: entitlement, stato tenant, gateway in-process, confini | Completata | 100% | 18/09/2026 | 30/10/2026 | Chiusa il 28/09/2026, un mese in anticipo: TS-1.1 e TS-1.2 mergiate (88/89 route sul wrapper, matrice 850 test, p95 −3,9 ms), TS-1.3 su branch `ts-1.3/confini-moduli` (PR in revisione): confini in error, server-only su 85 file, inversioni components→app risolte. Tag `club-v1.13.0` al merge |
-| TS-2 | AI Gateway v0 e Club pronto per il pilota | Non iniziata | 0% | 02/11/2026 | 02/12/2026 | Richiede la decisione sull'OCR con provider esterno (02/11/2026); estesa con TS-2.4 Magazzino intelligente (requisiti pilota del 23/09/2026) |
+| TS-2 | AI Gateway v0 e Club pronto per il pilota | In corso | 25% | 28/09/2026 | 02/12/2026 | Avviata in anticipo il 28/09/2026 (TS-1 chiusa). TS-2.1 completata su branch `ts-2.1/ai-gateway` (PR in revisione): gateway, ai_requests, budget, catalogo modelli. La decisione OCR/provider esterno (02/11) resta per l'attivazione in TS-2.2; estesa con TS-2.4 Magazzino intelligente |
 | TS-3 | PostgreSQL: data access async, schema pg con campi standard, ETL | Non iniziata | 0% | 23/11/2026 | 22/01/2027 | 7 settimane di lavoro effettivo; pausa natalizia 21/12/2026–01/01/2027; freeze delle feature Club |
 | TS-4 | Cloud UE e go-live pilota Tavo x Club | Non iniziata | 0% | 25/01/2027 | 19/02/2027 | Milestone M1: prima serata reale del pilota il 27/02/2027 |
 | TS-5 | Pilota in esercizio: ricavi, RLS, permessi, worker | Non iniziata | 0% | 22/02/2027 | 09/04/2027 | Milestone M2: pilota pagante e almeno 2 club attivi; gate LOI Restaurant e gate di misura "3 club attivi" (o deroga registrata) prima di TS-6 |
@@ -717,8 +717,8 @@ Criteri di accettazione:
 
 Criteri di accettazione:
 
-- [ ] Unit test con `FakeAiProvider`: tenant con AI disattivata → `AI_DISABLED`; budget hard superato → `BUDGET_EXCEEDED`; errore 529 del provider → `PROVIDER_UNAVAILABLE`; `stop_reason = max_tokens` → `OUTPUT_TRUNCATED`; ogni chiamata scrive una riga in `ai_requests` con costo calcolato.
-- [ ] `git grep -n "@anthropic-ai/sdk" -- src` restituisce solo `src/modules/core/ai/providers/anthropic.provider.ts` e `src/services/bolla-ocr.service.ts`, che migra in TS-2.2.
+- [x] Unit test con `FakeAiProvider` (28 casi in `src/test/unit/ai-gateway/`): AI disattivata → `AI_DISABLED`; budget hard superato → `BUDGET_EXCEEDED`; 529 del provider → `PROVIDER_UNAVAILABLE`; `stop_reason = max_tokens` → `OUTPUT_TRUNCATED`; più consenso (`AI_CONSENT_REQUIRED`), restricted fail-closed, anonimizzazione, replay idempotente, rate limit, soglia budget 80% con notifica owner; ogni chiamata scrive apertura+chiusura su `ai_requests` con costo in micro-dollari.
+- [x] `git grep -n "@anthropic-ai/sdk" -- src` restituisce solo `src/modules/core/ai/providers/anthropic.provider.ts`, `src/services/bolla-ocr.service.ts` (migra in TS-2.2) e la fixture di violazione `__lint-fixtures__/club-importa-sdk.ts` che tiene viva la regola lint.
 
 #### TS-2.2 — OCR bolle (F4) via gateway
 

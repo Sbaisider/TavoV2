@@ -55,6 +55,54 @@ const CONVERTED: ConvertedRoute[] = [
     load: () => import("@/app/api/club/[clubSlug]/reservations/[reservationId]/receipt/route"),
   },
   { rel: "tables/summary", load: () => import("@/app/api/club/[clubSlug]/tables/summary/route") },
+  // ONDATA 2 — ordini e check-in PR.
+  { rel: "event-orders", load: () => import("@/app/api/club/[clubSlug]/event-orders/route") },
+  { rel: "event-orders/walkin", load: () => import("@/app/api/club/[clubSlug]/event-orders/walkin/route") },
+  {
+    rel: "event-orders/from-cambusa",
+    load: () => import("@/app/api/club/[clubSlug]/event-orders/from-cambusa/route"),
+  },
+  {
+    rel: "event-orders/from-serata",
+    load: () => import("@/app/api/club/[clubSlug]/event-orders/from-serata/route"),
+  },
+  {
+    rel: "event-orders/[orderId]",
+    load: () => import("@/app/api/club/[clubSlug]/event-orders/[orderId]/route"),
+  },
+  {
+    rel: "event-orders/[orderId]/cancel",
+    load: () => import("@/app/api/club/[clubSlug]/event-orders/[orderId]/cancel/route"),
+  },
+  {
+    rel: "event-orders/[orderId]/items",
+    load: () => import("@/app/api/club/[clubSlug]/event-orders/[orderId]/items/route"),
+  },
+  {
+    rel: "event-orders/[orderId]/items/[itemId]",
+    load: () => import("@/app/api/club/[clubSlug]/event-orders/[orderId]/items/[itemId]/route"),
+  },
+  {
+    rel: "event-orders/[orderId]/mark-done",
+    load: () => import("@/app/api/club/[clubSlug]/event-orders/[orderId]/mark-done/route"),
+  },
+  {
+    rel: "event-orders/[orderId]/mark-read",
+    load: () => import("@/app/api/club/[clubSlug]/event-orders/[orderId]/mark-read/route"),
+  },
+  {
+    rel: "event-orders/[orderId]/reconcile",
+    load: () => import("@/app/api/club/[clubSlug]/event-orders/[orderId]/reconcile/route"),
+  },
+  {
+    rel: "event-orders/[orderId]/send",
+    load: () => import("@/app/api/club/[clubSlug]/event-orders/[orderId]/send/route"),
+  },
+  {
+    rel: "event-orders/[orderId]/zone",
+    load: () => import("@/app/api/club/[clubSlug]/event-orders/[orderId]/zone/route"),
+  },
+  { rel: "pr-checkin", load: () => import("@/app/api/club/[clubSlug]/pr-checkin/route") },
 ];
 
 const HTTP_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;

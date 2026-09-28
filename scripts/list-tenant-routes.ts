@@ -55,7 +55,7 @@ function analyze(file: string, group: TenantRouteInfo["group"]): TenantRouteInfo
     file: path.relative(ROOT, file).replace(/\\/g, "/"),
     group,
     methods,
-    wrapped: src.includes("withTenantRoute("),
+    wrapped: /withTenantRoute\s*[<(]/.test(src),
   };
 }
 

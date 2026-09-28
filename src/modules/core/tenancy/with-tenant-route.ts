@@ -34,6 +34,7 @@ import {
 import type { FeatureKey, ModuleKey } from "@/modules/core/entitlements/registry";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { withIdempotency } from "@/lib/idempotency";
+import { reportError } from "@/lib/error-reporter";
 import * as tenantsRepo from "@/repos/tenants.repo";
 import { runWithRequestContext } from "./request-context";
 
@@ -138,7 +139,24 @@ export function withTenantRoute<P extends Record<string, string> = Record<string
 ): (request: NextRequest, routeCtx: { params: Promise<P> }) => Promise<Response> {
   return async function tenantRoute(request, routeCtx) {
     const requestId = getOrCreateRequestId(request.headers);
+    try {
+      return await guardedRoute(request, routeCtx, requestId);
+    } catch (err) {
+      // H6 (assorbe withApiErrorHandling): mai stack trace grezze al client.
+      await reportError(err, {
+        requestId,
+        route: request.nextUrl.pathname,
+        method: request.method,
+      });
+      return errorResponse("INTERNAL", "Errore interno del server", requestId, 500);
+    }
+  };
 
+  async function guardedRoute(
+    request: NextRequest,
+    routeCtx: { params: Promise<P> },
+    requestId: string
+  ): Promise<Response> {
     // 2. Sessione fresca (revoca utenti + device PIN).
     const auth = await requireFreshAuth(request);
     if (!auth.session) {
@@ -255,5 +273,5 @@ export function withTenantRoute<P extends Record<string, string> = Record<string
     );
     response.headers.set("x-request-id", requestId);
     return response;
-  };
+  }
 }

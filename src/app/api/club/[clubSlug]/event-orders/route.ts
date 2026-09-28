@@ -1,10 +1,7 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import { jsonSuccess, jsonErrorStructured } from "@/lib/api-response";
-import { getOrCreateRequestId } from "@/lib/request-id";
-import { requireFreshAuth } from "@/lib/auth-guards";
-import { requireMembership } from "@/lib/rbac";
+import { withTenantRoute } from "@/modules/core/tenancy/with-tenant-route";
 import { isEventInScope } from "@/lib/club-scope-guard";
-import * as tenantsRepo from "@/repos/tenants.repo";
 import * as eventOrdersService from "@/services/event-orders.service";
 
 /**
@@ -17,31 +14,11 @@ import * as eventOrdersService from "@/services/event-orders.service";
  *   - reservationId (opzionale, Ondata 2A): filtra solo gli ordini di quella prenotazione,
  *                   usato da TableOrdersListModal per la lista per-tavolo.
  */
-export async function GET(
-  request: NextRequest,
-  { params }: { params: Promise<{ clubSlug: string }> }
-) {
-  const requestId = getOrCreateRequestId(request.headers);
-  const auth = await requireFreshAuth(request);
-  if (!auth.session) {
-    return NextResponse.json(jsonErrorStructured("UNAUTHORIZED", "Sessione richiesta", requestId), { status: 401 });
-  }
-
-  const { clubSlug } = await params;
-  const tenant = await tenantsRepo.findBySlug(clubSlug);
-  if (!tenant) {
-    return NextResponse.json(jsonErrorStructured("NOT_FOUND", "Club non trovato", requestId), { status: 404 });
-  }
-
-  const ctx = await requireMembership(tenant.id, auth.session);
-  if (!ctx) {
-    return NextResponse.json(jsonErrorStructured("FORBIDDEN", "Accesso al club negato", requestId), { status: 403 });
-  }
-
+export const GET = withTenantRoute<{ clubSlug: string }>({}, async (request, ctx) => {
   const eventId = request.nextUrl.searchParams.get("eventId")?.trim() ?? "";
   if (!eventId) {
     return NextResponse.json(
-      jsonErrorStructured("BAD_REQUEST", "Query eventId obbligatoria", requestId),
+      jsonErrorStructured("BAD_REQUEST", "Query eventId obbligatoria", ctx.requestId),
       { status: 400 }
     );
   }
@@ -49,12 +26,12 @@ export async function GET(
   const reservationId = request.nextUrl.searchParams.get("reservationId")?.trim() || undefined;
 
   // SC2 (D3): a LIMITED member out of the event's location scope sees an empty order list.
-  if (!(await isEventInScope(ctx.membership.scope, tenant.id, eventId))) {
-    return NextResponse.json(jsonSuccess({ orders: [] }, requestId));
+  if (!(await isEventInScope(ctx.membership.scope, ctx.tenant.id, eventId))) {
+    return NextResponse.json(jsonSuccess({ orders: [] }, ctx.requestId));
   }
 
-  const rows = await eventOrdersService.listOrdersForEvent(tenant.id, eventId, {
+  const rows = await eventOrdersService.listOrdersForEvent(ctx.tenant.id, eventId, {
     reservationId,
   });
-  return NextResponse.json(jsonSuccess({ orders: rows }, requestId));
-}
+  return NextResponse.json(jsonSuccess({ orders: rows }, ctx.requestId));
+});

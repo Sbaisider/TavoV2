@@ -31,6 +31,13 @@ AI Gateway. Stack attuale: Next.js, SQLite + Drizzle, plain CSS.
    pnpm dev
    ```
 
+5. Per **usare** l'app (demo/istanza locale) non usare `pnpm dev`: è la modalità di
+   sviluppo e compila le pagine alla prima apertura (1-2 s a pagina). Usa la modalità
+   produzione, ~5-20× più rapida:
+   ```bash
+   pnpm demo   # next build && next start su localhost:3000
+   ```
+
 ## Database backup
 
 Snapshot WAL-safe del DB SQLite. Manuale: `pnpm run db:backup`. Scheduling (Windows Task

@@ -8,6 +8,7 @@
     "build": "next build",
     "analyze": "node scripts/analyze.mjs",
     "start": "next start",
+    "demo": "next build && next start",
     "lint": "eslint . --cache",
     "lint:fix": "eslint . --fix --cache",
     "typecheck": "tsc --noEmit -p tsconfig.json",

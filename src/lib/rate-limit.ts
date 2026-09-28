@@ -102,4 +102,6 @@ export const RATE_LIMITS = {
   publicPrEntryPerIp: { limit: 10, windowMs: 60_000 },
   /** Sblocco PIN operatore: 5 tentativi per device+operatore in 5 min (oltre al lockout DB). */
   pinUnlock: { limit: 5, windowMs: 300_000 },
+  /** AI Gateway (TS-2.1): 20 chiamate/min per tenant+task — l'OCR interattivo ne usa 1-2. */
+  aiPerTenantTask: { limit: 20, windowMs: 60_000 },
 } as const satisfies Record<string, RateLimitOptions>;

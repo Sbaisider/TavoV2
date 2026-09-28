@@ -7,7 +7,7 @@ import { NextRequest } from "next/server";
 import { db } from "@/db";
 import * as schema from "@/db/schema";
 import { createSessionToken, getCookieName } from "@/lib/auth";
-import { postDraftOrderForSource } from "@/app/api/club/[clubSlug]/event-orders/post-draft-order";
+import { POST as fromSerataPOST } from "@/app/api/club/[clubSlug]/event-orders/from-serata/route";
 import { EVENT_ORDER_SOURCE_UI } from "@/lib/orders/order-source";
 import * as reservationsService from "@/services/reservations.service";
 import { seedTenantLocationsOpenEventAndVenueTables } from "./reservations-domain.fixtures";
@@ -83,7 +83,7 @@ describe("event order draft — serata aperta (happy path API + DB)", () => {
       body: JSON.stringify({ eventId: fx.eventOpenId, reservationId }),
     });
 
-    const res = await postDraftOrderForSource(req, fx.clubSlug, EVENT_ORDER_SOURCE_UI.SERATA_PRENOTAZIONE);
+    const res = await fromSerataPOST(req, { params: Promise.resolve({ clubSlug: fx.clubSlug }) });
     expect(res.status).toBe(200);
 
     const json = (await res.json()) as Record<string, unknown>;

@@ -1,9 +1,6 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import { jsonErrorStructured } from "@/lib/api-response";
-import { getOrCreateRequestId } from "@/lib/request-id";
-import { requireFreshAuth } from "@/lib/auth-guards";
-import { requireMembership } from "@/lib/rbac";
-import * as tenantsRepo from "@/repos/tenants.repo";
+import { withTenantRoute } from "@/modules/core/tenancy/with-tenant-route";
 import * as eventsRepo from "@/repos/events.repo";
 import { subscribeSerataSync } from "@/lib/serata-sync-bus";
 
@@ -21,50 +18,23 @@ const HEARTBEAT_MS = 25_000;
  * - `sync`: `{ eventId, domains, ts }` — una mutazione ha toccato i domini indicati; il client rifà il fetch.
  * - `hb`: heartbeat ogni 25s (il client lo usa per sapere che lo stream è vivo e saltare il polling).
  *
- * Lettura: basta la membership del club (come GET live-tables).
+ * Lettura: basta la membership del club (come GET live-tables). L'auth è
+ * verificata ALLA CONNESSIONE dal wrapper; lo stream poi resta aperto
+ * (comportamento invariato rispetto a prima di TS-1.2).
  */
-export async function GET(
-  request: NextRequest,
-  { params }: { params: Promise<{ clubSlug: string }> }
-) {
-  const requestId = getOrCreateRequestId(request.headers);
-  const auth = await requireFreshAuth(request);
-  if (!auth.session) {
-    return NextResponse.json(
-      jsonErrorStructured("UNAUTHORIZED", "Sessione richiesta", requestId),
-      { status: 401 }
-    );
-  }
-
-  const { clubSlug } = await params;
-  const tenant = await tenantsRepo.findBySlug(clubSlug);
-  if (!tenant) {
-    return NextResponse.json(
-      jsonErrorStructured("NOT_FOUND", "Club non trovato", requestId),
-      { status: 404 }
-    );
-  }
-
-  const ctx = await requireMembership(tenant.id, auth.session);
-  if (!ctx) {
-    return NextResponse.json(
-      jsonErrorStructured("FORBIDDEN", "Accesso non autorizzato", requestId),
-      { status: 403 }
-    );
-  }
-
+export const GET = withTenantRoute<{ clubSlug: string }>({}, async (request, ctx) => {
   const eventId = (request.nextUrl.searchParams.get("eventId") || "").trim();
   if (!eventId) {
     return NextResponse.json(
-      jsonErrorStructured("BAD_REQUEST", "eventId è obbligatorio", requestId),
+      jsonErrorStructured("BAD_REQUEST", "eventId è obbligatorio", ctx.requestId),
       { status: 400 }
     );
   }
 
   const event = await eventsRepo.getById(eventId);
-  if (!event || event.tenantId !== tenant.id) {
+  if (!event || event.tenantId !== ctx.tenant.id) {
     return NextResponse.json(
-      jsonErrorStructured("NOT_FOUND", "Serata non trovata", requestId),
+      jsonErrorStructured("NOT_FOUND", "Serata non trovata", ctx.requestId),
       { status: 404 }
     );
   }
@@ -103,7 +73,7 @@ export async function GET(
       controller.enqueue(encoder.encode("retry: 3000\n\n"));
       send("connected", { eventId });
 
-      unsubscribe = subscribeSerataSync(tenant.id, eventId, (msg) => send("sync", msg));
+      unsubscribe = subscribeSerataSync(ctx.tenant.id, eventId, (msg) => send("sync", msg));
       heartbeat = setInterval(() => send("hb", { ts: Date.now() }), HEARTBEAT_MS);
 
       request.signal.addEventListener("abort", close);
@@ -124,4 +94,4 @@ export async function GET(
       "X-Accel-Buffering": "no",
     },
   });
-}
+});

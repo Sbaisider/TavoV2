@@ -43,6 +43,21 @@ export async function seedTenantLocationsOpenEventAndVenueTables(): Promise<Rese
     createdAt: t,
   });
 
+  // TS-1.2: withTenantRoute richiede il modulo club attivo — il tenant di test
+  // nasce entitled come i seed E2E, altrimenti ogni route risponde 403.
+  await db.insert(schema.tenantModules).values(
+    ["core", "club"].map((moduleKey) => ({
+      id: crypto.randomUUID(),
+      tenantId,
+      moduleKey,
+      status: "active" as const,
+      activatedAt: t,
+      source: "manual",
+      createdAt: t,
+      updatedAt: t,
+    }))
+  );
+
   await db.insert(schema.locations).values([
     {
       id: locationAId,

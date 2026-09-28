@@ -7,7 +7,7 @@ import { NextRequest } from "next/server";
 import { db } from "@/db";
 import * as schema from "@/db/schema";
 import { createSessionToken, getCookieName } from "@/lib/auth";
-import { postDraftOrderForSource } from "@/app/api/club/[clubSlug]/event-orders/post-draft-order";
+import { POST as fromCambusaPOST } from "@/app/api/club/[clubSlug]/event-orders/from-cambusa/route";
 import { EVENT_ORDER_SOURCE_UI } from "@/lib/orders/order-source";
 import { LIVE_CONTEXT_CODES } from "@/lib/live-context-codes";
 import { ORDER_REQUIRES_OPEN_SERATA_MESSAGE } from "@/lib/orders/order-draft-domain";
@@ -87,7 +87,7 @@ describe("event order draft — serata non aperta (Test 4 API + DB)", () => {
       body: JSON.stringify({ eventId: fx.eventOpenId, reservationId }),
     });
 
-    const res = await postDraftOrderForSource(req, fx.clubSlug, EVENT_ORDER_SOURCE_UI.CAMBUSA_ORDINI_SERATA);
+    const res = await fromCambusaPOST(req, { params: Promise.resolve({ clubSlug: fx.clubSlug }) });
     expect(res.status).toBe(409);
 
     const json = (await res.json()) as Record<string, unknown>;

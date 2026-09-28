@@ -22,7 +22,7 @@ import {
 import * as eventOrdersService from "@/services/event-orders.service";
 import * as reservationsService from "@/services/reservations.service";
 import { POST as walkinPOST } from "@/app/api/club/[clubSlug]/event-orders/walkin/route";
-import { postDraftOrderForSource } from "@/app/api/club/[clubSlug]/event-orders/post-draft-order";
+import { POST as fromCambusaPOST } from "@/app/api/club/[clubSlug]/event-orders/from-cambusa/route";
 import { POST as sendPOST } from "@/app/api/club/[clubSlug]/event-orders/[orderId]/send/route";
 import { POST as cancelPOST } from "@/app/api/club/[clubSlug]/event-orders/[orderId]/cancel/route";
 import { EVENT_ORDER_SOURCE_UI } from "@/lib/orders/order-source";
@@ -161,26 +161,24 @@ describe("event orders — realtime publish (dominio orders sul bus)", () => {
 
     try {
       // 1ª chiamata: bozza fresca → segnale orders
-      const res1 = await postDraftOrderForSource(
+      const res1 = await fromCambusaPOST(
         postReq(`/api/club/${fx.clubSlug}/event-orders/from-cambusa`, cookie, {
           eventId: fx.eventOpenId,
           reservationId,
         }),
-        fx.clubSlug,
-        EVENT_ORDER_SOURCE_UI.CAMBUSA_ORDINI_SERATA
+        { params: Promise.resolve({ clubSlug: fx.clubSlug }) }
       );
       expect(res1.status).toBe(200);
       const freshCount = msgs.filter((m) => m.domains.includes("orders")).length;
       expect(freshCount).toBe(1);
 
       // 2ª chiamata: riuso idempotente della stessa bozza → nessun nuovo segnale
-      const res2 = await postDraftOrderForSource(
+      const res2 = await fromCambusaPOST(
         postReq(`/api/club/${fx.clubSlug}/event-orders/from-cambusa`, cookie, {
           eventId: fx.eventOpenId,
           reservationId,
         }),
-        fx.clubSlug,
-        EVENT_ORDER_SOURCE_UI.CAMBUSA_ORDINI_SERATA
+        { params: Promise.resolve({ clubSlug: fx.clubSlug }) }
       );
       const json2 = (await res2.json()) as { data?: { reused?: boolean } };
       expect(json2.data?.reused).toBe(true);

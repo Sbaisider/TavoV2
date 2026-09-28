@@ -1,12 +1,11 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import { jsonSuccess, jsonErrorStructured } from "@/lib/api-response";
-import { getOrCreateRequestId } from "@/lib/request-id";
-import { requireFreshAuth } from "@/lib/auth-guards";
-import { requireMembership } from "@/lib/rbac";
+import { withTenantRoute } from "@/modules/core/tenancy/with-tenant-route";
 import { guardOrderItemInScope } from "@/lib/club-scope-guard";
-import * as tenantsRepo from "@/repos/tenants.repo";
 import * as eventOrdersService from "@/services/event-orders.service";
 import { getHttpStatusForEventOrderErrorCode } from "@/services/event-orders.service";
+
+type RouteParams = { clubSlug: string; orderId: string; itemId: string };
 
 /**
  * PATCH /api/club/[clubSlug]/event-orders/[orderId]/items/[itemId]
@@ -16,39 +15,16 @@ import { getHttpStatusForEventOrderErrorCode } from "@/services/event-orders.ser
  * `name_snapshot` e `unit_price_cents_snapshot` sono congelati all'INSERT,
  * non si modificano (decisione 2026-05-17).
  */
-export async function PATCH(
-  request: NextRequest,
-  { params }: { params: Promise<{ clubSlug: string; orderId: string; itemId: string }> }
-) {
-  const { clubSlug, itemId } = await params;
-  const requestId = getOrCreateRequestId(request.headers);
-
-  const auth = await requireFreshAuth(request);
-  if (!auth.session) {
-    return NextResponse.json(
-      jsonErrorStructured("UNAUTHORIZED", "Sessione richiesta", requestId),
-      { status: 401 }
-    );
-  }
-
-  const tenant = await tenantsRepo.findBySlug(clubSlug);
-  if (!tenant) {
-    return NextResponse.json(
-      jsonErrorStructured("NOT_FOUND", "Club non trovato", requestId),
-      { status: 404 }
-    );
-  }
-
-  const ctx = await requireMembership(tenant.id, auth.session);
-  if (!ctx) {
-    return NextResponse.json(
-      jsonErrorStructured("FORBIDDEN", "Accesso al club negato", requestId),
-      { status: 403 }
-    );
-  }
+export const PATCH = withTenantRoute<RouteParams>({}, async (request, ctx) => {
+  const { itemId } = ctx.params;
 
   // SC2: a LIMITED member cannot mutate an item whose order is outside its location scope.
-  const scopeErr = await guardOrderItemInScope(ctx.membership.scope, tenant.id, itemId, requestId);
+  const scopeErr = await guardOrderItemInScope(
+    ctx.membership.scope,
+    ctx.tenant.id,
+    itemId,
+    ctx.requestId
+  );
   if (scopeErr) return scopeErr;
 
   let body: unknown;
@@ -56,7 +32,7 @@ export async function PATCH(
     body = await request.json();
   } catch {
     return NextResponse.json(
-      jsonErrorStructured("BAD_REQUEST", "JSON non valido", requestId),
+      jsonErrorStructured("BAD_REQUEST", "JSON non valido", ctx.requestId),
       { status: 400 }
     );
   }
@@ -64,7 +40,7 @@ export async function PATCH(
   const expectedVersion = typeof rec.expectedVersion === "number" ? rec.expectedVersion : NaN;
   if (!Number.isFinite(expectedVersion)) {
     return NextResponse.json(
-      jsonErrorStructured("BAD_REQUEST", "expectedVersion è obbligatorio", requestId),
+      jsonErrorStructured("BAD_REQUEST", "expectedVersion è obbligatorio", ctx.requestId),
       { status: 400 }
     );
   }
@@ -76,13 +52,13 @@ export async function PATCH(
 
   if (patch.quantity === undefined && patch.notes === undefined) {
     return NextResponse.json(
-      jsonErrorStructured("BAD_REQUEST", "Nessun campo da aggiornare", requestId),
+      jsonErrorStructured("BAD_REQUEST", "Nessun campo da aggiornare", ctx.requestId),
       { status: 400 }
     );
   }
 
   const result = await eventOrdersService.updateOrderItem({
-    tenantId: tenant.id,
+    tenantId: ctx.tenant.id,
     itemId,
     ...patch,
     expectedVersion,
@@ -90,52 +66,29 @@ export async function PATCH(
 
   if (!result.ok) {
     const status = getHttpStatusForEventOrderErrorCode(result.code);
-    return NextResponse.json(jsonErrorStructured(result.code, result.message, requestId), { status });
+    return NextResponse.json(jsonErrorStructured(result.code, result.message, ctx.requestId), { status });
   }
 
   return NextResponse.json(
-    jsonSuccess({ newVersion: result.newVersion, totalCents: result.totalCents }, requestId)
+    jsonSuccess({ newVersion: result.newVersion, totalCents: result.totalCents }, ctx.requestId)
   );
-}
+});
 
 /**
  * DELETE /api/club/[clubSlug]/event-orders/[orderId]/items/[itemId]
  * Rimuove una riga BOZZA. Optimistic concurrency.
  * Body (JSON): { expectedVersion: number }  ← oppure query `?expectedVersion=...`
  */
-export async function DELETE(
-  request: NextRequest,
-  { params }: { params: Promise<{ clubSlug: string; orderId: string; itemId: string }> }
-) {
-  const { clubSlug, itemId } = await params;
-  const requestId = getOrCreateRequestId(request.headers);
-
-  const auth = await requireFreshAuth(request);
-  if (!auth.session) {
-    return NextResponse.json(
-      jsonErrorStructured("UNAUTHORIZED", "Sessione richiesta", requestId),
-      { status: 401 }
-    );
-  }
-
-  const tenant = await tenantsRepo.findBySlug(clubSlug);
-  if (!tenant) {
-    return NextResponse.json(
-      jsonErrorStructured("NOT_FOUND", "Club non trovato", requestId),
-      { status: 404 }
-    );
-  }
-
-  const ctx = await requireMembership(tenant.id, auth.session);
-  if (!ctx) {
-    return NextResponse.json(
-      jsonErrorStructured("FORBIDDEN", "Accesso al club negato", requestId),
-      { status: 403 }
-    );
-  }
+export const DELETE = withTenantRoute<RouteParams>({}, async (request, ctx) => {
+  const { itemId } = ctx.params;
 
   // SC2: a LIMITED member cannot mutate an item whose order is outside its location scope.
-  const scopeErr = await guardOrderItemInScope(ctx.membership.scope, tenant.id, itemId, requestId);
+  const scopeErr = await guardOrderItemInScope(
+    ctx.membership.scope,
+    ctx.tenant.id,
+    itemId,
+    ctx.requestId
+  );
   if (scopeErr) return scopeErr;
 
   // expectedVersion può arrivare in body JSON o in query string (DELETE può non avere body).
@@ -156,23 +109,23 @@ export async function DELETE(
 
   if (!Number.isFinite(expectedVersion)) {
     return NextResponse.json(
-      jsonErrorStructured("BAD_REQUEST", "expectedVersion è obbligatorio", requestId),
+      jsonErrorStructured("BAD_REQUEST", "expectedVersion è obbligatorio", ctx.requestId),
       { status: 400 }
     );
   }
 
   const result = await eventOrdersService.removeOrderItem({
-    tenantId: tenant.id,
+    tenantId: ctx.tenant.id,
     itemId,
     expectedVersion,
   });
 
   if (!result.ok) {
     const status = getHttpStatusForEventOrderErrorCode(result.code);
-    return NextResponse.json(jsonErrorStructured(result.code, result.message, requestId), { status });
+    return NextResponse.json(jsonErrorStructured(result.code, result.message, ctx.requestId), { status });
   }
 
   return NextResponse.json(
-    jsonSuccess({ newVersion: result.newVersion, totalCents: result.totalCents }, requestId)
+    jsonSuccess({ newVersion: result.newVersion, totalCents: result.totalCents }, ctx.requestId)
   );
-}
+});

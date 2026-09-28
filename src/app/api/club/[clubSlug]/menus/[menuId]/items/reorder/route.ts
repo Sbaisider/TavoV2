@@ -1,9 +1,6 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import { jsonSuccess, jsonErrorStructured } from "@/lib/api-response";
-import { getOrCreateRequestId } from "@/lib/request-id";
-import { requireFreshAuth } from "@/lib/auth-guards";
-import { requireTenantRole } from "@/lib/rbac";
-import * as tenantsRepo from "@/repos/tenants.repo";
+import { withTenantRoute } from "@/modules/core/tenancy/with-tenant-route";
 import * as menuItemsService from "@/services/menu-items.service";
 import { getHttpStatusForMenuItemErrorCode } from "@/services/menu-items.service";
 
@@ -14,40 +11,31 @@ const WRITE_ROLES = ["owner", "admin", "manager"] as const;
  * Body: { orderedIds: string[] } — permutazione esatta delle voci del menù.
  * ME-B — persiste menu_items.sort_order nell'ordine ricevuto.
  */
-export async function POST(
-  request: NextRequest,
-  { params }: { params: Promise<{ clubSlug: string; menuId: string }> }
-) {
-  const { clubSlug, menuId } = await params;
-  const requestId = getOrCreateRequestId(request.headers);
+export const POST = withTenantRoute<{ clubSlug: string; menuId: string }>(
+  {
+    roles: WRITE_ROLES,
+    roleMessage: "Solo owner/admin/manager",
+  },
+  async (request, ctx) => {
+    const { menuId } = ctx.params;
 
-  const auth = await requireFreshAuth(request);
-  if (!auth.session) {
-    return NextResponse.json(jsonErrorStructured("UNAUTHORIZED", "Sessione richiesta", requestId), { status: 401 });
-  }
-  const tenant = await tenantsRepo.findBySlug(clubSlug);
-  if (!tenant) return NextResponse.json(jsonErrorStructured("NOT_FOUND", "Club non trovato", requestId), { status: 404 });
-  const ctx = await requireTenantRole(tenant.id, auth.session, WRITE_ROLES);
-  if (!ctx) {
-    return NextResponse.json(jsonErrorStructured("FORBIDDEN", "Solo owner/admin/manager", requestId), { status: 403 });
-  }
+    let body: unknown;
+    try {
+      body = await request.json();
+    } catch {
+      return NextResponse.json(jsonErrorStructured("BAD_REQUEST", "JSON non valido", ctx.requestId), { status: 400 });
+    }
+    const rec = body !== null && typeof body === "object" && !Array.isArray(body) ? (body as Record<string, unknown>) : {};
+    const orderedIds = Array.isArray(rec.orderedIds)
+      ? rec.orderedIds.filter((x): x is string => typeof x === "string")
+      : [];
 
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json(jsonErrorStructured("BAD_REQUEST", "JSON non valido", requestId), { status: 400 });
+    const result = await menuItemsService.reorderMenuItems(ctx.tenant.id, menuId, orderedIds);
+    if (!result.ok) {
+      return NextResponse.json(jsonErrorStructured(result.code, result.message, ctx.requestId), {
+        status: getHttpStatusForMenuItemErrorCode(result.code),
+      });
+    }
+    return NextResponse.json(jsonSuccess(result.data, ctx.requestId));
   }
-  const rec = body !== null && typeof body === "object" && !Array.isArray(body) ? (body as Record<string, unknown>) : {};
-  const orderedIds = Array.isArray(rec.orderedIds)
-    ? rec.orderedIds.filter((x): x is string => typeof x === "string")
-    : [];
-
-  const result = await menuItemsService.reorderMenuItems(tenant.id, menuId, orderedIds);
-  if (!result.ok) {
-    return NextResponse.json(jsonErrorStructured(result.code, result.message, requestId), {
-      status: getHttpStatusForMenuItemErrorCode(result.code),
-    });
-  }
-  return NextResponse.json(jsonSuccess(result.data, requestId));
-}
+);

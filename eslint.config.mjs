@@ -137,6 +137,50 @@ const eventTableLiveBoundaryPlugin = {
   },
 };
 
+/**
+ * TS-1.2 — Ogni route tenant-scoped usa withTenantRoute (G-01..G-05).
+ * Copre i route.ts sotto src/app/api/club/[clubSlug]/ e le route "tenantId"
+ * (events, formats, locations, tables, floorplans, floorplan-requests).
+ */
+const TENANT_ROUTE_ALLOWLIST = [
+  // Platform-admin-only (claim pa, nessuna membership): trasloca sotto /api/admin in TS-2.3.
+  'src/app/api/club/[clubSlug]/floorplans/[id]/duplicate/route.ts',
+];
+
+function isTenantRouteFile(filename) {
+  const f = normPath(filename);
+  if (!f.endsWith('/route.ts')) return false;
+  if (f.includes('src/app/api/club/[clubSlug]/')) return true;
+  return /src\/app\/api\/(events|formats|locations|tables|floorplans|floorplan-requests)\//.test(f);
+}
+
+const tenantRoutePlugin = {
+  meta: { name: 'tenant-route', version: '0.0.0' },
+  rules: {
+    'require-with-tenant-route': {
+      meta: {
+        messages: {
+          missing:
+            'Route tenant-scoped senza withTenantRoute: ogni route che lavora su dati di un tenant passa dal wrapper (TS-1.2, G-01..G-05). Vedi src/modules/core/tenancy/with-tenant-route.ts.',
+        },
+      },
+      create(context) {
+        const f = normPath(context.filename);
+        if (!isTenantRouteFile(f)) return {};
+        if (TENANT_ROUTE_ALLOWLIST.some((a) => f.endsWith(a))) return {};
+        return {
+          'Program:exit'(node) {
+            const text = context.sourceCode.getText();
+            if (!/withTenantRoute\s*[<(]/.test(text)) {
+              context.report({ node, messageId: 'missing' });
+            }
+          },
+        };
+      },
+    },
+  },
+};
+
 export default [
   {
     ignores: [
@@ -192,6 +236,15 @@ export default [
       'event-table-live-boundary/no-import-writer-internal': 'error',
       'event-table-live-boundary/no-drizzle-mutation-event-table-live': 'error',
       'event-table-live-boundary/no-raw-dml-on-event-table-live': 'error',
+    },
+  },
+  {
+    files: ['src/app/api/**/route.ts'],
+    plugins: {
+      'tenant-route': tenantRoutePlugin,
+    },
+    rules: {
+      'tenant-route/require-with-tenant-route': 'error',
     },
   },
 ];

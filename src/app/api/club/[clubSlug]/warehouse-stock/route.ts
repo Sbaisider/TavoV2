@@ -1,9 +1,6 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import { jsonSuccess, jsonErrorStructured } from "@/lib/api-response";
-import { getOrCreateRequestId } from "@/lib/request-id";
-import { requireFreshAuth } from "@/lib/auth-guards";
-import { requireMembership } from "@/lib/rbac";
-import * as tenantsRepo from "@/repos/tenants.repo";
+import { withTenantRoute } from "@/modules/core/tenancy/with-tenant-route";
 import * as warehouseZonesRepo from "@/repos/warehouse-zones.repo";
 import * as warehouseStockRepo from "@/repos/warehouse-stock.repo";
 import * as menusRepo from "@/repos/menus.repo";
@@ -18,50 +15,20 @@ import * as menuItemsRepo from "@/repos/menu-items.repo";
  *
  * Visibile a qualunque membership del tenant. La zona deve appartenere allo stesso tenant.
  */
-export async function GET(
-  request: NextRequest,
-  { params }: { params: Promise<{ clubSlug: string }> }
-) {
-  const { clubSlug } = await params;
-  const requestId = getOrCreateRequestId(request.headers);
-
-  const auth = await requireFreshAuth(request);
-  if (!auth.session) {
-    return NextResponse.json(
-      jsonErrorStructured("UNAUTHORIZED", "Sessione richiesta", requestId),
-      { status: 401 }
-    );
-  }
-
-  const tenant = await tenantsRepo.findBySlug(clubSlug);
-  if (!tenant) {
-    return NextResponse.json(
-      jsonErrorStructured("NOT_FOUND", "Club non trovato", requestId),
-      { status: 404 }
-    );
-  }
-
-  const ctx = await requireMembership(tenant.id, auth.session);
-  if (!ctx) {
-    return NextResponse.json(
-      jsonErrorStructured("FORBIDDEN", "Accesso al club negato", requestId),
-      { status: 403 }
-    );
-  }
-
+export const GET = withTenantRoute<{ clubSlug: string }>({}, async (request, ctx) => {
   const zoneId = request.nextUrl.searchParams.get("zoneId")?.trim() ?? "";
   if (!zoneId) {
     return NextResponse.json(
-      jsonErrorStructured("BAD_REQUEST", "Query zoneId obbligatoria", requestId),
+      jsonErrorStructured("BAD_REQUEST", "Query zoneId obbligatoria", ctx.requestId),
       { status: 400 }
     );
   }
 
   // La zona deve esistere e appartenere al tenant (tenant scoping).
-  const zone = await warehouseZonesRepo.getByIdAndTenant(zoneId, tenant.id);
+  const zone = await warehouseZonesRepo.getByIdAndTenant(zoneId, ctx.tenant.id);
   if (!zone) {
     return NextResponse.json(
-      jsonErrorStructured("ZONE_NOT_FOUND", "Zona non trovata", requestId),
+      jsonErrorStructured("ZONE_NOT_FOUND", "Zona non trovata", ctx.requestId),
       { status: 404 }
     );
   }
@@ -75,7 +42,7 @@ export async function GET(
 
   let menuItemsByProductId: Map<string, { priceCents: number; menuItemId: string }> | null = null;
   if (menuVisibleOnly) {
-    const activeMenu = await menusRepo.getActiveByTenantId(tenant.id);
+    const activeMenu = await menusRepo.getActiveByTenantId(ctx.tenant.id);
     if (!activeMenu) {
       // Niente menù attivo → composer non può proporre nessun prodotto.
       // Risposta: data vuota + codice diagnostico nell'envelope (success vuoto è meno
@@ -84,7 +51,7 @@ export async function GET(
         jsonErrorStructured(
           "NO_ACTIVE_MENU",
           "Nessun menù attivo per questo club. Attiva un menù dalla pagina Menù.",
-          requestId
+          ctx.requestId
         ),
         { status: 409 }
       );
@@ -119,5 +86,5 @@ export async function GET(
       };
     });
 
-  return NextResponse.json(jsonSuccess(data, requestId));
-}
+  return NextResponse.json(jsonSuccess(data, ctx.requestId));
+});

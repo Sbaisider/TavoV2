@@ -14,7 +14,7 @@ La strategia adottata è "value-first con fondamenta non rinviabili": il Club re
 | Fase | Nome | Stato | % | Inizio | Fine prevista | Note |
 |---|---|---|---|---|---|---|
 | TS-0 | Messa in sicurezza, rete di test, fonte di verità | In corso | 95% | 14/09/2026 | 02/10/2026 | TS-0.1..TS-0.4 completate e mergiate su main (PR #1, #5, #3, #4) il 17/09/2026; tag `club-v1.12.1` e hotfix rilasciato sull'istanza demo locale con revoca di tutte le sessioni; CI attiva e verde. Branch protection BLOCCATA dal piano GitHub Free su repo privato: serve GitHub Pro (~4$/mese) o repo pubblico — decisione di Omar. Resta anche la LOI del pilota (entro 02/10/2026) |
-| TS-1 | Core minimo nel monolite: entitlement, stato tenant, gateway in-process, confini | In corso | 40% | 18/09/2026 | 30/10/2026 | Avviata in anticipo il 18/09/2026 (TS-0 chiusa in anticipo; resta solo la LOI). D-03 chiusa (ADR-002, opzione a). TS-1.1 completata sul branch `ts-1.1/entitlements` (PR in revisione); backfill applicato al DB demo |
+| TS-1 | Core minimo nel monolite: entitlement, stato tenant, gateway in-process, confini | In corso | 80% | 18/09/2026 | 30/10/2026 | TS-1.1 mergiata. TS-1.2 completata il 28/09/2026 (branch `ts-1.2/with-tenant-route`, PR in revisione): 88/89 route sul wrapper, matrice 845 test, p95 −3,9 ms vs baseline. Resta TS-1.3 (confini moduli) |
 | TS-2 | AI Gateway v0 e Club pronto per il pilota | Non iniziata | 0% | 02/11/2026 | 02/12/2026 | Richiede la decisione sull'OCR con provider esterno (02/11/2026); estesa con TS-2.4 Magazzino intelligente (requisiti pilota del 23/09/2026) |
 | TS-3 | PostgreSQL: data access async, schema pg con campi standard, ETL | Non iniziata | 0% | 23/11/2026 | 22/01/2027 | 7 settimane di lavoro effettivo; pausa natalizia 21/12/2026–01/01/2027; freeze delle feature Club |
 | TS-4 | Cloud UE e go-live pilota Tavo x Club | Non iniziata | 0% | 25/01/2027 | 19/02/2027 | Milestone M1: prima serata reale del pilota il 27/02/2027 |
@@ -657,9 +657,9 @@ Criteri di accettazione (l'enforcement su tutte le API arriva con il codemod di 
 
 Criteri di accettazione:
 
-- [ ] `git grep -n "tenantsRepo.findBySlug" -- src/app/api/club` non restituisce righe; la regola di lint è attiva in error.
-- [ ] La matrice copre 75 route club su 75 più le 6 route con `tenantId` (oggi 8 handler in totale); per ogni route, con il modulo `club` disattivato la risposta è 403 `MODULE_NOT_ACTIVE` e con tenant `suspended` è 423 `TENANT_SUSPENDED`.
-- [ ] Il p95 locale di `GET /api/club/[slug]/live-tables`, misurato con lo stesso script di benchmark prima e dopo, cresce al massimo di 15 ms rispetto a TS-0; `pnpm test:e2e` verde.
+- [x] `git grep -n "tenantsRepo.findBySlug" -- src/app/api/club` restituisce la sola eccezione documentata `floorplans/[id]/duplicate` (route platform-admin con claim `pa`, senza membership: incompatibile col wrapper, trasloca sotto `/api/admin` in TS-2.3, in allowlist della regola di lint); la regola `tenant-route/require-with-tenant-route` è attiva in error su tutte le altre.
+- [x] La matrice copre 74 route club su 75 (esclusa la sola eccezione sopra) più le 6 route base con `tenantId` in query/body; le route-figlie `tenantId` con tenant derivato dalla risorsa (`tenantFrom: "resolver"`) sono coperte dai loro test dedicati. Per ogni route in matrice: 401 anonimo, 403 altro tenant, 403 `MODULE_NOT_ACTIVE` a modulo disattivato, 423 `TENANT_SUSPENDED` a tenant sospeso, envelope + `x-request-id`. Suite 845/845.
+- [x] p95 di `GET /api/club/[slug]/live-tables` (stesso script `pnpm bench:live-tables`, prima/dopo): baseline 11,166 ms → finale 7,286 ms (−3,88 ms, budget +15 ms) — vedi `docs/perf/ts-1.2-live-tables.md`; `pnpm test:e2e` verde.
 
 #### TS-1.3 — Confini modulari per il codice nuovo
 

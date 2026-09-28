@@ -1,3 +1,4 @@
+import "server-only";
 import { db } from "@/db";
 import { authChallenges } from "@/db/schema";
 import { eq, and, lt } from "drizzle-orm";

@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import styles from "../../club.module.css";
+import styles from "@/modules/club/ui/club.module.css";
 
 type LocationItem = { id: string; name: string };
 

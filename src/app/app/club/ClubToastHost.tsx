@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { CLUB_TOAST_EVENT, type ClubToastDetail, type ClubToastPlacement, type ClubToastVariant } from "@/lib/club-toast";
 import { playClubNotificationSound } from "@/lib/club-notification-sound";
-import styles from "./club.module.css";
+import styles from "@/modules/club/ui/club.module.css";
 
 type ToastItem = {
   message: string;

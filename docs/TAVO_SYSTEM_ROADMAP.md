@@ -14,7 +14,7 @@ La strategia adottata è "value-first con fondamenta non rinviabili": il Club re
 | Fase | Nome | Stato | % | Inizio | Fine prevista | Note |
 |---|---|---|---|---|---|---|
 | TS-0 | Messa in sicurezza, rete di test, fonte di verità | In corso | 95% | 14/09/2026 | 02/10/2026 | TS-0.1..TS-0.4 completate e mergiate su main (PR #1, #5, #3, #4) il 17/09/2026; tag `club-v1.12.1` e hotfix rilasciato sull'istanza demo locale con revoca di tutte le sessioni; CI attiva e verde. Branch protection BLOCCATA dal piano GitHub Free su repo privato: serve GitHub Pro (~4$/mese) o repo pubblico — decisione di Omar. Resta anche la LOI del pilota (entro 02/10/2026) |
-| TS-1 | Core minimo nel monolite: entitlement, stato tenant, gateway in-process, confini | In corso | 80% | 18/09/2026 | 30/10/2026 | TS-1.1 mergiata. TS-1.2 completata il 28/09/2026 (branch `ts-1.2/with-tenant-route`, PR in revisione): 88/89 route sul wrapper, matrice 845 test, p95 −3,9 ms vs baseline. Resta TS-1.3 (confini moduli) |
+| TS-1 | Core minimo nel monolite: entitlement, stato tenant, gateway in-process, confini | Completata | 100% | 18/09/2026 | 30/10/2026 | Chiusa il 28/09/2026, un mese in anticipo: TS-1.1 e TS-1.2 mergiate (88/89 route sul wrapper, matrice 850 test, p95 −3,9 ms), TS-1.3 su branch `ts-1.3/confini-moduli` (PR in revisione): confini in error, server-only su 85 file, inversioni components→app risolte. Tag `club-v1.13.0` al merge |
 | TS-2 | AI Gateway v0 e Club pronto per il pilota | Non iniziata | 0% | 02/11/2026 | 02/12/2026 | Richiede la decisione sull'OCR con provider esterno (02/11/2026); estesa con TS-2.4 Magazzino intelligente (requisiti pilota del 23/09/2026) |
 | TS-3 | PostgreSQL: data access async, schema pg con campi standard, ETL | Non iniziata | 0% | 23/11/2026 | 22/01/2027 | 7 settimane di lavoro effettivo; pausa natalizia 21/12/2026–01/01/2027; freeze delle feature Club |
 | TS-4 | Cloud UE e go-live pilota Tavo x Club | Non iniziata | 0% | 25/01/2027 | 19/02/2027 | Milestone M1: prima serata reale del pilota il 27/02/2027 |
@@ -671,8 +671,8 @@ Criteri di accettazione:
 
 Criteri di accettazione:
 
-- [ ] `pnpm lint` termina con 0 errori con le nuove regole in error; la fixture che viola un confine fa fallire il test delle regole.
-- [ ] `pnpm build` verde: `server-only` non rompe i client component.
+- [x] `pnpm lint` termina con 0 errori con le nuove regole in error (le due inversioni components→app reali sono state risolte spostando `SerataReservationFormBody`, `serataReservationFormShared`, `SerateList.module.css` e `club.module.css` in `src/modules/club/{reservations/ui,ui}`); le 4 fixture di violazione in `__lint-fixtures__` fanno scattare `no-restricted-imports` nel test `lint-boundaries.test.ts` (5/5, incluso il controllo che provider AI ed eccezione bolla-ocr restino leciti).
+- [x] `pnpm build` verde con `import "server-only"` su 85 file (`src/services/*`, `src/repos/*`, `src/db/index.ts`); Vitest e gli script CLI usano lo stub `src/test/stubs/server-only.ts` (alias in `vitest.config.mjs`, `tsconfig.scripts.json` per tsx). Suite 850/850, E2E verde.
 
 **Migrazioni DB.** `0066_entitlements` (additiva, con campi standard e backfill dei moduli per i tenant club). Estensione dell'enum `tenants.status` (solo a livello applicativo su SQLite, perché la colonna non ha CHECK).
 

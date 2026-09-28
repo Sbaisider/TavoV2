@@ -1,3 +1,4 @@
+import "server-only";
 import type { Floorplan } from "@/db/schema";
 import type { VenueTable } from "@/db/schema";
 import type { Event } from "@/db/schema";

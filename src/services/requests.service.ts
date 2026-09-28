@@ -1,3 +1,4 @@
+import "server-only";
 import { db, sqliteDb, dbPathForLogging } from "@/db";
 import { randomUUID } from "crypto";
 import { accessRequests, memberships } from "@/db/schema";

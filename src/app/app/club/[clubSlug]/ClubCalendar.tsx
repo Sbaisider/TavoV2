@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import styles from "../club.module.css";
+import styles from "@/modules/club/ui/club.module.css";
 
 export type CalendarEvent = {
   id: string;

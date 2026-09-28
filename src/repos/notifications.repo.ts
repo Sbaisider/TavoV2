@@ -1,3 +1,4 @@
+import "server-only";
 import { sqliteDb, dbPathForLogging } from "@/db";
 
 export type NotificationRow = {

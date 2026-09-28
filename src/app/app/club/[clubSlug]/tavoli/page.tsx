@@ -9,7 +9,7 @@ import * as venueTablesRepo from "@/repos/venue-tables.repo";
 import * as tableReservationsRepo from "@/repos/table-reservations.repo";
 import * as floorplansRepo from "@/repos/floorplans.repo";
 import { TavoliClient } from "./TavoliClient";
-import styles from "../../club.module.css";
+import styles from "@/modules/club/ui/club.module.css";
 
 type Props = { params: Promise<{ clubSlug: string }> };
 

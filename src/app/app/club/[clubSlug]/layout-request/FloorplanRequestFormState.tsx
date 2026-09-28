@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import styles from "../../club.module.css";
+import styles from "@/modules/club/ui/club.module.css";
 
 export type LocationOption = { id: string; name: string };
 

@@ -1,3 +1,4 @@
+import "server-only";
 /**
  * Gestione team del club (RBAC): elenco membri, invito, revoca membership,
  * cambio ruolo, inviti pendenti e revoca invito.

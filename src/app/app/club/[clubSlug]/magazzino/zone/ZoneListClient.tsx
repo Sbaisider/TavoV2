@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import styles from "../../../club.module.css";
+import styles from "@/modules/club/ui/club.module.css";
 import type { WarehouseZone } from "@/db/schema";
 
 type LocationLite = { id: string; name: string };

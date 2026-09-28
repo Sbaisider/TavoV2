@@ -35,7 +35,7 @@ import { FloorplanCapabilityBanner } from "../../tavoli/FloorplanCapabilityBanne
 import type { LiveMapReservation } from "@/components/floor-plan/liveReservationOverlays";
 import type { UnifiedVenueReservationPayload } from "@/components/floor-plan/UnifiedVenueTableModal";
 import type { TableReservationWithIntegrity } from "@/services/reservations.service";
-import styles from "../../../club.module.css";
+import styles from "@/modules/club/ui/club.module.css";
 
 type Props = { params: Promise<{ clubSlug: string; eventId: string }> };
 

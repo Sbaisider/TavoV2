@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useMemo, useState } from "react";
-import styles from "../../../club.module.css";
+import styles from "@/modules/club/ui/club.module.css";
 import type {
   ConsumptionRow,
   SlowMoverRow,

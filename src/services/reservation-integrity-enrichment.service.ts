@@ -1,3 +1,4 @@
+import "server-only";
 /**
  * Single source for reservation integrity evaluation and enrichment (Step 5/6/6.7).
  *

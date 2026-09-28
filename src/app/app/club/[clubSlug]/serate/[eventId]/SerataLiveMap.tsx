@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import styles from "../../../club.module.css";
+import styles from "@/modules/club/ui/club.module.css";
 import { LiveFloorplanView } from "@/components/floor-plan/LiveFloorplanView";
 import { TableOrdersListModal } from "@/components/orders/TableOrdersListModal";
 import type { LiveMapReservation } from "@/components/floor-plan/liveReservationOverlays";

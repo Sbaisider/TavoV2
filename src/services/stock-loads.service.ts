@@ -1,3 +1,4 @@
+import "server-only";
 import { randomUUID } from "crypto";
 import { sqliteDb } from "@/db";
 import * as stockLoadsRepo from "@/repos/stock-loads.repo";

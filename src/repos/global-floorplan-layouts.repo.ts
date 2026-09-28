@@ -1,3 +1,4 @@
+import "server-only";
 import { db } from "@/db";
 import { globalFloorplanLayouts } from "@/db/schema";
 import { asc, eq } from "drizzle-orm";

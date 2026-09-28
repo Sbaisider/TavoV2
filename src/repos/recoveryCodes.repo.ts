@@ -1,3 +1,4 @@
+import "server-only";
 import { db } from "@/db";
 import { recoveryCodes } from "@/db/schema";
 import { and, eq, isNull } from "drizzle-orm";

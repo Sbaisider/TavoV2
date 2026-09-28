@@ -1,3 +1,4 @@
+import "server-only";
 import { randomUUID, randomInt } from "crypto";
 import { db } from "@/db";
 import { prLists, prListEntries, auditLog, events, users } from "@/db/schema";

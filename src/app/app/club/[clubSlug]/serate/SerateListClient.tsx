@@ -3,8 +3,8 @@
 import { useState, useEffect, useMemo, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import styles from "../../club.module.css";
-import dash from "./SerateList.module.css";
+import styles from "@/modules/club/ui/club.module.css";
+import dash from "@/modules/club/reservations/ui/SerateList.module.css";
 import { SerateCalendar } from "./SerateCalendar";
 
 type EventRow = {

@@ -12,12 +12,14 @@ function normPath(filename) {
   return filename.replace(/\\/g, '/');
 }
 
+/* TS-1.3: match sul nome file, non sul path esatto — le regole continuano a
+ * valere quando i file verranno spostati nei moduli (TS-6.2, TS-7.1). */
 function isLiveTableServiceFile(filename) {
-  return normPath(filename).endsWith('src/services/live-table.service.ts');
+  return normPath(filename).endsWith('/live-table.service.ts');
 }
 
 function isEventTableLiveWritesInternalFile(filename) {
-  return normPath(filename).endsWith('src/repos/event-table-live-writes.internal.ts');
+  return normPath(filename).endsWith('/event-table-live-writes.internal.ts');
 }
 
 const WRITER_INTERNAL_TOKEN = 'event-table-live-writes.internal';
@@ -181,6 +183,33 @@ const tenantRoutePlugin = {
   },
 };
 
+/* TS-1.3 — Costanti dei confini modulari, composte negli scope più sotto. */
+const AI_SDK_MSG = 'SDK AI solo in src/modules/core/ai/providers/** (G-06).';
+const AI_SDK_PATHS = ['@anthropic-ai/sdk', 'openai', '@google/genai', 'ollama', 'groq-sdk'].map(
+  (name) => ({ name, message: AI_SDK_MSG })
+);
+const AI_SDK_PATTERN = { group: ['@anthropic-ai/*', '@mistralai/*'], message: AI_SDK_MSG };
+const NO_APP_PATTERN = {
+  group: ['@/app', '@/app/*'],
+  message:
+    'src/components e src/modules non importano @/app (G-11): sposta il condiviso in src/modules/<area>/ui.',
+};
+const NO_VERTICALS_PATTERN = {
+  group: [
+    '@/modules/club',
+    '@/modules/club/*',
+    '@/modules/restaurant',
+    '@/modules/restaurant/*',
+    '@/modules/hotel',
+    '@/modules/hotel/*',
+  ],
+  message: 'src/modules/core non importa i moduli verticali (G-10).',
+};
+const NO_DB_PATTERN = {
+  group: ['@/db', '@/db/*'],
+  message: 'Il codice client non importa @/db né codice server (G-12).',
+};
+
 export default [
   {
     ignores: [
@@ -245,6 +274,72 @@ export default [
     },
     rules: {
       'tenant-route/require-with-tenant-route': 'error',
+    },
+  },
+
+  /* ============================================================
+   * TS-1.3 — Confini modulari (G-10, G-11, G-12, P-13).
+   * Le fixture di violazione vivono in cartelle __lint-fixtures__,
+   * escluse dal lint principale e lintate solo dal test
+   * src/test/unit/lint-boundaries.test.ts (ignore: false).
+   * ============================================================ */
+  { ignores: ['**/__lint-fixtures__/**'] },
+
+  // NB flat config: 'no-restricted-imports' NON si somma tra oggetti che
+  // matchano lo stesso file (l'ultimo vince). Ogni scope qui sotto è quindi
+  // auto-contenuto: ripete le liste che gli competono, composte dalle costanti.
+  {
+    files: ['src/**/*.{ts,tsx}'],
+    ignores: [
+      'src/modules/core/ai/providers/**',
+      // ECCEZIONE TEMPORANEA (si rimuove in TS-2.2): bolla-ocr chiama
+      // direttamente @anthropic-ai/sdk finché non passa dall'AI Gateway.
+      'src/services/bolla-ocr.service.ts',
+    ],
+    rules: {
+      'no-restricted-imports': ['error', { paths: AI_SDK_PATHS, patterns: [AI_SDK_PATTERN] }],
+    },
+  },
+  {
+    // modules (verticali e shared): SDK AI + niente @/app.
+    files: ['src/modules/**/*.{ts,tsx}'],
+    ignores: ['src/modules/core/ai/providers/**'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        { paths: AI_SDK_PATHS, patterns: [AI_SDK_PATTERN, NO_APP_PATTERN] },
+      ],
+    },
+  },
+  {
+    // core: in più non importa i verticali (G-10).
+    files: ['src/modules/core/**/*.{ts,tsx}'],
+    ignores: ['src/modules/core/ai/providers/**'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        { paths: AI_SDK_PATHS, patterns: [AI_SDK_PATTERN, NO_APP_PATTERN, NO_VERTICALS_PATTERN] },
+      ],
+    },
+  },
+  {
+    // components: SDK AI + niente @/app (G-11).
+    files: ['src/components/**/*.{ts,tsx}'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        { paths: AI_SDK_PATHS, patterns: [AI_SDK_PATTERN, NO_APP_PATTERN] },
+      ],
+    },
+  },
+  {
+    // Codice client: SDK AI + mai @/db (G-12).
+    files: ['src/lib/client/**/*.{ts,tsx}', 'src/**/contracts/**/*.{ts,tsx}'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        { paths: AI_SDK_PATHS, patterns: [AI_SDK_PATTERN, NO_DB_PATTERN] },
+      ],
     },
   },
 ];

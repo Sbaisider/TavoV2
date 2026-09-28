@@ -1,5 +1,5 @@
 import { notFound } from "next/navigation";
-import styles from "../../../club.module.css";
+import styles from "@/modules/club/ui/club.module.css";
 import { requireSession } from "@/lib/auth";
 import { requireMembership } from "@/lib/rbac";
 import { FINANCE_READ_ROLES } from "@/lib/session";

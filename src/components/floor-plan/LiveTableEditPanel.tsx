@@ -6,10 +6,10 @@ import { liveRowPropsSyncKey, type LiveRow } from "@/lib/live-row";
 import { buildPaymentSummaryForLiveFromReservation } from "@/lib/reservation-live-display";
 import { parsePaxPaymentMethodsFromJson, type PaxPaymentMethod } from "@/lib/pax-payment";
 import { countPaxPaidInFlags, parsePaxPaidFromJson } from "@/lib/pax-paid";
-import styles from "../../app/app/club/club.module.css";
-import serateDash from "@/app/app/club/[clubSlug]/serate/SerateList.module.css";
+import styles from "@/modules/club/ui/club.module.css";
+import serateDash from "@/modules/club/reservations/ui/SerateList.module.css";
 import { buildZoneSelectRows, zoneSelectShouldDisable } from "@/lib/location-zones-ui";
-import { PaxPaidCheckbox } from "@/app/app/club/[clubSlug]/serate/[eventId]/SerataReservationFormBody";
+import { PaxPaidCheckbox } from "@/modules/club/reservations/ui/SerataReservationFormBody";
 import { clubMutationFailure, clubMutationSuccessNotify } from "@/lib/club-mutation-handlers";
 import type { OptimisticTelemetryContext } from "@/lib/optimistic-write-telemetry";
 

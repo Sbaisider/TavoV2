@@ -1,3 +1,4 @@
+import "server-only";
 /**
  * Auth service — validation, business rules, structured errors.
  * Double opt-in: register creates pending_signup only; verifyEmail creates user+tenant+membership.

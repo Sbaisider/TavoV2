@@ -5,7 +5,7 @@ import { ClubAccountMenu } from "./ClubAccountMenu";
 import { ClubNav } from "./ClubNav";
 import { ClubToastHost } from "./ClubToastHost";
 import { NotificationBell } from "../NotificationBell";
-import styles from "./club.module.css";
+import styles from "@/modules/club/ui/club.module.css";
 
 type Props = {
   clubSlug: string;

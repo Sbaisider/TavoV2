@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import styles from "../../club.module.css";
+import styles from "@/modules/club/ui/club.module.css";
 import type { ClubFloorplanRequestDto } from "@/lib/club-floorplan-request.dto";
 import { FloorplanRequestFormState, type LocationOption } from "./FloorplanRequestFormState";
 import { PendingRequestState } from "./PendingRequestState";

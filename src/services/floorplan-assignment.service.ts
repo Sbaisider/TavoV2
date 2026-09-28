@@ -1,3 +1,4 @@
+import "server-only";
 /**
  * Converts a platform-admin template document into floorplan_objects rows.
  * Used when assigning a template to a club: create derived floorplan then copy structure.

@@ -1,3 +1,4 @@
+import "server-only";
 import * as warehouseZonesRepo from "@/repos/warehouse-zones.repo";
 import * as warehouseStockRepo from "@/repos/warehouse-stock.repo";
 import * as locationsRepo from "@/repos/locations.repo";

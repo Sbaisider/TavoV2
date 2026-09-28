@@ -1,3 +1,4 @@
+import "server-only";
 /**
  * INTERNAL — sole mutazioni su `event_table_live` (Drizzle).
  *

@@ -1,3 +1,4 @@
+import "server-only";
 import { db } from "@/db";
 import { invites } from "@/db/schema";
 import { and, eq, gt, isNull, desc } from "drizzle-orm";

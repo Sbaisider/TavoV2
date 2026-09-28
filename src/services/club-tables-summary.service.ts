@@ -1,3 +1,4 @@
+import "server-only";
 import * as tenantsRepo from "@/repos/tenants.repo";
 import { getWorkingEventForTenant } from "@/lib/active-event";
 import * as locationsRepo from "@/repos/locations.repo";

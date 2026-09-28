@@ -3,13 +3,13 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
-import clubStyles from "@/app/app/club/club.module.css";
-import serateDash from "@/app/app/club/[clubSlug]/serate/SerateList.module.css";
+import clubStyles from "@/modules/club/ui/club.module.css";
+import serateDash from "@/modules/club/reservations/ui/SerateList.module.css";
 import {
   SerataReservationFormBody,
   SerataReservationModalPaymentAside,
-} from "@/app/app/club/[clubSlug]/serate/[eventId]/SerataReservationFormBody";
-import type { SerataReservationFormTableOption } from "@/app/app/club/[clubSlug]/serate/[eventId]/SerataReservationFormBody";
+} from "@/modules/club/reservations/ui/SerataReservationFormBody";
+import type { SerataReservationFormTableOption } from "@/modules/club/reservations/ui/SerataReservationFormBody";
 import { liveRowPropsSyncKey, type LiveRow } from "@/lib/live-row";
 import { buildPaymentSummaryForLiveFromReservation } from "@/lib/reservation-live-display";
 import { parsePaxPaymentMethodsFromJson, type PaxPaymentMethod } from "@/lib/pax-payment";
@@ -39,7 +39,7 @@ import {
   parsePaxPaymentsFromReservation,
   parsePaxPricesFromReservation,
   type PaxPaymentMethod as SerataPaxMethod,
-} from "@/app/app/club/[clubSlug]/serate/[eventId]/serataReservationFormShared";
+} from "@/modules/club/reservations/ui/serataReservationFormShared";
 
 export type UnifiedVenueReservationPayload = {
   id: string;

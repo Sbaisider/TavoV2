@@ -1,3 +1,4 @@
+import "server-only";
 import { db } from "@/db";
 import { publicClubProfiles, events, prLists } from "@/db/schema";
 import { and, eq, or } from "drizzle-orm";

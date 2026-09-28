@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import styles from "../../../club.module.css";
+import styles from "@/modules/club/ui/club.module.css";
 import type { MovementListRow } from "@/repos/stock-movements.repo";
 import type { StockMovementType } from "@/db/schema";
 

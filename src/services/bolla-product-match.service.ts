@@ -1,3 +1,4 @@
+import "server-only";
 import { distance } from "fastest-levenshtein";
 import type { Product } from "@/db/schema";
 import { parseVolumeMl } from "@/lib/volume";

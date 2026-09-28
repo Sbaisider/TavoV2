@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import styles from "./club/club.module.css";
+import styles from "@/modules/club/ui/club.module.css";
 
 function IconUser() {
   return (

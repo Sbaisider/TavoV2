@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { getSpaceSwitchHref } from "@/lib/space-switch";
-import styles from "./club.module.css";
+import styles from "@/modules/club/ui/club.module.css";
 
 type ClubItem = { slug: string; name: string };
 

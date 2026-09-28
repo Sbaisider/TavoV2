@@ -1,3 +1,4 @@
+import "server-only";
 import { db } from "@/db";
 import { productCategories, products } from "@/db/schema";
 import { eq, and, asc, sql } from "drizzle-orm";

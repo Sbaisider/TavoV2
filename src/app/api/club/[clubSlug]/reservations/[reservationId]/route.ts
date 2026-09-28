@@ -1,11 +1,8 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import { z } from "zod";
 import { jsonSuccess } from "@/lib/api-response";
-import { getOrCreateRequestId } from "@/lib/request-id";
-import { requireFreshAuth } from "@/lib/auth-guards";
-import { requireMembership } from "@/lib/rbac";
+import { withTenantRoute } from "@/modules/core/tenancy/with-tenant-route";
 import { guardReservationInScope } from "@/lib/club-scope-guard";
-import * as tenantsRepo from "@/repos/tenants.repo";
 import * as reservationsService from "@/services/reservations.service";
 import {
   UPDATE_RESERVATION_PATCH_DETAIL_KEYS,
@@ -45,53 +42,32 @@ const patchDetailsSchema = z.object({
   paxPaid: z.array(z.boolean()).nullable().optional(),
 });
 
+type RouteParams = { clubSlug: string; reservationId: string };
+
 /**
  * PATCH /api/club/[clubSlug]/reservations/[reservationId]
  * - Body `{ status, expectedUpdatedAt }`: transizione stato — `transitionReservationStatus`.
  * - Body con `venueTableId`, `expectedUpdatedAt` e campi prenotazione: `updateReservation` (PATCH non distruttiva + guard ottimistica Task 5.4).
+ *
+ * Il permesso resta la policy cambusa MANAGE_TABLE_RESERVATIONS (fino a TS-5.3).
  */
-export async function PATCH(
-  request: NextRequest,
-  { params }: { params: Promise<{ clubSlug: string; reservationId: string }> }
-) {
-  const requestId = getOrCreateRequestId(request.headers);
-  const auth = await requireFreshAuth(request);
-  if (!auth.session) {
-    return nextResponseForAppErrorCode(
-      CambusaOrdersErrorCode.UNAUTHORIZED,
-      "Sessione richiesta",
-      requestId
-    );
-  }
+export const PATCH = withTenantRoute<RouteParams>({}, async (request, ctx) => {
+  const { reservationId } = ctx.params;
 
-  const { clubSlug, reservationId } = await params;
-  const tenant = await tenantsRepo.findBySlug(clubSlug);
-  if (!tenant) {
-    return nextResponseForAppErrorCode(CambusaOrdersErrorCode.NOT_FOUND, "Club non trovato", requestId);
-  }
-
-  const membershipCtx = await requireMembership(tenant.id, auth.session);
-  if (!membershipCtx) {
-    return nextResponseForAppErrorCode(
-      CambusaOrdersErrorCode.FORBIDDEN,
-      "Accesso al club negato",
-      requestId
-    );
-  }
   const reservationPerm = canPerformCambusaOperation(CambusaOperation.MANAGE_TABLE_RESERVATIONS, {
-    membershipRole: membershipCtx.membership.role as TenantMembershipRole,
-    sessionUserId: auth.session.uid,
+    membershipRole: ctx.membership.role as TenantMembershipRole,
+    sessionUserId: ctx.userId,
   });
   if (!reservationPerm.allowed) {
-    return nextResponseForAppErrorCode(reservationPerm.code, reservationPerm.message, requestId);
+    return nextResponseForAppErrorCode(reservationPerm.code, reservationPerm.message, ctx.requestId);
   }
 
   // SC2: block LIMITED members from acting on reservations outside their location scope.
   const scopeErr = await guardReservationInScope(
-    membershipCtx.membership.scope,
-    tenant.id,
+    ctx.membership.scope,
+    ctx.tenant.id,
     reservationId,
-    requestId
+    ctx.requestId
   );
   if (scopeErr) return scopeErr;
 
@@ -102,26 +78,26 @@ export async function PATCH(
     return nextResponseForAppErrorCode(
       CambusaOrdersErrorCode.INVALID_JSON_BODY,
       "Invalid JSON body",
-      requestId
+      ctx.requestId
     );
   }
 
   const statusParsed = patchStatusSchema.safeParse(body);
   if (statusParsed.success) {
     const result = await reservationsService.transitionReservationStatus(
-      tenant.id,
+      ctx.tenant.id,
       reservationId,
       statusParsed.data.status,
       statusParsed.data.expectedUpdatedAt,
-      auth.session.uid
+      ctx.userId
     );
 
     if (result.ok) {
-      publishSerataSync(tenant.id, result.reservation.eventId, ["reservations", "live"]);
-      return NextResponse.json(jsonSuccess(result.reservation, requestId));
+      publishSerataSync(ctx.tenant.id, result.reservation.eventId, ["reservations", "live"]);
+      return NextResponse.json(jsonSuccess(result.reservation, ctx.requestId));
     }
 
-    return nextResponseForServiceError(result, requestId);
+    return nextResponseForServiceError(result, ctx.requestId);
   }
 
   const detailsParsed = patchDetailsSchema.safeParse(body);
@@ -129,7 +105,7 @@ export async function PATCH(
     return nextResponseForAppErrorCode(
       CambusaOrdersErrorCode.BAD_REQUEST,
       "Body non valido: usa { status, expectedUpdatedAt } oppure { venueTableId, expectedUpdatedAt, ... }",
-      requestId
+      ctx.requestId
     );
   }
 
@@ -161,7 +137,7 @@ export async function PATCH(
     details.paxPaid = d.paxPaid ?? null;
   }
 
-  const result = await reservationsService.updateReservation(tenant.id, reservationId, {
+  const result = await reservationsService.updateReservation(ctx.tenant.id, reservationId, {
     venueTableId: d.venueTableId.trim(),
     expectedUpdatedAt: d.expectedUpdatedAt,
     detailKeys,
@@ -169,67 +145,42 @@ export async function PATCH(
   });
 
   if (result.ok) {
-    publishSerataSync(tenant.id, result.reservation.eventId, ["reservations", "live"]);
-    return NextResponse.json(jsonSuccess(result.reservation, requestId));
+    publishSerataSync(ctx.tenant.id, result.reservation.eventId, ["reservations", "live"]);
+    return NextResponse.json(jsonSuccess(result.reservation, ctx.requestId));
   }
 
-  return nextResponseForServiceError(result, requestId);
-}
+  return nextResponseForServiceError(result, ctx.requestId);
+});
 
 /**
  * DELETE /api/club/[clubSlug]/reservations/[reservationId]
  * Elimina la prenotazione e riconcilia la riga live del tavolo.
  */
-export async function DELETE(
-  request: NextRequest,
-  { params }: { params: Promise<{ clubSlug: string; reservationId: string }> }
-) {
-  const requestId = getOrCreateRequestId(request.headers);
-  const auth = await requireFreshAuth(request);
-  if (!auth.session) {
-    return nextResponseForAppErrorCode(
-      CambusaOrdersErrorCode.UNAUTHORIZED,
-      "Sessione richiesta",
-      requestId
-    );
-  }
+export const DELETE = withTenantRoute<RouteParams>({}, async (request, ctx) => {
+  const { reservationId } = ctx.params;
 
-  const { clubSlug, reservationId } = await params;
-  const tenant = await tenantsRepo.findBySlug(clubSlug);
-  if (!tenant) {
-    return nextResponseForAppErrorCode(CambusaOrdersErrorCode.NOT_FOUND, "Club non trovato", requestId);
-  }
-
-  const membershipCtx = await requireMembership(tenant.id, auth.session);
-  if (!membershipCtx) {
-    return nextResponseForAppErrorCode(
-      CambusaOrdersErrorCode.FORBIDDEN,
-      "Accesso al club negato",
-      requestId
-    );
-  }
   const reservationPerm = canPerformCambusaOperation(CambusaOperation.MANAGE_TABLE_RESERVATIONS, {
-    membershipRole: membershipCtx.membership.role as TenantMembershipRole,
-    sessionUserId: auth.session.uid,
+    membershipRole: ctx.membership.role as TenantMembershipRole,
+    sessionUserId: ctx.userId,
   });
   if (!reservationPerm.allowed) {
-    return nextResponseForAppErrorCode(reservationPerm.code, reservationPerm.message, requestId);
+    return nextResponseForAppErrorCode(reservationPerm.code, reservationPerm.message, ctx.requestId);
   }
 
   // SC2: block LIMITED members from acting on reservations outside their location scope.
   const scopeErr = await guardReservationInScope(
-    membershipCtx.membership.scope,
-    tenant.id,
+    ctx.membership.scope,
+    ctx.tenant.id,
     reservationId,
-    requestId
+    ctx.requestId
   );
   if (scopeErr) return scopeErr;
 
-  const result = await reservationsService.deleteReservation(tenant.id, reservationId, auth.session.uid);
+  const result = await reservationsService.deleteReservation(ctx.tenant.id, reservationId, ctx.userId);
   if (result.ok) {
-    publishSerataSync(tenant.id, result.eventId, ["reservations", "live"]);
-    return NextResponse.json(jsonSuccess({ deleted: true }, requestId));
+    publishSerataSync(ctx.tenant.id, result.eventId, ["reservations", "live"]);
+    return NextResponse.json(jsonSuccess({ deleted: true }, ctx.requestId));
   }
 
-  return nextResponseForServiceError(result, requestId);
-}
+  return nextResponseForServiceError(result, ctx.requestId);
+});

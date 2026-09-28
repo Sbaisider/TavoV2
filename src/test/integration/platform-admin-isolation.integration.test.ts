@@ -281,6 +281,23 @@ describe("Platform admin isolation (TS-0.1)", () => {
     expect(apiRes.status).toBe(200);
   });
 
+  it("login del platform admin che è anche membro di un club: atterra sull'hub /app con pa", async () => {
+    const { userId, email } = await seedUser({ platformAdmin: true });
+    await seedClubWithMembership(userId, "owner");
+    const result = await login({ email, password: PASSWORD });
+    if ("challengeId" in result) throw new Error("2FA inattesa");
+    expect(result.redirectTo).toBe("/app");
+    const session = await verifySessionToken(result.sessionToken);
+    expect(session?.pa).toBe(true);
+  });
+
+  it("login del platform admin senza membership: resta su /app/admin", async () => {
+    const { email } = await seedUser({ platformAdmin: true });
+    const result = await login({ email, password: PASSWORD });
+    if ("challengeId" in result) throw new Error("2FA inattesa");
+    expect(result.redirectTo).toBe("/app/admin");
+  });
+
   it("cambio password: il platform admin mantiene pa e l'accesso a /api/admin/*", async () => {
     const { userId, email } = await seedUser({ platformAdmin: true });
     const cookie = await cookieFor(userId, email, { tenantId: "system", role: "admin", pa: true });

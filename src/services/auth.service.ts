@@ -171,6 +171,16 @@ export type LoginResult =
       challengeId: string;
     };
 
+/**
+ * Destinazione post-login del platform admin: chi ha anche membership di tenant
+ * atterra sull'hub /app (dove vede i propri locali e il link alla console),
+ * chi è solo admin di piattaforma va dritto a /app/admin.
+ */
+async function adminRedirectTarget(userId: string): Promise<string> {
+  const memberships = await userTenantsRepo.findAllByUserId(userId);
+  return memberships.length > 0 ? "/app" : "/app/admin";
+}
+
 export async function login(input: z.input<typeof loginSchema>): Promise<LoginResult> {
   const parsed = loginSchema.safeParse(input);
   if (!parsed.success) {
@@ -240,7 +250,7 @@ export async function login(input: z.input<typeof loginSchema>): Promise<LoginRe
       tenant: { id: "system", name: "Admin", slug: "admin", type: "club" },
       role: "admin",
       sessionToken,
-      redirectTo: "/app/admin",
+      redirectTo: await adminRedirectTarget(user.id),
       rememberMe,
     };
   }
@@ -420,7 +430,7 @@ export async function verify2fa(input: z.infer<typeof verify2faSchema>): Promise
       tenant: { id: "system", name: "Admin", slug: "admin", type: "club" },
       role: "admin",
       sessionToken,
-      redirectTo: "/app/admin",
+      redirectTo: await adminRedirectTarget(user.id),
       method: methodUsed,
       rememberMe,
     };
@@ -991,7 +1001,7 @@ async function buildLoginResultForUser(
       tenant: { id: "system", name: "Admin", slug: "admin", type: "club" },
       role: "admin",
       sessionToken,
-      redirectTo: "/app/admin",
+      redirectTo: await adminRedirectTarget(user.id),
       rememberMe,
     };
   }

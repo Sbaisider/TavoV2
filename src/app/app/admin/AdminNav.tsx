@@ -75,6 +75,17 @@ function IconUsers() {
   );
 }
 
+function IconDisco() {
+  // Link di uscita verso l'hub /app (i propri locali)
+  return (
+    <svg className={styles.navIcon} viewBox="0 0 24 24" fill="none" aria-hidden>
+      <circle cx="12" cy="12" r="8.4" stroke="currentColor" strokeWidth="1.4" />
+      <ellipse cx="12" cy="12" rx="8.4" ry="2.85" stroke="currentColor" strokeWidth="1.15" />
+      <path d="M12 3.6v16.8" stroke="currentColor" strokeWidth="1.15" strokeLinecap="round" opacity="0.4" />
+    </svg>
+  );
+}
+
 function IconLogout() {
   return (
     <svg className={styles.navIcon} viewBox="0 0 24 24" fill="none" aria-hidden>
@@ -136,6 +147,10 @@ export function AdminNav() {
         </ul>
 
         <div className={styles.sidebarFoot}>
+          <Link href="/app" className={styles.navLink}>
+            <IconDisco />
+            <span>I miei locali</span>
+          </Link>
           <button
             type="button"
             className={styles.logoutBtn}

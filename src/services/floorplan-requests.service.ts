@@ -1,3 +1,4 @@
+import "server-only";
 import { randomUUID } from "crypto";
 import { db, sqliteDb } from "@/db";
 import { auditLog } from "@/db/schema";

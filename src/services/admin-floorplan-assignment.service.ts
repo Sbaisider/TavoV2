@@ -1,3 +1,4 @@
+import "server-only";
 import * as tenantsRepo from "@/repos/tenants.repo";
 import * as locationsRepo from "@/repos/locations.repo";
 import * as globalFloorplanLayoutsRepo from "@/repos/global-floorplan-layouts.repo";

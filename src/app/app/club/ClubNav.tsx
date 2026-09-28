@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useParams, useRouter } from "next/navigation";
 import { useCallback, useRef, useState } from "react";
-import styles from "./club.module.css";
+import styles from "@/modules/club/ui/club.module.css";
 import {
   IconDashboard,
   IconCalendar,

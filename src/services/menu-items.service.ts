@@ -1,3 +1,4 @@
+import "server-only";
 import * as menuItemsRepo from "@/repos/menu-items.repo";
 import * as menusRepo from "@/repos/menus.repo";
 import * as productsRepo from "@/repos/products.repo";

@@ -7,7 +7,7 @@ import * as floorplansRepo from "@/repos/floorplans.repo";
 import * as floorplanObjectsRepo from "@/repos/floorplan-objects.repo";
 import * as venueTablesRepo from "@/repos/venue-tables.repo";
 import { ClubFloorplanEditor } from "@/components/floor-plan/ClubFloorplanEditor";
-import styles from "../../../club.module.css";
+import styles from "@/modules/club/ui/club.module.css";
 
 type Props = { params: Promise<{ clubSlug: string; floorplanId: string }> };
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import styles from "../../club.module.css";
+import styles from "@/modules/club/ui/club.module.css";
 
 /**
  * Scansione QR ingresso con la fotocamera (check-in cassa da telefono/tablet).

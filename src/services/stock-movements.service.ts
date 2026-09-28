@@ -1,3 +1,4 @@
+import "server-only";
 import { sqliteDb } from "@/db";
 import * as stockMovementsRepo from "@/repos/stock-movements.repo";
 import * as warehouseZonesRepo from "@/repos/warehouse-zones.repo";

@@ -1,3 +1,4 @@
+import "server-only";
 import { and, desc, eq, gte, inArray, lte, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { hourKeyRome } from "@/lib/events/rules";

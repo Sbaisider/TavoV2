@@ -2,8 +2,8 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import styles from "../../../club.module.css";
-import serateDash from "../SerateList.module.css";
+import styles from "@/modules/club/ui/club.module.css";
+import serateDash from "@/modules/club/reservations/ui/SerateList.module.css";
 import { useIdempotencyKey } from "@/lib/client/use-idempotency-key";
 
 type EventDetail = {

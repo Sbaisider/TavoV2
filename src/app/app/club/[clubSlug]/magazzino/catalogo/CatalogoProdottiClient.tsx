@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import styles from "../../../club.module.css";
+import styles from "@/modules/club/ui/club.module.css";
 import type { Product } from "@/db/schema";
 import { showClubToast } from "@/lib/club-toast";
 

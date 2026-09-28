@@ -1,3 +1,4 @@
+import "server-only";
 import { db } from "@/db";
 import { events, tableReservations } from "@/db/schema";
 import { eq, and, asc, count, inArray, ne } from "drizzle-orm";

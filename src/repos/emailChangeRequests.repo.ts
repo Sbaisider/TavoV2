@@ -1,3 +1,4 @@
+import "server-only";
 import { db } from "@/db";
 import { emailChangeRequests } from "@/db/schema";
 import { and, eq, isNull } from "drizzle-orm";

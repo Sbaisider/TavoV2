@@ -6,7 +6,7 @@ import * as tenantsRepo from "@/repos/tenants.repo";
 import * as eventsRepo from "@/repos/events.repo";
 import * as formatsRepo from "@/repos/formats.repo";
 import { SerateListClient } from "./SerateListClient";
-import serateDash from "./SerateList.module.css";
+import serateDash from "@/modules/club/reservations/ui/SerateList.module.css";
 
 type Props = { params: Promise<{ clubSlug: string }> };
 

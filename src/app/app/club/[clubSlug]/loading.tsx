@@ -1,4 +1,4 @@
-import styles from "../club.module.css";
+import styles from "@/modules/club/ui/club.module.css";
 import loadingStyles from "./loading.module.css";
 
 /**

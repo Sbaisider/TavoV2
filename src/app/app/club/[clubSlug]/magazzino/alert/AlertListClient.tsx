@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useState } from "react";
-import styles from "../../../club.module.css";
+import styles from "@/modules/club/ui/club.module.css";
 import type { StockAlertRow } from "@/repos/warehouse-stock.repo";
 import { StockTransferModal } from "@/components/warehouse/StockTransferModal";
 

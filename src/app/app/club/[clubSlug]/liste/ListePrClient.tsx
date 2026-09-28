@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import styles from "../../club.module.css";
+import styles from "@/modules/club/ui/club.module.css";
 import { QrScanButton } from "./QrScanButton";
 import { useIdempotencyKey } from "@/lib/client/use-idempotency-key";
 

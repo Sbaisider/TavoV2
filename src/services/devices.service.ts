@@ -1,3 +1,4 @@
+import "server-only";
 /**
  * Dispositivi kiosk (POS) + sblocco operatore via PIN.
  *

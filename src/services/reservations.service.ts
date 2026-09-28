@@ -1,3 +1,4 @@
+import "server-only";
 /**
  * Table reservations service. Event-aware: live operations use active event;
  * historical/detail operations use explicit eventId (validated tenant ownership).

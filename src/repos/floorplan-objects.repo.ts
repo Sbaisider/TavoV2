@@ -1,3 +1,4 @@
+import "server-only";
 import { db } from "@/db";
 import { floorplanObjects } from "@/db/schema";
 import { eq, and } from "drizzle-orm";

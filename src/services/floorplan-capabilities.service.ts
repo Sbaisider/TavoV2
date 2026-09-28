@@ -1,3 +1,4 @@
+import "server-only";
 import * as floorplansRepo from "@/repos/floorplans.repo";
 import * as floorplanRequestsRepo from "@/repos/floorplan-requests.repo";
 import { requireFeature } from "@/modules/core/entitlements/entitlements.service";

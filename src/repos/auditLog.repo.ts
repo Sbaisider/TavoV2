@@ -1,3 +1,4 @@
+import "server-only";
 /**
  * Audit log: insert minimal. La tabella `audit_log` e' gia' nel schema (vedi
  * src/db/schema.ts). Qui esponiamo un solo metodo per scrivere eventi di

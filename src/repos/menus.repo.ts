@@ -1,3 +1,4 @@
+import "server-only";
 import { db, sqliteDb } from "@/db";
 import { menus } from "@/db/schema";
 import { eq, and, asc, isNull, sql } from "drizzle-orm";

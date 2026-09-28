@@ -1,3 +1,4 @@
+import "server-only";
 import { sqliteDb } from "@/db";
 import type { StockMovementType, StockMovementReason } from "@/db/schema";
 

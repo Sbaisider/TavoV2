@@ -24,6 +24,9 @@ export default defineConfig({
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "src"),
+      // TS-1.3: il pacchetto reale "server-only" lancia fuori da React Server;
+      // nei test i service/repo girano legittimamente su Node.
+      "server-only": path.resolve(__dirname, "src/test/stubs/server-only.ts"),
     },
   },
 });

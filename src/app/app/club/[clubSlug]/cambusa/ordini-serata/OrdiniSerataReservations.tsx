@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import styles from "../../../club.module.css";
+import styles from "@/modules/club/ui/club.module.css";
 import { OrderComposerModal } from "@/components/orders/OrderComposerModal";
 import { OrderTypePickerModal, type PickerReservation } from "@/components/orders/OrderTypePickerModal";
 import {

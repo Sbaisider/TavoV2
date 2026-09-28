@@ -1,3 +1,4 @@
+import "server-only";
 /**
  * T2/T3 — Pagamenti prenotazione (cover/ingresso): aggregati, ricevuta e azioni.
  *

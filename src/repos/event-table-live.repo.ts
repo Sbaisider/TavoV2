@@ -1,3 +1,4 @@
+import "server-only";
 /**
  * Read-only API for `event_table_live`.
  *

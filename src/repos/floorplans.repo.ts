@@ -1,3 +1,4 @@
+import "server-only";
 import { db } from "@/db";
 import { floorplans } from "@/db/schema";
 import { eq, asc, and } from "drizzle-orm";

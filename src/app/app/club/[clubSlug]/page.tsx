@@ -1,7 +1,7 @@
 import Link from "next/link";
 import * as tenantsRepo from "@/repos/tenants.repo";
 import { sqliteDb } from "@/db";
-import styles from "../club.module.css";
+import styles from "@/modules/club/ui/club.module.css";
 import { ClubDashAutoRefresh } from "./ClubDashAutoRefresh";
 import { ClubCalendar, type CalendarEvent } from "./ClubCalendar";
 

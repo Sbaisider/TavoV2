@@ -5,7 +5,7 @@ import { SERATA_OPERATIONAL_ROLES } from "@/lib/session";
 import * as tenantsRepo from "@/repos/tenants.repo";
 import * as locationsRepo from "@/repos/locations.repo";
 import { SediClient } from "./SediClient";
-import styles from "../../club.module.css";
+import styles from "@/modules/club/ui/club.module.css";
 
 type Props = { params: Promise<{ clubSlug: string }> };
 

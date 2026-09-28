@@ -3,7 +3,7 @@
 import { useState, useEffect } from "react";
 import Link from "next/link";
 import type { FloorplanCapabilityState } from "@/services/floorplan-capabilities.service";
-import styles from "../../club.module.css";
+import styles from "@/modules/club/ui/club.module.css";
 
 type FloorplanRow = {
   id: string;

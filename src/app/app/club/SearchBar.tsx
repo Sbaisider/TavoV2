@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import styles from "./club.module.css";
+import styles from "@/modules/club/ui/club.module.css";
 
 /**
  * Global search ⌘K — placeholder UI.

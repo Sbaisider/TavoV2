@@ -1,3 +1,4 @@
+import "server-only";
 import { db, sqliteDb } from "@/db";
 import { eventOrders, tableReservations, users, venueTables } from "@/db/schema";
 import { and, desc, eq, sql } from "drizzle-orm";

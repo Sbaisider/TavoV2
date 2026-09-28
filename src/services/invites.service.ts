@@ -1,3 +1,4 @@
+import "server-only";
 import { randomUUID } from "crypto";
 import { hashToken } from "@/lib/tokens";
 import { db } from "@/db";

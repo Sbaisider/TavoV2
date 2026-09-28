@@ -5,8 +5,8 @@ import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { useBodyScrollLock } from "@/lib/body-scroll-lock";
 import { SERATA_LIVE_SYNC, SERATA_RESERVATIONS_SYNC, type SerataSyncDetail } from "@/lib/serata-sync-events";
-import styles from "../../../club.module.css";
-import serateDash from "../SerateList.module.css";
+import styles from "@/modules/club/ui/club.module.css";
+import serateDash from "@/modules/club/reservations/ui/SerateList.module.css";
 import cardStyles from "./SerataReservationRow.module.css";
 import {
   UnifiedVenueTableModal,
@@ -15,8 +15,8 @@ import {
 import {
   SerataReservationFormBody,
   SerataReservationModalPaymentAside,
-} from "./SerataReservationFormBody";
-import { parsePaxFromInput, type PaxPaymentMethod } from "./serataReservationFormShared";
+} from "@/modules/club/reservations/ui/SerataReservationFormBody";
+import { parsePaxFromInput, type PaxPaymentMethod } from "@/modules/club/reservations/ui/serataReservationFormShared";
 import { sumPaxPricesFromReservationJson } from "@/lib/pax-prices-total";
 import { countPaxPaidFromJson } from "@/lib/pax-paid";
 import { TableOrdersListModal } from "@/components/orders/TableOrdersListModal";

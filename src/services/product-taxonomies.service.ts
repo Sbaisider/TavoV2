@@ -1,3 +1,4 @@
+import "server-only";
 /**
  * Service condiviso per categorie e litraggi prodotto (entrambe sono tassonomie semplici).
  * CRUD + check di "in uso" prima dell'eliminazione (blocco hard se ci sono prodotti che usano

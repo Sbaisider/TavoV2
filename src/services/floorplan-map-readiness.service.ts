@@ -1,3 +1,4 @@
+import "server-only";
 import * as floorplansRepo from "@/repos/floorplans.repo";
 import * as floorplanObjectsRepo from "@/repos/floorplan-objects.repo";
 import * as venueTablesRepo from "@/repos/venue-tables.repo";

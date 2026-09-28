@@ -1,3 +1,4 @@
+import "server-only";
 import { db } from "@/db";
 import { devices } from "@/db/schema";
 import { and, asc, eq, isNull } from "drizzle-orm";

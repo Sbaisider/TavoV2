@@ -1,11 +1,11 @@
 "use client";
 
 import { useEffect, type Dispatch, type FormEvent, type ReactNode, type SetStateAction } from "react";
-import styles from "../../../club.module.css";
-import serateDash from "../SerateList.module.css";
+import styles from "@/modules/club/ui/club.module.css";
+import serateDash from "@/modules/club/reservations/ui/SerateList.module.css";
 import { buildZoneSelectRows, zoneSelectShouldDisable } from "@/lib/location-zones-ui";
 import { countPaxPaidInFlags } from "@/lib/pax-paid";
-import { paxPayToggleStyle, type PaxPaymentMethod } from "./serataReservationFormShared";
+import { paxPayToggleStyle, type PaxPaymentMethod } from "@/modules/club/reservations/ui/serataReservationFormShared";
 
 export function PaxPaidCheckbox({
   idPrefix,

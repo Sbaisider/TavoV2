@@ -1,3 +1,4 @@
+import "server-only";
 import { db } from "@/db";
 import { warehouseZones } from "@/db/schema";
 import { eq, and, asc, sql } from "drizzle-orm";

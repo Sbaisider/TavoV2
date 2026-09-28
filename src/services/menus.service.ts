@@ -1,3 +1,4 @@
+import "server-only";
 import { randomUUID } from "crypto";
 import { db } from "@/db";
 import * as menusRepo from "@/repos/menus.repo";

@@ -8,7 +8,7 @@ import {
 } from "@/lib/serata-tavoli-view-mode";
 import { SerataTavoliViewModeSwitch } from "./SerataTavoliViewModeSwitch";
 import { EventTavoliSection } from "./EventTavoliSection";
-import styles from "../../../club.module.css";
+import styles from "@/modules/club/ui/club.module.css";
 
 /** Props serializzabili dal Server Component (niente funzioni). Vista elenco/piantina imposta `groupReservationsByZone` e `elencoStackedLayout`. */
 export type SerataTavoliPiantinaTableProps = Omit<

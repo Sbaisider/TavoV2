@@ -1,3 +1,4 @@
+import "server-only";
 /**
  * Live table state service (Step 8). Event-scoped operational status and details
  * for the active event floorplan. Single source of truth: `event_table_live`.

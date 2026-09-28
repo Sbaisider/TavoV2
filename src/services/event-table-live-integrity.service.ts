@@ -1,3 +1,4 @@
+import "server-only";
 /**
  * Re-export stabile per `purgeStaleEventTableLiveRowsForTenant`.
  * Implementazione e unico writer: `live-table.service.ts`.

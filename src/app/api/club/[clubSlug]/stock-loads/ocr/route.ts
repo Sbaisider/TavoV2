@@ -16,26 +16,30 @@ const WRITE_ROLES = ["owner", "admin", "manager"] as const;
  *
  * Input:
  *   - multipart/form-data con campo "file" (image/jpeg | image/png | image/webp | image/gif).
- *   - Per i PDF: il caller (client) deve prima renderizzare la prima pagina a PNG.
- *     Strategia adottata per evitare dipendenze native server-side (poppler, ecc).
+ *   - Per i PDF: il caller (client) rasterizza fino a 5 pagine impilate in un
+ *     PNG unico (vedi ocrClient.ts). Niente dipendenze native server-side.
  *
  * Output (success):
  *   {
  *     ok: true,
  *     data: {
- *       extracted: BollaPreview,                // dati estratti
- *       matches: LineMatchResult[]              // per ogni rawName: suggested + alternatives + shouldAutoSelect
+ *       extracted: BollaPreview,                // dati estratti (con suggestedCategory per riga)
+ *       matches: LineMatchResult[],             // per ogni rawName: suggested + alternatives + shouldAutoSelect
+ *       aiRequestId: string                     // riga di ai_requests, da rimandare al POST stock-loads
  *     }
  *   }
  *
  * RBAC: owner / admin / manager (stesso set di "Nuovo carico" classico).
  * TS-1.1 (G-02): l'OCR delle bolle è una feature di piano (club.ocr_bolle).
+ * TS-2.2: l'estrazione passa dall'AI Gateway (consenso, budget, log) e la
+ * route ha il rate limit AI per tenant.
  */
 export const POST = withTenantRoute<{ clubSlug: string }>(
   {
     roles: WRITE_ROLES,
     roleMessage: "Solo owner, admin o manager possono caricare bolle",
     feature: "club.ocr_bolle",
+    rateLimit: { scope: "ai-ocr", limit: 20, windowMs: 60_000 },
   },
   async (request, ctx) => {
     // 1. Parse multipart/form-data
@@ -59,10 +63,13 @@ export const POST = withTenantRoute<{ clubSlug: string }>(
 
     const buffer = Buffer.from(await file.arrayBuffer());
 
-    // 2. OCR Claude Vision
+    // 2. Estrazione via AI Gateway
     const ocrResult = await bollaOcrService.extractBollaFromImage({
       buffer,
       mimeType: file.type,
+      tenantId: ctx.tenant.id,
+      userId: ctx.userId,
+      requestId: ctx.requestId,
     });
 
     if (!ocrResult.ok) {
@@ -84,6 +91,7 @@ export const POST = withTenantRoute<{ clubSlug: string }>(
         {
           extracted: ocrResult.data,
           matches,
+          aiRequestId: ocrResult.aiRequestId,
         },
         ctx.requestId
       )

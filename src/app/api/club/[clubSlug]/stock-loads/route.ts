@@ -40,6 +40,7 @@ export const POST = withTenantRoute<{ clubSlug: string }>(
       supplierName: typeof rec.supplierName === "string" ? rec.supplierName : null,
       documentRef: typeof rec.documentRef === "string" ? rec.documentRef : null,
       notes: typeof rec.notes === "string" ? rec.notes : null,
+      aiRequestId: typeof rec.aiRequestId === "string" ? rec.aiRequestId : null,
       lines: Array.isArray(rec.lines)
         ? (rec.lines as Array<stockLoadsService.ExistingProductLine | stockLoadsService.NewProductLine>)
         : [],

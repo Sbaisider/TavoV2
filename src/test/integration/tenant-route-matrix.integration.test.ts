@@ -271,6 +271,8 @@ const CONVERTED: ConvertedRoute[] = [
     rel: "pr-lists/[listId]/entries",
     load: () => import("@/app/api/club/[clubSlug]/pr-lists/[listId]/entries/route"),
   },
+  // TS-2.2 — impostazioni AI del club.
+  { rel: "ai-settings", load: () => import("@/app/api/club/[clubSlug]/ai-settings/route") },
   // ONDATA 5 — route "flat" con tenantId in query/body (S6). I metodi con
   // tenantFrom "resolver" (tenant dalla risorsa) non stanno nella matrice
   // universale: servono risorse seminate, coperte dai test dedicati.

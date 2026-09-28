@@ -42,6 +42,7 @@ export async function listByTenantId(
       notes: stockLoads.notes,
       totalItems: stockLoads.totalItems,
       totalQuantity: stockLoads.totalQuantity,
+      aiRequestId: stockLoads.aiRequestId,
       createdAt: stockLoads.createdAt,
       creatorDisplayName: users.displayName,
     })

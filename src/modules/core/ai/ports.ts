@@ -41,6 +41,22 @@ export type ProviderCallArgs = {
   input: AiInput;
   maxOutputTokens: number;
   timeoutMs: number;
+  /**
+   * Schema zod (v4) dell'output: i provider che supportano gli structured
+   * outputs vincolano la generazione allo schema (TS-2.2); il gateway rivalida
+   * comunque. Opaco qui per non legare le porte a una versione di zod.
+   */
+  outputZodSchema?: unknown;
+};
+
+/**
+ * Contratto minimo che il gateway chiede a uno schema di output: la sola
+ * safeParse. Qualunque zod (v3 o v4) lo soddisfa strutturalmente.
+ */
+export type OutputSchema<T> = {
+  safeParse: (
+    data: unknown
+  ) => { success: true; data: T } | { success: false; error: unknown };
 };
 
 /** Adapter di un provider AI. Unico posto dove vivono gli SDK (G-06). */

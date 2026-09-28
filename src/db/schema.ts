@@ -757,6 +757,8 @@ export const stockLoads = sqliteTable(
     totalItems: integer("total_items").notNull().default(0),
     /** Somma `quantity` di tutte le righe del carico, denormalizzato all'INSERT. */
     totalQuantity: integer("total_quantity").notNull().default(0),
+    /** TS-2.2: riga di ai_requests dell'estrazione OCR che ha pre-compilato il carico (audit G-08). */
+    aiRequestId: text("ai_request_id").references(() => aiRequests.id),
     createdAt: text("created_at").notNull(),
   },
   (table) => ({

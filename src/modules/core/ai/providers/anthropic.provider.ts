@@ -1,11 +1,14 @@
 /**
- * TS-2.1 — Adapter Anthropic: UNICO file dove vive l'SDK (G-06, regola lint).
- * Timeout 60 s e maxRetries 1 (i default dell'SDK sono 600 s / 2 retry, troppo
- * per una request interattiva); gestisce stop_reason e mappa gli errori sui
- * codici del gateway senza mai far uscire i messaggi interni del provider.
+ * TS-2.1/2.2 — Adapter Anthropic: UNICO file dove vive l'SDK (G-06, regola lint).
+ * Timeout 60 s e maxRetries 1 (i default dell'SDK sono troppo larghi per una
+ * request interattiva); gestisce stop_reason e mappa gli errori sui codici del
+ * gateway senza mai far uscire i messaggi interni del provider. Con
+ * outputZodSchema usa gli structured outputs (messages.parse + zodOutputFormat):
+ * la generazione è vincolata allo schema, addio parsing manuale.
  */
 import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
+import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import type { AiProvider, ProviderCallArgs, ProviderFailure, ProviderSuccess } from "../ports";
 
 let client: Anthropic | null = null;
@@ -55,20 +58,42 @@ export const anthropicProvider: AiProvider = {
     }
 
     try {
-      const response = await sdk.messages.create(
-        {
-          model: args.model,
-          max_tokens: args.maxOutputTokens,
-          system: args.system,
-          messages: [{ role: "user", content }],
-        },
-        { timeout: args.timeoutMs }
-      );
+      const request = {
+        model: args.model,
+        max_tokens: args.maxOutputTokens,
+        system: args.system,
+        messages: [{ role: "user" as const, content }],
+      };
 
-      const text = response.content
-        .filter((b): b is Anthropic.TextBlock => b.type === "text")
-        .map((b) => b.text)
-        .join("");
+      let response: Anthropic.Message;
+      let text: string;
+      if (args.outputZodSchema) {
+        // Structured outputs (TS-2.2): l'output è vincolato allo schema.
+        const parsed = await sdk.messages.parse(
+          {
+            ...request,
+            output_config: {
+              // Le porte tengono lo schema opaco: qui è per contratto uno zod/v4.
+              format: zodOutputFormat(args.outputZodSchema as Parameters<typeof zodOutputFormat>[0]),
+            },
+          },
+          { timeout: args.timeoutMs }
+        );
+        response = parsed;
+        text =
+          parsed.parsed_output !== null && parsed.parsed_output !== undefined
+            ? JSON.stringify(parsed.parsed_output)
+            : parsed.content
+                .filter((b): b is Anthropic.TextBlock => b.type === "text")
+                .map((b) => b.text)
+                .join("");
+      } else {
+        response = await sdk.messages.create(request, { timeout: args.timeoutMs });
+        text = response.content
+          .filter((b): b is Anthropic.TextBlock => b.type === "text")
+          .map((b) => b.text)
+          .join("");
+      }
 
       // "refusal" arriva con gli SDK più nuovi: confronto su string per
       // compatibilità in avanti senza fingere che 0.32.1 lo tipizzi.

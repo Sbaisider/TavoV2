@@ -1,0 +1,1 @@
+ALTER TABLE `stock_loads` ADD `ai_request_id` text REFERENCES ai_requests(id);

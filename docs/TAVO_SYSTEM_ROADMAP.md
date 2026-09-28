@@ -15,7 +15,7 @@ La strategia adottata è "value-first con fondamenta non rinviabili": il Club re
 |---|---|---|---|---|---|---|
 | TS-0 | Messa in sicurezza, rete di test, fonte di verità | In corso | 95% | 14/09/2026 | 02/10/2026 | TS-0.1..TS-0.4 completate e mergiate su main (PR #1, #5, #3, #4) il 17/09/2026; tag `club-v1.12.1` e hotfix rilasciato sull'istanza demo locale con revoca di tutte le sessioni; CI attiva e verde. Branch protection BLOCCATA dal piano GitHub Free su repo privato: serve GitHub Pro (~4$/mese) o repo pubblico — decisione di Omar. Resta anche la LOI del pilota (entro 02/10/2026) |
 | TS-1 | Core minimo nel monolite: entitlement, stato tenant, gateway in-process, confini | In corso | 80% | 18/09/2026 | 30/10/2026 | TS-1.1 mergiata. TS-1.2 completata il 28/09/2026 (branch `ts-1.2/with-tenant-route`, PR in revisione): 88/89 route sul wrapper, matrice 845 test, p95 −3,9 ms vs baseline. Resta TS-1.3 (confini moduli) |
-| TS-2 | AI Gateway v0 e Club pronto per il pilota | Non iniziata | 0% | 02/11/2026 | 20/11/2026 | Richiede la decisione sull'OCR con provider esterno (02/11/2026) |
+| TS-2 | AI Gateway v0 e Club pronto per il pilota | Non iniziata | 0% | 02/11/2026 | 02/12/2026 | Richiede la decisione sull'OCR con provider esterno (02/11/2026); estesa con TS-2.4 Magazzino intelligente (requisiti pilota del 23/09/2026) |
 | TS-3 | PostgreSQL: data access async, schema pg con campi standard, ETL | Non iniziata | 0% | 23/11/2026 | 22/01/2027 | 7 settimane di lavoro effettivo; pausa natalizia 21/12/2026–01/01/2027; freeze delle feature Club |
 | TS-4 | Cloud UE e go-live pilota Tavo x Club | Non iniziata | 0% | 25/01/2027 | 19/02/2027 | Milestone M1: prima serata reale del pilota il 27/02/2027 |
 | TS-5 | Pilota in esercizio: ricavi, RLS, permessi, worker | Non iniziata | 0% | 22/02/2027 | 09/04/2027 | Milestone M2: pilota pagante e almeno 2 club attivi; gate LOI Restaurant e gate di misura "3 club attivi" (o deroga registrata) prima di TS-6 |
@@ -745,9 +745,27 @@ Criteri di accettazione:
 - [ ] `pnpm test:e2e` verde con il flusso admin piantina e la serata multi-stanza, senza alcun `test.fixme`.
 - [ ] Lista dei residui approvata per iscritto dal pilota.
 
-**Migrazioni DB.** Tabelle `ai_requests` e `tenant_ai_settings` (additive, con campi standard); colonna `stock_loads.ai_request_id`.
+#### TS-2.4 — Magazzino intelligente (standard bar, distinta di prelievo, proposte d'ordine)
 
-**Deliverable.** AI Gateway v0 con adapter Anthropic e provider fake; catalogo modelli in configurazione; OCR bolle via gateway con consenso, budget e log; informativa privacy aggiornata; eval set DDT con report; UI serata multi-stanza; E2E senza `fixme`.
+Origine: requisiti raccolti dal pilota il 23/09/2026 (Bohemia): zero configurazione manuale, rifornimento dei bar sugli standard, proposte d'ordine multi-orizzonte, tutto con export brandizzati. I punti 1-5 sono deterministici (medie di consumo, niente AI); solo l'aggiustamento degli standard (punto 6) passa dall'AI Gateway, nel rispetto di G-08.
+
+1. **Standard per zona.** **(nuova)** tabella `zone_product_standards` (campi standard, `tenant_id`, `zone_id`, `product_id`, `standard_qty`; unique parziale su `zone_id, product_id` WHERE `deleted_at IS NULL`, indici tenant-first). UI in Magazzino → Zone: quantità standard per prodotto per ogni bar. La cambusa è zona sorgente per i tavoli e resta esclusa dal rifornimento automatico.
+2. **Distinta di prelievo.** **(nuove)** `pick_lists` e `pick_list_items` (stato per riga). Dopo un carico o un inventario: delta = standard − giacenza della zona, arrotondato al pack. Il magazziniere spunta ogni riga e solo alla spunta si registra il movimento magazzino→zona (transazione, idempotenza per riga): le giacenze riflettono sempre la realtà fisica, mai il piano.
+3. **Inventario conta rapida.** Flusso di conta per zona utilizzabile da PC e telefono: un prodotto per riga, tastierino numerico, avanti/indietro, riepilogo delle differenze prima della conferma; gli scostamenti diventano movimenti di rettifica con motivo `inventory`. Progettata per personale non tecnico a fine serata.
+4. **Proposte d'ordine.** Dopo l'inventario: consumo medio per prodotto sul periodo scelto (settimana, mese, bimestre) meno la giacenza totale → proposta raggruppata per fornitore (dedotto dallo storico `stock_loads.supplier_name` per prodotto). L'utente modifica e conferma; nessun invio automatico (G-08).
+5. **Export brandizzati.** PDF di distinte e ordini con logo del tenant e logo Tavò, dicitura "Generato da Tavò" (base `src/lib/reports/pdf-builder.ts`); testo pronto da incollare per l'invio al fornitore.
+6. **Aggiustamento standard via AI (dopo TS-2.1).** Task `inventory.par_adjust` sul gateway: dopo un numero minimo di serate propone nuovi standard dai consumi reali; applicazione solo su conferma esplicita, con audit e `ai_request_id`.
+
+Criteri di accettazione:
+
+- [ ] **(nuovo)** test di integrazione `pick-lists`: delta corretto (pack incluso), spunta → movimento registrato, doppia spunta idempotente, cambusa mai destinataria automatica.
+- [ ] Inventario con scostamenti → rettifiche registrate e visibili nei movimenti.
+- [ ] Con 2 carichi e 1 inventario nello storico, la proposta d'ordine produce quantità coerenti col consumo medio, raggruppate per fornitore, sui 3 orizzonti.
+- [ ] PDF di distinta e ordine con entrambi i loghi.
+
+**Migrazioni DB.** Tabelle `ai_requests` e `tenant_ai_settings` (additive, con campi standard); colonna `stock_loads.ai_request_id`; tabelle `zone_product_standards`, `pick_lists` e `pick_list_items` (additive, con campi standard).
+
+**Deliverable.** AI Gateway v0 con adapter Anthropic e provider fake; catalogo modelli in configurazione; OCR bolle via gateway con consenso, budget e log; informativa privacy aggiornata; eval set DDT con report; UI serata multi-stanza; E2E senza `fixme`; standard per zona, distinte di prelievo, inventario conta rapida e proposte d'ordine con export brandizzati (TS-2.4).
 
 **Club rilasciabile.** Sì: l'OCR è attivo solo per i tenant con la feature e il consenso, gli altri compilano il carico a mano come oggi; la serata supporta più stanze. Tag `club-v1.14.0`.
 
@@ -760,7 +778,7 @@ Criteri di accettazione:
 | Accuratezza sotto soglia, con minore valore commerciale | Conferma umana già nel flusso; parser per fornitore in TS-5.1; modello cambiabile da configurazione. |
 | Il triage allunga la fase | Timebox di 2 giorni per il triage e massimo 2 residui bloccanti implementati; ciò che non è bloccante va in TS-5.1 senza discussione, e ogni residuo bloccante in più comporta uno slittamento registrato prima di iniziare. |
 
-**Stima.** 3 settimane: TS-2.1 circa 6 giorni, TS-2.2 circa 5 giorni, TS-2.3 circa 4 giorni. Con un secondo sviluppatore TS-2 procede in parallelo a TS-3.1.
+**Stima.** 4 settimane e mezza: TS-2.1 circa 6 giorni, TS-2.2 circa 5 giorni, TS-2.3 circa 4 giorni, TS-2.4 circa 7 giorni. Con un secondo sviluppatore TS-2 procede in parallelo a TS-3.1.
 
 ---
 
@@ -1471,6 +1489,7 @@ flowchart TD
 | TS-2.1 | TS-1.1, TS-1.3 | Il gating AI legge le feature `ai.*`; il lint garantisce che l'SDK resti confinato. |
 | TS-2.2 | TS-2.1, TS-1.2 | La route OCR usa gateway e `withTenantRoute` con feature e rate limit. |
 | TS-2.3 | TS-0.2 | Il flusso admin piantina richiede il seed E2E con platform admin. |
+| TS-2.4 | TS-2.2; TS-2.1 solo per il task `inventory.par_adjust` | Fornitori dedotti dallo storico carichi (OCR incluso); l'aggiustamento standard passa dal gateway. |
 | TS-3.1 | TS-0.2 | Il refactor async ha bisogno della rete di test. |
 | TS-3.2 | TS-3.1, TS-1.2 | Il cambio di dialetto presuppone codice async; i campi standard leggono il contesto AsyncLocalStorage. |
 | TS-3.3, TS-3.4 | TS-3.2 | Test su PGlite ed ETL richiedono lo schema PG. |
@@ -1518,7 +1537,7 @@ Date calcolate su 1 sviluppatore con assistenza AI, con pause a Natale e ad agos
 |---|---|---|
 | TS-0 Sicurezza, rete di test, fonte di verità (hotfix sull'ambiente in uso entro il 18/09/2026; LOI pilota entro il 02/10/2026) | 14/09/2026 | 02/10/2026 |
 | TS-1 Core minimo: entitlement, stato tenant, `withTenantRoute`, confini | 05/10/2026 | 30/10/2026 |
-| TS-2 AI Gateway v0, OCR F4 e residui bloccanti del pilota | 02/11/2026 | 20/11/2026 |
+| TS-2 AI Gateway v0, OCR F4, residui bloccanti e magazzino intelligente | 02/11/2026 | 02/12/2026 |
 | TS-3 PostgreSQL (lavoro 23/11–18/12 e 04/01–22/01) | 23/11/2026 | 22/01/2027 |
 | Pausa natalizia | 21/12/2026 | 01/01/2027 |
 | TS-4 Cloud UE e go-live pilota Club | 25/01/2027 | 19/02/2027 |

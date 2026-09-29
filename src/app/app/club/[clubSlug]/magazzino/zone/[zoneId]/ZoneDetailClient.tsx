@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import styles from "@/modules/club/ui/club.module.css";
 import type { WarehouseZone } from "@/db/schema";
 import type { StockWithProduct } from "@/repos/warehouse-stock.repo";
+import type { StandardWithProduct } from "@/repos/zone-product-standards.repo";
 import { PRODUCT_CATEGORY_LABELS, type ProductCategory } from "@/lib/products/categories";
 import { StockTransferModal } from "@/components/warehouse/StockTransferModal";
 import { StockAdjustModal } from "@/components/warehouse/StockAdjustModal";
@@ -15,7 +16,14 @@ type Props = {
   zone: WarehouseZone;
   initialStock: StockWithProduct[];
   initialMainStock: StockWithProduct[];
+  initialStandards: StandardWithProduct[];
 };
+
+// Esito della generazione distinta (TS-2.4 punto 1).
+type PickListResultNotice =
+  | { kind: "created"; itemCount: number }
+  | { kind: "info"; message: string }
+  | { kind: "error"; message: string };
 
 export function ZoneDetailClient({
   clubSlug,
@@ -23,6 +31,7 @@ export function ZoneDetailClient({
   zone,
   initialStock,
   initialMainStock,
+  initialStandards,
 }: Props) {
   const [stock, setStock] = useState<StockWithProduct[]>(initialStock);
   const [mainStock, setMainStock] = useState<StockWithProduct[]>(initialMainStock);
@@ -43,6 +52,22 @@ export function ZoneDetailClient({
   // Rettifica manuale (Step 17).
   const [adjustTarget, setAdjustTarget] = useState<StockWithProduct | null>(null);
 
+  // Standard di zona (TS-2.4 punto 1): quante bottiglie a inizio serata.
+  const [standards, setStandards] = useState<StandardWithProduct[]>(initialStandards);
+  // Bozze degli input inline, per productId (salvataggio su blur/Enter).
+  const [standardDrafts, setStandardDrafts] = useState<Record<string, string>>({});
+  const [standardsError, setStandardsError] = useState<string | null>(null);
+  // Modale "+ Aggiungi standard".
+  const [standardModal, setStandardModal] = useState<boolean>(false);
+  const [standardForm, setStandardForm] = useState<{ productId: string; qty: string }>({
+    productId: "",
+    qty: "",
+  });
+  const [standardModalError, setStandardModalError] = useState<string | null>(null);
+  // Generazione distinta per questa zona.
+  const [generatingPickList, setGeneratingPickList] = useState<boolean>(false);
+  const [pickListResult, setPickListResult] = useState<PickListResultNotice | null>(null);
+
   // ESC chiude qualunque modale
   useEffect(() => {
     if (!transferModal && !defaultModal) return;
@@ -55,6 +80,16 @@ export function ZoneDetailClient({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [transferModal, defaultModal]);
+
+  // ESC chiude il modale "+ Aggiungi standard" (TS-2.4)
+  useEffect(() => {
+    if (!standardModal) return;
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") setStandardModal(false);
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [standardModal]);
 
   const refetchZone = useCallback(async () => {
     const [zoneRes, mainRes] = await Promise.all([
@@ -83,6 +118,24 @@ export function ZoneDetailClient({
     [mainStock]
   );
 
+  // Standard per productId (TS-2.4): lookup rapido per la colonna della tabella.
+  const standardByProduct = useMemo(
+    () => new Map(standards.map((st) => [st.productId, st])),
+    [standards]
+  );
+
+  // Standard su prodotti senza riga stock nella zona ("Standard senza giacenza").
+  const orphanStandards = useMemo(() => {
+    const inStock = new Set(stock.map((s) => s.productId));
+    return standards.filter((st) => !inStock.has(st.productId));
+  }, [standards, stock]);
+
+  // Prodotti del magazzino centrale proponibili per un nuovo standard.
+  const standardCandidates = useMemo(() => {
+    const withStandard = new Set(standards.map((st) => st.productId));
+    return mainStock.filter((m) => !withStandard.has(m.productId));
+  }, [mainStock, standards]);
+
   function openTransfer() {
     setTransferForm({
       productId: availableInMain[0]?.productId ?? "",
@@ -97,6 +150,174 @@ export function ZoneDetailClient({
     setThresholdValue(row.lowThreshold != null ? String(row.lowThreshold) : "");
     setError(null);
     setDefaultModal(row);
+  }
+
+  /**
+   * Salva (upsert) lo standard di un prodotto; input vuoto = rimozione.
+   * Ritorna il messaggio di errore, o null a successo (stato locale già aggiornato).
+   */
+  async function saveStandard(productId: string, raw: string): Promise<string | null> {
+    const trimmed = raw.trim();
+    let qty: number | null = null;
+    if (trimmed !== "") {
+      const n = Number.parseInt(trimmed, 10);
+      if (!Number.isFinite(n) || n < 0) {
+        return "Standard deve essere un intero ≥ 0 (o vuoto per rimuoverlo)";
+      }
+      qty = n;
+    }
+    const res = await fetch(`/api/club/${clubSlug}/warehouse-zones/${zone.id}/standards`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({ entries: [{ productId, standardQty: qty }] }),
+    });
+    const json = await res.json().catch(() => null);
+    if (!res.ok || !json?.ok) {
+      return typeof json?.error?.message === "string"
+        ? json.error.message
+        : "Errore durante il salvataggio dello standard";
+    }
+    setStandards((prev) => {
+      if (qty === null) return prev.filter((st) => st.productId !== productId);
+      if (prev.some((st) => st.productId === productId)) {
+        return prev.map((st) => (st.productId === productId ? { ...st, standardQty: qty } : st));
+      }
+      // Nuovo standard: copio i campi prodotto dalla riga stock di zona o del centrale.
+      const source =
+        stock.find((s) => s.productId === productId) ??
+        mainStock.find((s) => s.productId === productId);
+      const newRow: StandardWithProduct = {
+        id: `tmp-${Math.random().toString(36).slice(2)}`,
+        zoneId: zone.id,
+        productId,
+        standardQty: qty,
+        productName: source?.productName ?? "?",
+        productVolumeLabel: source?.productVolumeLabel ?? null,
+        productPackSize: source?.productPackSize ?? null,
+        productActive: source?.productActive ?? true,
+      };
+      return [...prev, newRow].sort((a, b) => a.productName.localeCompare(b.productName));
+    });
+    return null;
+  }
+
+  /** Commit della bozza inline (blur/Enter): salva solo se il valore è cambiato. */
+  async function commitStandardDraft(productId: string) {
+    const draft = standardDrafts[productId];
+    if (draft === undefined) return;
+    const std = standardByProduct.get(productId);
+    const currentStr = std ? String(std.standardQty) : "";
+    if (draft.trim() === currentStr) {
+      setStandardDrafts((prev) => {
+        const next = { ...prev };
+        delete next[productId];
+        return next;
+      });
+      return;
+    }
+    const err = await saveStandard(productId, draft);
+    if (err) {
+      // La bozza resta nell'input così l'utente può correggere.
+      setStandardsError(err);
+      return;
+    }
+    setStandardsError(null);
+    setStandardDrafts((prev) => {
+      const next = { ...prev };
+      delete next[productId];
+      return next;
+    });
+  }
+
+  /** Input inline dello standard (colonna tabella e lista "senza giacenza"). */
+  function renderStandardInput(productId: string, productName: string) {
+    const std = standardByProduct.get(productId);
+    return (
+      <input
+        type="text"
+        inputMode="numeric"
+        pattern="[0-9]*"
+        size={4}
+        className={styles.modalFieldInput}
+        value={standardDrafts[productId] ?? (std ? String(std.standardQty) : "")}
+        onChange={(e) => {
+          const v = e.target.value;
+          setStandardDrafts((prev) => ({ ...prev, [productId]: v }));
+        }}
+        onBlur={() => void commitStandardDraft(productId)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            e.currentTarget.blur();
+          }
+        }}
+        placeholder="—"
+        aria-label={`Standard per ${productName}`}
+      />
+    );
+  }
+
+  function openStandardModal() {
+    setStandardForm({ productId: standardCandidates[0]?.productId ?? "", qty: "" });
+    setStandardModalError(null);
+    setStandardModal(true);
+  }
+
+  async function handleStandardModalSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setStandardModalError(null);
+    if (!standardForm.productId) {
+      setStandardModalError("Seleziona un prodotto");
+      return;
+    }
+    if (standardForm.qty.trim() === "") {
+      setStandardModalError("Indica la quantità standard");
+      return;
+    }
+    const err = await saveStandard(standardForm.productId, standardForm.qty);
+    if (err) {
+      setStandardModalError(err);
+      return;
+    }
+    setStandardModal(false);
+  }
+
+  /** Genera la distinta di prelievo per questa zona dai delta standard − giacenza. */
+  async function handleGeneratePickList() {
+    setGeneratingPickList(true);
+    setPickListResult(null);
+    try {
+      const res = await fetch(`/api/club/${clubSlug}/pick-lists`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Idempotency-Key": crypto.randomUUID(),
+        },
+        credentials: "include",
+        body: JSON.stringify({ zoneId: zone.id, origin: "manual" }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.ok) {
+        const msg =
+          typeof json?.error?.message === "string"
+            ? json.error.message
+            : "Errore durante la generazione della distinta";
+        setPickListResult({ kind: "error", message: msg });
+        return;
+      }
+      const summary = Array.isArray(json.data?.generated) ? json.data.generated[0] : undefined;
+      if (summary?.created) {
+        const count = typeof summary.itemCount === "number" ? summary.itemCount : 0;
+        setPickListResult({ kind: "created", itemCount: count });
+      } else if (summary?.skippedReason === "NO_DELTA") {
+        setPickListResult({ kind: "info", message: "La zona è già a standard" });
+      } else {
+        setPickListResult({ kind: "info", message: "Nessuna distinta generata" });
+      }
+    } finally {
+      setGeneratingPickList(false);
+    }
   }
 
   async function handleTransferSubmit(e: React.FormEvent) {
@@ -155,6 +376,7 @@ export function ZoneDetailClient({
         productActive: mainRow.productActive,
         productDefaultPriceCents: mainRow.productDefaultPriceCents,
         productMenuVisible: mainRow.productMenuVisible,
+        productPackSize: mainRow.productPackSize,
       };
       return [...prev, newRow];
     });
@@ -274,6 +496,16 @@ export function ZoneDetailClient({
           </div>
         </div>
         <div className={styles.catalogoActions}>
+          {canEdit && standards.length > 0 ? (
+            <button
+              type="button"
+              className={styles.btnPrimary}
+              onClick={() => void handleGeneratePickList()}
+              disabled={generatingPickList}
+            >
+              {generatingPickList ? "Generazione…" : "Genera distinta per questa zona"}
+            </button>
+          ) : null}
           {canEdit ? (
             <button
               type="button"
@@ -291,6 +523,29 @@ export function ZoneDetailClient({
           ) : null}
         </div>
       </header>
+
+      {/* Esito generazione distinta (TS-2.4 punto 1) */}
+      {pickListResult ? (
+        pickListResult.kind === "error" ? (
+          <p className={styles.modalError}>{pickListResult.message}</p>
+        ) : (
+          <p style={{ margin: "8px 0", display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            <span>
+              {pickListResult.kind === "created"
+                ? `Distinta creata (${pickListResult.itemCount} prodotti)`
+                : pickListResult.message}
+            </span>
+            {pickListResult.kind === "created" ? (
+              <Link
+                href={`/app/club/${clubSlug}/magazzino/distinte`}
+                className={styles.btnSecondary}
+              >
+                Vai alle distinte
+              </Link>
+            ) : null}
+          </p>
+        )
+      ) : null}
 
       {stock.length === 0 ? (
         <div className={styles.emptyState}>
@@ -312,6 +567,7 @@ export function ZoneDetailClient({
                 <th>Categoria</th>
                 <th className={styles.tdRight}>Quantità</th>
                 <th className={styles.tdRight}>Impegnati</th>
+                <th className={styles.tdRight}>Standard</th>
                 <th className={styles.tdRight}>Default</th>
                 <th className={styles.tdRight}>Soglia</th>
                 {canEdit ? <th aria-label="Azioni" /> : null}
@@ -363,6 +619,14 @@ export function ZoneDetailClient({
                     )}
                   </td>
                   <td className={styles.tdRight}>
+                    {(() => {
+                      // Standard di zona (TS-2.4): input inline se editabile, altrimenti valore.
+                      if (canEdit) return renderStandardInput(s.productId, s.productName);
+                      const std = standardByProduct.get(s.productId);
+                      return std ? std.standardQty : "—";
+                    })()}
+                  </td>
+                  <td className={styles.tdRight}>
                     {s.defaultQuantity != null ? s.defaultQuantity : "—"}
                   </td>
                   <td className={styles.tdRight}>
@@ -406,6 +670,53 @@ export function ZoneDetailClient({
           </table>
         </div>
       )}
+
+      {/* Errore salvataggio standard inline (TS-2.4) */}
+      {standardsError ? <p className={styles.modalError}>{standardsError}</p> : null}
+
+      {/* Standard su prodotti senza riga stock nella zona (TS-2.4) */}
+      {orphanStandards.length > 0 ? (
+        <div style={{ marginTop: 16 }}>
+          <h3 style={{ margin: "0 0 4px", fontSize: 15 }}>Standard senza giacenza</h3>
+          <p style={{ margin: "0 0 8px", fontSize: 12, color: "var(--muted)" }}>
+            Prodotti con standard ma senza stock in questa zona: la distinta li includerà per
+            intero.
+          </p>
+          <ul
+            style={{
+              listStyle: "none",
+              margin: 0,
+              padding: 0,
+              display: "flex",
+              flexDirection: "column",
+              gap: 6,
+            }}
+          >
+            {orphanStandards.map((st) => (
+              <li key={st.productId} style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <span>
+                  {st.productName}
+                  {st.productVolumeLabel ? ` · ${st.productVolumeLabel}` : ""}
+                </span>
+                {canEdit ? (
+                  renderStandardInput(st.productId, st.productName)
+                ) : (
+                  <span>{st.standardQty}</span>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+
+      {/* Aggiunta di uno standard su un prodotto qualsiasi del catalogo centrale (TS-2.4) */}
+      {canEdit ? (
+        <div style={{ marginTop: 12 }}>
+          <button type="button" className={styles.btnSecondary} onClick={openStandardModal}>
+            + Aggiungi standard
+          </button>
+        </div>
+      ) : null}
 
       {/* Modale smistamento dal magazzino centrale */}
       {transferModal ? (
@@ -486,6 +797,90 @@ export function ZoneDetailClient({
                 </button>
                 <button type="submit" className={styles.btnPrimary} disabled={submitting}>
                   {submitting ? "Smistamento…" : "Sposta"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      ) : null}
+
+      {/* Modale nuovo standard (TS-2.4 punto 1) */}
+      {standardModal ? (
+        <div
+          className={styles.modalBackdrop}
+          onClick={() => setStandardModal(false)}
+          role="presentation"
+        >
+          <div
+            className={styles.modal}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Aggiungi standard"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className={styles.modalHead}>
+              <h2>Aggiungi standard</h2>
+              <button
+                type="button"
+                className={styles.modalClose}
+                onClick={() => setStandardModal(false)}
+                aria-label="Chiudi"
+              >
+                ×
+              </button>
+            </div>
+            <form onSubmit={handleStandardModalSubmit}>
+              <div className={styles.modalBody}>
+                <label className={styles.modalField}>
+                  <span className={styles.modalFieldLabel}>Prodotto</span>
+                  <select
+                    className={styles.modalFieldSelect}
+                    value={standardForm.productId}
+                    onChange={(e) =>
+                      setStandardForm((f) => ({ ...f, productId: e.target.value }))
+                    }
+                    required
+                  >
+                    {standardCandidates.length === 0 ? (
+                      <option value="">Tutti i prodotti hanno già uno standard</option>
+                    ) : (
+                      standardCandidates.map((m) => (
+                        <option key={m.productId} value={m.productId}>
+                          {m.productName}
+                          {m.productVolumeLabel ? ` · ${m.productVolumeLabel}` : ""}
+                        </option>
+                      ))
+                    )}
+                  </select>
+                </label>
+                <label className={styles.modalField}>
+                  <span className={styles.modalFieldLabel}>
+                    Standard (bottiglie a inizio serata)
+                  </span>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    pattern="[0-9]*"
+                    className={styles.modalFieldInput}
+                    value={standardForm.qty}
+                    onChange={(e) => setStandardForm((f) => ({ ...f, qty: e.target.value }))}
+                    required
+                  />
+                </label>
+                {standardModalError ? (
+                  <p className={styles.modalError}>{standardModalError}</p>
+                ) : null}
+              </div>
+              <div className={styles.modalFoot}>
+                <button
+                  type="button"
+                  className={styles.btnSecondary}
+                  onClick={() => setStandardModal(false)}
+                >
+                  Annulla
+                </button>
+                <button type="submit" className={styles.btnPrimary}>
+                  Salva
                 </button>
               </div>
             </form>

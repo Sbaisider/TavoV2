@@ -11,7 +11,6 @@ import * as warehouseZonesRepo from "@/repos/warehouse-zones.repo";
 import * as warehouseStockRepo from "@/repos/warehouse-stock.repo";
 import * as stockMovementsRepo from "@/repos/stock-movements.repo";
 import type { StockWithProduct } from "@/repos/warehouse-stock.repo";
-import { getRequestContext } from "@/modules/core/tenancy/request-context";
 import { recordPlatformEvent } from "@/repos/auditLog.repo";
 
 export const INVENTORY_COUNT_ERROR_CODES = {
@@ -161,7 +160,6 @@ export async function applyInventoryCount(
   }
 
   const now = new Date().toISOString();
-  const ctxUserId = getRequestContext()?.userId ?? args.actorUserId;
   const applied: AppliedAdjustment[] = [];
   let unchanged = 0;
   const conflicts: Array<{ productId: string; countedQty: number; reserved: number }> = [];

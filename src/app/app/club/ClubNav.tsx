@@ -192,7 +192,7 @@ export function ClubNav({ isPinOperator = false }: { isPinOperator?: boolean }) 
               <span className={styles.navIcon}>
                 <IconCambusa />
               </span>
-              <span>Ordini</span>
+              <span>Ordini serata</span>
             </Link>
           </li>
         ) : null}

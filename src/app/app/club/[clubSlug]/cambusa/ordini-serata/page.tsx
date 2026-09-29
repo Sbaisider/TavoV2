@@ -54,6 +54,13 @@ export default async function CambusaOrdiniSerataPage({ params }: Props) {
             Non c&apos;è una serata aperta. Apri una serata da <strong>Serate</strong> per gestire prenotazioni e ordini
             nella stessa serata.
           </p>
+          <p className={styles.pageDesc}>
+            Cerchi le bolle dei fornitori? Le trovi in{" "}
+            <Link href={`/app/club/${clubSlug}/magazzino/stock`}>
+              <strong>Magazzino → Bolle e carichi</strong>
+            </Link>
+            .
+          </p>
         </div>
       </main>
     );

@@ -127,20 +127,35 @@ export default async function SerateDetailPage({ params }: Props) {
     ? null
     : "Associa una sede alla serata per configurare le zone in Sedi e selezionarle nelle prenotazioni.";
   const capability = await getFloorplanCapabilityForTenant(tenant.id);
-  let floorplan: Awaited<ReturnType<typeof floorplansRepo.listByLocationId>>[number] | null = null;
-  let floorplanObjects: Awaited<ReturnType<typeof floorplanObjectsRepo.listByFloorplanId>> = [];
-  let floorplanTables: Awaited<ReturnType<typeof venueTablesRepo.listByFloorplanId>> = [];
+  /** TS-2.3 (F2 multi-stanza): TUTTE le piantine attive della sede, una per stanza. */
+  const serataRooms: Array<{
+    floorplan: { id: string; name: string; width: number; height: number };
+    objects: Awaited<ReturnType<typeof floorplanObjectsRepo.listByFloorplanId>>;
+    tables: Awaited<ReturnType<typeof venueTablesRepo.listByFloorplanId>>;
+  }> = [];
   let hasFloorplanForLocation = false;
 
   if (eventLocationId) {
     hasFloorplanForLocation = await canUseFloorplanFeaturesForLocation(tenant.id, eventLocationId);
     const floorplans = await floorplansRepo.listByLocationId(eventLocationId);
-    const fp = floorplans.find((f) => f.tenantId === tenant.id && f.isActive) ?? null;
-    floorplan = fp;
-    if (fp) {
-      floorplanObjects = await floorplanObjectsRepo.listByFloorplanId(fp.id);
-      floorplanTables = await venueTablesRepo.listByFloorplanId(fp.id);
+    for (const fp of floorplans.filter((f) => f.tenantId === tenant.id && f.isActive)) {
+      const objects = await floorplanObjectsRepo.listByFloorplanId(fp.id);
+      const roomTables = await venueTablesRepo.listByFloorplanId(fp.id);
+      // Stessa regola di prima, per stanza: entra solo chi ha davvero contenuto sul canvas.
+      const ready = isActiveFloorplanCanvasReadyForSerata({
+        floorplan: fp,
+        floorplanObjects: objects,
+        floorplanTables: roomTables,
+      });
+      if (ready) {
+        serataRooms.push({
+          floorplan: { id: fp.id, name: fp.name, width: fp.width, height: fp.height },
+          objects,
+          tables: roomTables,
+        });
+      }
     }
+    serataRooms.sort((a, b) => a.floorplan.name.localeCompare(b.floorplan.name, "it"));
   }
 
   /** Stessa logica delle prenotazioni: tavoli della sede dell'evento + tavoli «senza sede» (location null), senza oggetto piantina. */
@@ -173,13 +188,8 @@ export default async function SerateDetailPage({ params }: Props) {
   const canManageReservationsUi = canManageTavoli && canMutateSerata;
   const canEditLiveUi = canEditLive && canMutateSerata;
 
-  /** Piantina/mappa: solo con sede + piantina attiva che abbia davvero layout su canvas (non solo record vuoto). */
-  const serataFloorplanCanvasReady = isActiveFloorplanCanvasReadyForSerata({
-    floorplan,
-    floorplanObjects,
-    floorplanTables,
-  });
-  const showSerataPiantinaColumn = !eventLocationId || serataFloorplanCanvasReady;
+  /** Piantina/mappa: solo con sede + almeno una stanza col canvas pronto. */
+  const showSerataPiantinaColumn = !eventLocationId || serataRooms.length > 0;
 
   return (
     <>
@@ -210,13 +220,7 @@ export default async function SerateDetailPage({ params }: Props) {
               clubSlug={clubSlug}
               eventId={event.id}
               eventLocationId={eventLocationId}
-              floorplan={
-                serataFloorplanCanvasReady && floorplan
-                  ? { id: floorplan.id, width: floorplan.width, height: floorplan.height }
-                  : null
-              }
-              floorplanObjects={floorplanObjects}
-              floorplanTables={floorplanTables}
+              rooms={serataRooms}
               initialLiveRows={initialLiveRows}
               liveEventVenueTables={liveEventVenueTables}
               unplacedVenueTables={unplacedVenueTables}

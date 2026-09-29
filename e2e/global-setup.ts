@@ -89,7 +89,26 @@ export default async function globalSetup(): Promise<void> {
       .prepare("INSERT INTO platform_admins (user_id, created_at) VALUES (?,?)")
       .run(adminId, now);
 
-    console.log("[e2e] data/e2e.db creato dalle migrazioni e seedato (smoke + platform admin).");
+    // Layout globale per il flusso piantina admin→assegna→materializza (TS-2.3):
+    // due tavoli + una forma strutturale. Il disegno a canvas resta fuori dagli
+    // E2E (fragile): il layout nasce seedato, l'assegnazione passa dalla UI vera.
+    const layoutDoc = {
+      version: 1,
+      canvas: { w: 1200, h: 800 },
+      background: { url: null, opacity: 0.35, locked: true, x: 0, y: 0, w: 1200, h: 800 },
+      objects: [
+        { id: "shape-1", type: "SHAPE", kind: "RECT", x: 40, y: 40, w: 400, h: 300, name: "Sala" },
+        { id: "tbl-1", type: "TABLE", x: 80, y: 80, w: 90, h: 60, code: "E2E-1", name: "Tavolo E2E 1", capacity: 6 },
+        { id: "tbl-2", type: "TABLE", x: 220, y: 80, w: 90, h: 60, code: "E2E-2", name: "Tavolo E2E 2", capacity: 4 },
+      ],
+    };
+    sqlite
+      .prepare(
+        "INSERT INTO global_floorplan_layouts (id, name, data, created_at, updated_at) VALUES (?,?,?,?,?)"
+      )
+      .run(crypto.randomUUID(), "Layout E2E", JSON.stringify(layoutDoc), now, now);
+
+    console.log("[e2e] data/e2e.db creato dalle migrazioni e seedato (smoke + platform admin + layout).");
   } finally {
     sqlite.close();
   }

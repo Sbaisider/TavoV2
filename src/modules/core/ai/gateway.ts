@@ -20,7 +20,6 @@
  */
 import "server-only";
 import crypto from "node:crypto";
-import type { z } from "zod";
 import { getForTenant } from "@/modules/core/entitlements/entitlements.service";
 import { checkRateLimit, RATE_LIMITS } from "@/lib/rate-limit";
 import { reportError } from "@/lib/error-reporter";
@@ -33,6 +32,7 @@ import type {
   AiSensitivity,
   AiUsage,
   ModelCatalog,
+  OutputSchema,
   TenantAiPolicyStore,
 } from "./ports";
 import { getAiTask } from "./task-registry";
@@ -49,7 +49,7 @@ export type AiRunArgs<T> = {
   module: string;
   task: string;
   input: AiInput;
-  outputSchema: z.ZodType<T>;
+  outputSchema: OutputSchema<T>;
   /** Override della sensibilità di default del task (mai verso il basso). */
   sensitivity?: AiSensitivity;
   requestId: string;
@@ -272,6 +272,7 @@ export function createAiGateway(deps: AiGatewayDeps) {
         input,
         maxOutputTokens: task.maxOutputTokens,
         timeoutMs: task.timeoutMs,
+        outputZodSchema: args.outputSchema,
       });
 
       if (!result.ok) {

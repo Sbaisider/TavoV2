@@ -110,6 +110,8 @@ export type CreateLoadPayload = {
   supplierName?: string | null;
   documentRef?: string | null;
   notes?: string | null;
+  /** TS-2.2: id della riga ai_requests se il carico nasce dall'OCR (audit G-08). */
+  aiRequestId?: string | null;
   lines: Array<ExistingProductLine | NewProductLine>;
 };
 
@@ -177,6 +179,12 @@ export async function createLoad(
 
   const notesV = validateOptionalText(payload.notes, "Le note", NOTES_MAX);
   if (!notesV.ok) return { ok: false, code: STOCK_LOAD_ERROR_CODES.BAD_REQUEST, message: notesV.message };
+
+  // TS-2.2: riferimento (opzionale) alla riga ai_requests dell'OCR — UUID, mai testo libero.
+  const aiRequestIdValue =
+    typeof payload.aiRequestId === "string" && /^[0-9a-f-]{36}$/i.test(payload.aiRequestId.trim())
+      ? payload.aiRequestId.trim()
+      : null;
 
   // --- Validazione righe ---
   if (!Array.isArray(payload.lines) || payload.lines.length === 0) {
@@ -284,10 +292,10 @@ export async function createLoad(
       // 1. INSERT testata (totali a 0, aggiornati a fine)
       sqliteDb
         .prepare(
-          `INSERT INTO stock_loads (id, tenant_id, created_by_user_id, supplier_name, document_ref, notes, total_items, total_quantity, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, 0, 0, ?)`
+          `INSERT INTO stock_loads (id, tenant_id, created_by_user_id, supplier_name, document_ref, notes, total_items, total_quantity, ai_request_id, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, 0, 0, ?, ?)`
         )
-        .run(loadId, tenantId, userId, supV.value, docV.value, notesV.value, now);
+        .run(loadId, tenantId, userId, supV.value, docV.value, notesV.value, aiRequestIdValue, now);
 
       let totalItems = 0;
       let totalQuantity = 0;
@@ -436,6 +444,9 @@ export async function createLoad(
           totalItems,
           totalQuantity,
           lineCount: payload.lines.length,
+          // G-08: applicazione di un suggerimento AI su azione esplicita → l'audit
+          // porta il riferimento alla riga ai_requests.
+          aiRequestId: aiRequestIdValue,
         },
         createdAt: now,
       });

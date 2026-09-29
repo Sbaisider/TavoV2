@@ -150,6 +150,14 @@ export default function PrivacyPage() {
           <li>Email transazionali: fornitore SMTP scelto al lancio (es. Resend, Postmark, Brevo).</li>
           <li>Pagamenti: provider PCI-DSS conforme (es. Stripe). Tavò non conserva dati di carta.</li>
           <li>Provider OAuth opzionali: Google, Apple, Microsoft (solo se l&apos;utente sceglie di usarli).</li>
+          <li>
+            Funzioni di intelligenza artificiale (es. lettura automatica delle bolle di
+            consegna): Anthropic PBC (USA), attivo solo con il consenso esplicito del
+            titolare del locale nelle Impostazioni AI. I documenti inviati possono
+            contenere dati del fornitore (P.IVA, IBAN, recapiti); i dati non vengono
+            usati per l&apos;addestramento dei modelli e non vengono conservati in chiaro
+            nei nostri log (solo impronta crittografica, costi ed esiti).
+          </li>
           <li>Strumenti di analytics privacy-friendly (cookieless), solo dopo consenso ove richiesto.</li>
         </ul>
         <p className={styles.legalP}>
@@ -162,9 +170,11 @@ export default function PrivacyPage() {
           <span className={styles.legalH2Num}>06</span>Trasferimenti extra-UE
         </h2>
         <p className={styles.legalP}>
-          Quando un fornitore opera al di fuori dell&apos;UE/SEE (es. provider OAuth americani),
+          Quando un fornitore opera al di fuori dell&apos;UE/SEE (es. provider OAuth americani
+          o il provider AI Anthropic per le funzioni di intelligenza artificiale),
           il trasferimento avviene con garanzie adeguate ai sensi degli artt. 44-49 GDPR
-          (Standard Contractual Clauses, Data Privacy Framework UE-USA).
+          (Standard Contractual Clauses, Data Privacy Framework UE-USA) e, per le funzioni
+          AI, solo previo consenso esplicito del titolare del locale.
         </p>
       </section>
 

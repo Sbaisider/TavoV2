@@ -127,6 +127,7 @@ export function ClubNav({ isPinOperator = false }: { isPinOperator?: boolean }) 
 
   // Audit (F8 I.4): cronologia operazioni, gate approver lato pagina.
   const auditHref = clubSlug ? `/app/club/${clubSlug}/audit` : "/app/club";
+  const impostazioniAiHref = clubSlug ? `/app/club/${clubSlug}/impostazioni/ai` : "/app/club";
   // Team (RBAC R6): membri, inviti, ruoli. Gate approver lato pagina.
   const teamHref = clubSlug ? `/app/club/${clubSlug}/team` : "/app/club";
 
@@ -135,6 +136,7 @@ export function ClubNav({ isPinOperator = false }: { isPinOperator?: boolean }) 
     { href: piantineHref, label: "Piantine", icon: <IconFloorplan /> },
     { href: teamHref, label: "Team", icon: <IconTeam /> },
     { href: auditHref, label: "Audit", icon: <IconRoles /> },
+    { href: impostazioniAiHref, label: "Impostazioni AI", icon: <IconRoles /> },
   ] as const;
 
   const isActive = (href: string) =>

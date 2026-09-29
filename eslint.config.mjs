@@ -290,12 +290,9 @@ export default [
   // auto-contenuto: ripete le liste che gli competono, composte dalle costanti.
   {
     files: ['src/**/*.{ts,tsx}'],
-    ignores: [
-      'src/modules/core/ai/providers/**',
-      // ECCEZIONE TEMPORANEA (si rimuove in TS-2.2): bolla-ocr chiama
-      // direttamente @anthropic-ai/sdk finché non passa dall'AI Gateway.
-      'src/services/bolla-ocr.service.ts',
-    ],
+    // TS-2.2: rimossa l'eccezione temporanea per bolla-ocr.service.ts — ora
+    // passa dall'AI Gateway; l'SDK vive solo nei provider.
+    ignores: ['src/modules/core/ai/providers/**'],
     rules: {
       'no-restricted-imports': ['error', { paths: AI_SDK_PATHS, patterns: [AI_SDK_PATTERN] }],
     },

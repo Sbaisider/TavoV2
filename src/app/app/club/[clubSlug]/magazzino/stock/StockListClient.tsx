@@ -215,6 +215,8 @@ export function StockListClient({
   // Stato OCR bolla (dentro modale Nuovo carico)
   const [ocrLoading, setOcrLoading] = useState(false);
   const [ocrError, setOcrError] = useState<string | null>(null);
+  /** TS-2.2: riga ai_requests dell'estrazione che ha pre-compilato il form (audit G-08). */
+  const [ocrAiRequestId, setOcrAiRequestId] = useState<string | null>(null);
   const ocrFileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Step del modale "Nuovo carico":
@@ -473,7 +475,9 @@ export function StockListClient({
         productId: "",
         newProduct: {
           name: cleanOcrProductName(line.rawName),
-          category: preselectCategory(line.rawName, categories),
+          // TS-2.2 (zero-setup): la categoria proposta dal modello vince
+          // sull'euristica per nome; l'utente può sempre cambiarla.
+          category: line.suggestedCategory ?? preselectCategory(line.rawName, categories),
           volumeLabel: preselectVolumeLabel(ocrVolumeMl, volumes),
         },
         quantity: baseQty,
@@ -491,6 +495,7 @@ export function StockListClient({
       notes: "",
       lines: newLines.length > 0 ? newLines : [newLine({ productId: products[0]?.id ?? "" })],
     });
+    setOcrAiRequestId(ocr.aiRequestId ?? null);
   }
 
   async function handleOcrFileSelect(e: React.ChangeEvent<HTMLInputElement>) {
@@ -619,6 +624,7 @@ export function StockListClient({
       supplierName: form.supplierName.trim() || null,
       documentRef: form.documentRef.trim() || null,
       notes: form.notes.trim() || null,
+      aiRequestId: ocrAiRequestId,
       lines: payloadLines,
     };
 
@@ -640,6 +646,7 @@ export function StockListClient({
       }
       await refetch();
       setShowModal(false);
+      setOcrAiRequestId(null);
     } finally {
       setSubmitting(false);
     }

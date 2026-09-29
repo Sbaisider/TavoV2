@@ -165,8 +165,8 @@ export async function generatePickLists(
 
     // Giacenza fisica attuale della zona + pack dei prodotti standard.
     const stockRows = sqliteDb
-      .prepare(`SELECT product_id, quantity FROM warehouse_stock WHERE zone_id = ?`)
-      .all(zone.id) as Array<{ product_id: string; quantity: number }>;
+      .prepare(`SELECT product_id, quantity FROM warehouse_stock WHERE tenant_id = ? AND zone_id = ?`)
+      .all(tenantId, zone.id) as Array<{ product_id: string; quantity: number }>;
     const stockByProduct = new Map(stockRows.map((r) => [r.product_id, r.quantity]));
 
     const productIds = zoneStandards.map((s) => s.productId);
@@ -355,9 +355,9 @@ export async function checkPickListItem(
     const pendingRow = sqliteDb
       .prepare(
         `SELECT COUNT(*) AS pending FROM pick_list_items
-         WHERE pick_list_id = ? AND status = 'pending' AND deleted_at IS NULL`
+         WHERE tenant_id = ? AND pick_list_id = ? AND status = 'pending' AND deleted_at IS NULL`
       )
-      .get(args.pickListId) as { pending: number };
+      .get(tenantId, args.pickListId) as { pending: number };
     if (pendingRow.pending === 0) {
       sqliteDb
         .prepare(

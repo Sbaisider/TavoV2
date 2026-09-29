@@ -216,6 +216,11 @@ const CONVERTED: ConvertedRoute[] = [
     rel: "warehouse-zones/[zoneId]/standards",
     load: () => import("@/app/api/club/[clubSlug]/warehouse-zones/[zoneId]/standards/route"),
   },
+  {
+    rel: "warehouse-zones/[zoneId]/standards/suggest",
+    load: () =>
+      import("@/app/api/club/[clubSlug]/warehouse-zones/[zoneId]/standards/suggest/route"),
+  },
   { rel: "pick-lists", load: () => import("@/app/api/club/[clubSlug]/pick-lists/route") },
   {
     rel: "pick-lists/[pickListId]",

@@ -64,10 +64,12 @@ export const PUT = withTenantRoute<{ clubSlug: string; zoneId: string }>(
       };
     });
 
+    const aiRequestId = typeof rec.aiRequestId === "string" ? rec.aiRequestId : null;
     const result = await zoneStandardsService.setZoneStandards(
       ctx.tenant.id,
       ctx.params.zoneId,
-      entries
+      entries,
+      { aiRequestId, actorUserId: ctx.userId }
     );
     if (!result.ok) {
       const status = getHttpStatusForZoneStandardsErrorCode(result.code);

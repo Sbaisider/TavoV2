@@ -760,10 +760,12 @@ Origine: requisiti raccolti dal pilota il 23/09/2026 (Bohemia): zero configurazi
 
 Criteri di accettazione:
 
-- [ ] **(nuovo)** test di integrazione `pick-lists`: delta corretto (pack incluso), spunta → movimento registrato, doppia spunta idempotente, cambusa mai destinataria automatica.
-- [ ] Inventario con scostamenti → rettifiche registrate e visibili nei movimenti.
-- [ ] Con 2 carichi e 1 inventario nello storico, la proposta d'ordine produce quantità coerenti col consumo medio, raggruppate per fornitore, sui 3 orizzonti.
-- [ ] PDF di distinta e ordine con entrambi i loghi.
+- [x] **(nuovo)** test di integrazione `pick-lists`: delta corretto (pack incluso), spunta → movimento registrato, doppia spunta idempotente, cambusa mai destinataria automatica. *(29/09/2026: `magazzino-intelligente.integration.test.ts`)*
+- [x] Inventario con scostamenti → rettifiche registrate e visibili nei movimenti. *(29/09/2026: conta rapida per zona con conferma tutto-o-niente; rettifiche ADJUSTMENT reason INVENTARIO in Movimenti)*
+- [x] Con 2 carichi e 1 inventario nello storico, la proposta d'ordine produce quantità coerenti col consumo medio, raggruppate per fornitore, sui 3 orizzonti. *(29/09/2026: il consumo include anche gli scostamenti d'inventario, rotture e omaggi — il pilota oggi non usa gli ordini ai tavoli e le sole ORDER_CONSUMED sottostimerebbero; ERRORE_CARICO escluso)*
+- [x] PDF di distinta e ordine con entrambi i loghi. *(29/09/2026 con deviazione registrata: il pdf-builder è solo testo, quindi wordmark TAVÒ + nome del locale + «Generato da Tavò» in testa, tra le sezioni e in coda; il logo grafico del tenant richiede l'upload file di TS-4.2 — oggi non esiste nemmeno il campo)*
+
+Nota di attuazione (29/09/2026): punto 6 realizzato come task `inventory.par_adjust` (confidential, `text.standard`, requiresHumanApproval) con guardia «almeno 3 serate con consumi» (giorni distinti con uscite negli ultimi 60 giorni), proposta filtrata sui soli prodotti reali e applicazione via PUT standards con `aiRequestId` in audit (`zone_standards.ai_applied`). L'ordine delle tab Magazzino è stato rivisto: Catalogo, Zone, Bolle e carichi, Inventario, Distinte, Ordini fornitori, Movimenti, Alert, Report, Categorie, Litraggi.
 
 **Migrazioni DB.** Tabelle `ai_requests` e `tenant_ai_settings` (additive, con campi standard); colonna `stock_loads.ai_request_id`; tabelle `zone_product_standards`, `pick_lists` e `pick_list_items` (additive, con campi standard).
 

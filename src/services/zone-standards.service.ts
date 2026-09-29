@@ -8,6 +8,9 @@ import * as warehouseZonesRepo from "@/repos/warehouse-zones.repo";
 import * as productsRepo from "@/repos/products.repo";
 import * as standardsRepo from "@/repos/zone-product-standards.repo";
 import type { StandardWithProduct } from "@/repos/zone-product-standards.repo";
+import { recordPlatformEvent } from "@/repos/auditLog.repo";
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export const ZONE_STANDARDS_ERROR_CODES = {
   BAD_REQUEST: "BAD_REQUEST",
@@ -57,11 +60,16 @@ export type StandardEntry = { productId: string; standardQty: number | null };
  * Imposta in blocco gli standard di una zona. `standardQty: null` rimuove lo
  * standard (soft delete). Il magazzino centrale è la sorgente dei prelievi e
  * non può avere standard.
+ *
+ * `opts.aiRequestId` (G-08): quando l'aggiornamento applica un suggerimento
+ * del task `inventory.par_adjust`, l'applicazione è tracciata in audit con
+ * l'ai_request_id della proposta.
  */
 export async function setZoneStandards(
   tenantId: string,
   zoneId: string,
-  entries: StandardEntry[]
+  entries: StandardEntry[],
+  opts: { aiRequestId?: string | null; actorUserId?: string | null } = {}
 ): Promise<{ ok: true; data: { updated: number } } | Failure> {
   const zone = await warehouseZonesRepo.getByIdAndTenant(zoneId, tenantId);
   if (!zone) {
@@ -127,5 +135,21 @@ export async function setZoneStandards(
     });
     updated += 1;
   }
+
+  const aiRequestId =
+    typeof opts.aiRequestId === "string" && UUID_RE.test(opts.aiRequestId)
+      ? opts.aiRequestId
+      : null;
+  if (aiRequestId && opts.actorUserId) {
+    void recordPlatformEvent({
+      tenantId,
+      actorUserId: opts.actorUserId,
+      action: "zone_standards.ai_applied",
+      entityType: "warehouse_zone",
+      entityId: zoneId,
+      meta: { aiRequestId, entries: entries.length },
+    });
+  }
+
   return { ok: true, data: { updated } };
 }

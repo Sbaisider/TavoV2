@@ -25,6 +25,22 @@ type PickListResultNotice =
   | { kind: "info"; message: string }
   | { kind: "error"; message: string };
 
+// Proposta AI di adeguamento standard (TS-2.4 punto 6, G-08: l'AI propone, decide una persona).
+type ParAdjustProposal = {
+  productId: string;
+  productName: string;
+  currentStandardQty: number;
+  suggestedStandardQty: number;
+  reason: string;
+};
+
+type ParAdjustSuggestion = {
+  proposals: ParAdjustProposal[];
+  summary: string;
+  aiRequestId: string;
+  periodDays: number;
+};
+
 export function ZoneDetailClient({
   clubSlug,
   canEdit,
@@ -68,6 +84,20 @@ export function ZoneDetailClient({
   const [generatingPickList, setGeneratingPickList] = useState<boolean>(false);
   const [pickListResult, setPickListResult] = useState<PickListResultNotice | null>(null);
 
+  // Suggerimento AI degli standard (TS-2.4 punto 6, G-08).
+  const [suggesting, setSuggesting] = useState<boolean>(false);
+  const [suggestion, setSuggestion] = useState<ParAdjustSuggestion | null>(null);
+  // Bozze dei valori proposti nel modale, per productId (modificabili prima di applicare).
+  const [suggestionDrafts, setSuggestionDrafts] = useState<Record<string, string>>({});
+  const [suggestError, setSuggestError] = useState<{
+    message: string;
+    consentRequired: boolean;
+  } | null>(null);
+  // Esito testuale dopo la chiusura del modale (applicato / nessuna modifica).
+  const [suggestNotice, setSuggestNotice] = useState<string | null>(null);
+  const [applyingSuggestion, setApplyingSuggestion] = useState<boolean>(false);
+  const [suggestionModalError, setSuggestionModalError] = useState<string | null>(null);
+
   // ESC chiude qualunque modale
   useEffect(() => {
     if (!transferModal && !defaultModal) return;
@@ -90,6 +120,16 @@ export function ZoneDetailClient({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [standardModal]);
+
+  // ESC chiude il modale del suggerimento AI (TS-2.4 punto 6)
+  useEffect(() => {
+    if (!suggestion) return;
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") setSuggestion(null);
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [suggestion]);
 
   const refetchZone = useCallback(async () => {
     const [zoneRes, mainRes] = await Promise.all([
@@ -320,6 +360,135 @@ export function ZoneDetailClient({
     }
   }
 
+  /**
+   * Chiede all'AI una proposta di standard dai consumi reali (TS-2.4 punto 6).
+   * Non applica nulla (G-08): la risposta apre un modale in cui una persona
+   * rivede, corregge e conferma.
+   */
+  async function handleSuggestStandards() {
+    setSuggesting(true);
+    setSuggestError(null);
+    setSuggestNotice(null);
+    try {
+      const res = await fetch(
+        `/api/club/${clubSlug}/warehouse-zones/${zone.id}/standards/suggest`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "include",
+          body: JSON.stringify({}),
+        }
+      );
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.ok) {
+        const code = typeof json?.error?.code === "string" ? json.error.code : null;
+        const msg =
+          typeof json?.error?.message === "string"
+            ? json.error.message
+            : "Errore durante la richiesta del suggerimento AI";
+        setSuggestError({ message: msg, consentRequired: code === "AI_CONSENT_REQUIRED" });
+        return;
+      }
+      const data = json.data as {
+        result: { proposals: ParAdjustProposal[]; summary: string };
+        aiRequestId: string;
+        periodDays: number;
+      };
+      // Precompilo le bozze con i valori proposti (l'utente può correggerli).
+      setSuggestionDrafts(
+        Object.fromEntries(
+          data.result.proposals.map((p) => [p.productId, String(p.suggestedStandardQty)])
+        )
+      );
+      setSuggestionModalError(null);
+      setSuggestion({
+        proposals: data.result.proposals,
+        summary: data.result.summary,
+        aiRequestId: data.aiRequestId,
+        periodDays: data.periodDays,
+      });
+    } finally {
+      setSuggesting(false);
+    }
+  }
+
+  /**
+   * Applica il suggerimento AI: PUT solo delle righe il cui valore (eventualmente
+   * corretto a mano) differisce dallo standard attuale, con aiRequestId per l'audit.
+   */
+  async function handleApplySuggestion() {
+    if (!suggestion) return;
+    setSuggestionModalError(null);
+
+    const entries: { productId: string; standardQty: number }[] = [];
+    for (const p of suggestion.proposals) {
+      const raw = (suggestionDrafts[p.productId] ?? String(p.suggestedStandardQty)).trim();
+      const n = Number.parseInt(raw, 10);
+      if (!Number.isFinite(n) || n < 0) {
+        setSuggestionModalError(`Valore non valido per ${p.productName}: intero ≥ 0`);
+        return;
+      }
+      if (n !== p.currentStandardQty) {
+        entries.push({ productId: p.productId, standardQty: n });
+      }
+    }
+    if (entries.length === 0) {
+      setSuggestion(null);
+      setSuggestNotice("Nessuna modifica da applicare");
+      return;
+    }
+
+    setApplyingSuggestion(true);
+    try {
+      const res = await fetch(`/api/club/${clubSlug}/warehouse-zones/${zone.id}/standards`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ entries, aiRequestId: suggestion.aiRequestId }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.ok) {
+        setSuggestionModalError(
+          typeof json?.error?.message === "string"
+            ? json.error.message
+            : "Errore durante l'applicazione del suggerimento"
+        );
+        return;
+      }
+      // Upsert locale, stesso pattern del salvataggio inline (saveStandard).
+      const nameByProduct = new Map(suggestion.proposals.map((p) => [p.productId, p.productName]));
+      setStandards((prev) => {
+        const next = [...prev];
+        for (const entry of entries) {
+          const idx = next.findIndex((st) => st.productId === entry.productId);
+          if (idx >= 0) {
+            next[idx] = { ...next[idx], standardQty: entry.standardQty };
+            continue;
+          }
+          // Nuovo standard: copio i campi prodotto dalla riga stock di zona o del centrale.
+          const source =
+            stock.find((s) => s.productId === entry.productId) ??
+            mainStock.find((s) => s.productId === entry.productId);
+          next.push({
+            id: `tmp-${Math.random().toString(36).slice(2)}`,
+            zoneId: zone.id,
+            productId: entry.productId,
+            standardQty: entry.standardQty,
+            productName: source?.productName ?? nameByProduct.get(entry.productId) ?? "?",
+            productVolumeLabel: source?.productVolumeLabel ?? null,
+            productPackSize: source?.productPackSize ?? null,
+            productActive: source?.productActive ?? true,
+          });
+        }
+        return next.sort((a, b) => a.productName.localeCompare(b.productName));
+      });
+      setSuggestion(null);
+      setSuggestNotice(`Standard aggiornati dal suggerimento AI (${entries.length} prodotti)`);
+    } finally {
+      setApplyingSuggestion(false);
+    }
+  }
+
   async function handleTransferSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
@@ -506,6 +675,16 @@ export function ZoneDetailClient({
               {generatingPickList ? "Generazione…" : "Genera distinta per questa zona"}
             </button>
           ) : null}
+          {canEdit && standards.length > 0 ? (
+            <button
+              type="button"
+              className={styles.btnSecondary}
+              onClick={() => void handleSuggestStandards()}
+              disabled={suggesting}
+            >
+              {suggesting ? "Analizzo i consumi…" : "Suggerimento AI"}
+            </button>
+          ) : null}
           {canEdit ? (
             <button
               type="button"
@@ -546,6 +725,27 @@ export function ZoneDetailClient({
           </p>
         )
       ) : null}
+
+      {/* Errore della richiesta di suggerimento AI (TS-2.4 punto 6) */}
+      {suggestError ? (
+        <p
+          className={styles.modalError}
+          style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}
+        >
+          <span>{suggestError.message}</span>
+          {suggestError.consentRequired ? (
+            <Link
+              href={`/app/club/${clubSlug}/impostazioni/ai`}
+              className={styles.btnSecondary}
+            >
+              Vai a Impostazioni AI
+            </Link>
+          ) : null}
+        </p>
+      ) : null}
+
+      {/* Esito dell'applicazione del suggerimento AI (TS-2.4 punto 6) */}
+      {suggestNotice ? <p style={{ margin: "8px 0" }}>{suggestNotice}</p> : null}
 
       {stock.length === 0 ? (
         <div className={styles.emptyState}>
@@ -884,6 +1084,100 @@ export function ZoneDetailClient({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      ) : null}
+
+      {/* Modale suggerimento AI degli standard (TS-2.4 punto 6, G-08: propone, decide una persona) */}
+      {suggestion ? (
+        <div
+          className={styles.modalBackdrop}
+          onClick={() => setSuggestion(null)}
+          role="presentation"
+        >
+          <div
+            className={styles.modal}
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Suggerimento AI — standard di ${zone.name}`}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className={styles.modalHead}>
+              <h2>Suggerimento AI — standard di {zone.name}</h2>
+              <button
+                type="button"
+                className={styles.modalClose}
+                onClick={() => setSuggestion(null)}
+                aria-label="Chiudi"
+              >
+                ×
+              </button>
+            </div>
+            <div className={styles.modalBody}>
+              <p style={{ margin: "0 0 4px" }}>{suggestion.summary}</p>
+              <p style={{ margin: "0 0 8px", fontSize: 12, color: "var(--muted)" }}>
+                Analisi sugli ultimi {suggestion.periodDays} giorni · L'AI propone, decidi tu.
+              </p>
+              <div className={styles.tableWrap}>
+                <table className={styles.dataTable}>
+                  <thead>
+                    <tr>
+                      <th>Prodotto</th>
+                      <th className={styles.tdRight}>Attuale</th>
+                      <th className={styles.tdRight}>Proposto</th>
+                      <th>Perché</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {suggestion.proposals.map((p) => (
+                      <tr key={p.productId}>
+                        <td>
+                          <div className={styles.cellPrimary}>{p.productName}</div>
+                        </td>
+                        <td className={styles.tdRight}>{p.currentStandardQty}</td>
+                        <td className={styles.tdRight}>
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            pattern="[0-9]*"
+                            size={4}
+                            className={styles.modalFieldInput}
+                            value={suggestionDrafts[p.productId] ?? String(p.suggestedStandardQty)}
+                            onChange={(e) => {
+                              const v = e.target.value;
+                              setSuggestionDrafts((prev) => ({ ...prev, [p.productId]: v }));
+                            }}
+                            aria-label={`Standard proposto per ${p.productName}`}
+                          />
+                        </td>
+                        <td className={styles.cellMuted}>{p.reason}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              {suggestionModalError ? (
+                <p className={styles.modalError}>{suggestionModalError}</p>
+              ) : null}
+            </div>
+            <div className={styles.modalFoot}>
+              <button
+                type="button"
+                className={styles.btnSecondary}
+                onClick={() => setSuggestion(null)}
+                disabled={applyingSuggestion}
+              >
+                Annulla
+              </button>
+              <button
+                type="button"
+                className={styles.btnPrimary}
+                onClick={() => void handleApplySuggestion()}
+                disabled={applyingSuggestion}
+              >
+                {applyingSuggestion ? "Applico…" : "Applica"}
+              </button>
+            </div>
           </div>
         </div>
       ) : null}

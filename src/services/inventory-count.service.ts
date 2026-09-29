@@ -169,9 +169,9 @@ export async function applyInventoryCount(
       for (const count of args.counts) {
         const existing = sqliteDb
           .prepare(
-            `SELECT id, quantity, qty_reserved FROM warehouse_stock WHERE zone_id = ? AND product_id = ?`
+            `SELECT id, quantity, qty_reserved FROM warehouse_stock WHERE tenant_id = ? AND zone_id = ? AND product_id = ?`
           )
-          .get(args.zoneId, count.productId) as
+          .get(tenantId, args.zoneId, count.productId) as
           | { id: string; quantity: number; qty_reserved: number }
           | undefined;
 

@@ -15,7 +15,7 @@ La strategia adottata è "value-first con fondamenta non rinviabili": il Club re
 |---|---|---|---|---|---|---|
 | TS-0 | Messa in sicurezza, rete di test, fonte di verità | In corso | 95% | 14/09/2026 | 02/10/2026 | TS-0.1..TS-0.4 completate e mergiate su main (PR #1, #5, #3, #4) il 17/09/2026; tag `club-v1.12.1` e hotfix rilasciato sull'istanza demo locale con revoca di tutte le sessioni; CI attiva e verde. Branch protection BLOCCATA dal piano GitHub Free su repo privato: serve GitHub Pro (~4$/mese) o repo pubblico — decisione di Omar. Resta anche la LOI del pilota (entro 02/10/2026) |
 | TS-1 | Core minimo nel monolite: entitlement, stato tenant, gateway in-process, confini | Completata | 100% | 18/09/2026 | 30/10/2026 | Chiusa il 28/09/2026, un mese in anticipo: TS-1.1 e TS-1.2 mergiate (88/89 route sul wrapper, matrice 850 test, p95 −3,9 ms), TS-1.3 su branch `ts-1.3/confini-moduli` (PR in revisione): confini in error, server-only su 85 file, inversioni components→app risolte. Tag `club-v1.13.0` al merge |
-| TS-2 | AI Gateway v0 e Club pronto per il pilota | In corso | 50% | 28/09/2026 | 02/12/2026 | TS-2.1 mergiata. TS-2.2 completata il 29/09/2026 su branch `ts-2.2/ocr-via-gateway` (PR in revisione): OCR via gateway con structured outputs, consenso G-07 con pagina Impostazioni AI, categoria suggerita (zero-setup), PDF 5 pagine + resize, `stock_loads.ai_request_id`. Aperto: eval ≥85% in attesa dei 30 DDT del pilota. Restano TS-2.3 e TS-2.4 |
+| TS-2 | AI Gateway v0 e Club pronto per il pilota | In corso | 75% | 28/09/2026 | 02/12/2026 | TS-2.1 e TS-2.2 mergiate (PR #11, #12). TS-2.3 completata il 29/09/2026: multi-stanza nella vista live, E2E piantina completo senza `fixme`, triage col pilota registrato (nessun residuo F1/F5/F6 bloccante; bloccanti reali = magazzino → TS-2.4). Aperto: eval ≥85% in attesa dei 30 DDT del pilota. Resta TS-2.4, partita subito con priorità del pilota: inventario conta rapida (obiettivo 15 min), poi distinta e proposte d'ordine |
 | TS-3 | PostgreSQL: data access async, schema pg con campi standard, ETL | Non iniziata | 0% | 23/11/2026 | 22/01/2027 | 7 settimane di lavoro effettivo; pausa natalizia 21/12/2026–01/01/2027; freeze delle feature Club |
 | TS-4 | Cloud UE e go-live pilota Tavo x Club | Non iniziata | 0% | 25/01/2027 | 19/02/2027 | Milestone M1: prima serata reale del pilota il 27/02/2027 |
 | TS-5 | Pilota in esercizio: ricavi, RLS, permessi, worker | Non iniziata | 0% | 22/02/2027 | 09/04/2027 | Milestone M2: pilota pagante e almeno 2 club attivi; gate LOI Restaurant e gate di misura "3 club attivi" (o deroga registrata) prima di TS-6 |
@@ -434,7 +434,7 @@ Severità: **bloccante**, **alta**, **media**, **bassa**. Effort secondo il §0.
 | Client | Desktop App e sito pubblico unificato | Desktop assente (esiste il kiosk `/dispositivo`); pagine marketing duplicate più il repo separato `TavoSitoVetrina` | media | L | TS-5.5 (ADR), TS-9.1, TS-9.3 |
 | Qualità | Test su DB effimero e deterministico | Setup che clona il DB di sviluppo e applica ALTER a mano | bloccante | L | TS-0.2, TS-3.3 |
 | Qualità | Copertura cross-tenant e gating completa | 8 route su 75 (`cross-tenant-isolation.integration.test.ts:56-65`) | alta | M | TS-1.2 |
-| Qualità | E2E sui flussi pilota in CI | 2 test attivi + 1 `fixme` (`e2e/floorplan-flow.spec.ts:43`); 9 `data-testid` | media | M | TS-2.3, TS-4.4 |
+| Qualità | E2E sui flussi pilota in CI | Risolto in TS-2.3 (29/09/2026): 3 test attivi, nessun `fixme`; flusso admin piantina completo. Restano i flussi su build di produzione | media | M | TS-2.3, TS-4.4 |
 | Documentazione | Una sola fonte di verità coerente con Tavo System | Roadmap Master v1.12 non allineata (0065 non registrata); spec V1 "vincolante" con decisioni superate | alta | S | TS-0.4 |
 
 ---
@@ -740,10 +740,12 @@ Criteri di accettazione:
 2. **F2 multi-piantina.** UI della serata multi-stanza basata sul modello già introdotto da `drizzle/0065_floorplan_multiroom.sql`, con selettore della stanza nella vista live (`src/app/app/club/[clubSlug]/serate/[eventId]/`, `src/components/floor-plan/LiveFloorplanView.tsx`). Seed del platform admin nel seed E2E e `data-testid` stabili sul flusso admin piantina; rimozione del `test.fixme` in `e2e/floorplan-flow.spec.ts:43`.
 3. **Solo i bloccanti, con un tetto.** Si implementano soltanto i residui F1, F5 e F6 etichettati bloccanti, al massimo 2 oltre alla serata multi-stanza, nei 4 giorni dell'epica; gli altri entrano nel backlog di TS-5.1. Se il pilota ne indica di più, prima di iniziare si registra lo slittamento nella tabella di avanzamento con la nuova data di fine di TS-2 e l'effetto sul go-live.
 
+**Esito del triage (29/09/2026, per iscritto dal pilota).** Nessuna delle voci F1/F5/F6 è stata indicata come bloccante: vanno nel backlog di TS-5.1 (G.8 in TS-6.3), vedi §7.1. Il pilota ha invece dichiarato bloccante l'esperienza magazzino nel suo complesso: «è lenta poco intuitiva e non funziona come dovrebbe», inventario in 1h30 contro l'ora del foglio Excel e un obiettivo di 15 minuti, e «gli ordini non sono presenti anche se ho caricato le bolle» (le bolle stavano sotto Magazzino → tab "Stock", mentre la voce "Ordini" della sidebar sono gli ordini ai tavoli della serata). Conseguenze: (a) i 2 bloccanti implementati in TS-2.3 sono i fix di wayfinding — voce sidebar "Ordini serata", tab magazzino rinominata "Bolle e carichi", rimando incrociato dalla pagina Ordini serata; (b) la sostanza (conta rapida, distinta, proposte d'ordine per fornitore) è TS-2.4, che parte subito con priorità sul punto 3 (inventario conta rapida, obiettivo 15 minuti).
+
 Criteri di accettazione:
 
-- [ ] `pnpm test:e2e` verde con il flusso admin piantina e la serata multi-stanza, senza alcun `test.fixme`.
-- [ ] Lista dei residui approvata per iscritto dal pilota.
+- [x] `pnpm test:e2e` verde con il flusso admin piantina e la serata multi-stanza, senza alcun `test.fixme`. *(29/09/2026: 3/3 verdi, `test.fixme` rimosso)*
+- [x] Lista dei residui approvata per iscritto dal pilota. *(29/09/2026, esito registrato sopra e nel §7.1)*
 
 #### TS-2.4 — Magazzino intelligente (standard bar, distinta di prelievo, proposte d'ordine)
 
@@ -1599,13 +1601,13 @@ Ogni voce ancora aperta in `Tavo_Roadmap_Master.md` v1.12 ha una destinazione pr
 
 | Voce della Roadmap Master | Destinazione nella nuova roadmap | Note |
 |---|---|---|
-| F1 residui: B.10 UI tavoli extra, B.11 dettaglio serata a 5 sezioni, B.13 filtri archivio | TS-2.3 se bloccanti per il pilota, altrimenti backlog di TS-5.1 | Esito del triage da registrare. |
+| F1 residui: B.10 UI tavoli extra, B.11 dettaglio serata a 5 sezioni, B.13 filtri archivio | Backlog di TS-5.1 | Triage 29/09/2026: nessuna voce indicata come bloccante dal pilota. I bloccanti reali indicati per iscritto sono velocità dell'inventario (1h30 contro un obiettivo di 15 min) e visibilità di bolle/ordini fornitore → TS-2.4 anticipata con priorità sulla conta rapida; in TS-2.3 corretti i 2 problemi di wayfinding (voce "Ordini serata", tab "Bolle e carichi", rimando incrociato). |
 | F2 serata multi-piantina (UI su `drizzle/0065`) ed E2E del flusso admin piantina (`test.fixme`) | TS-2.3 | Il backend multi-stanza esiste già: la Master non lo registra. |
 | F2 tipi di oggetto semantici (zona, bancone, dancefloor) | TS-7.1 | Nel venue condiviso con Restaurant. |
 | F4 calibrazione OCR bolle (55%) e decisione sul motore OCR | TS-2.2 tramite AI Gateway con eval set; parser per fornitore in TS-5.1 | Il motore è di fatto un LLM esterno; la scelta passa alla policy del gateway. |
 | F4 report PDF serata magazzino; integrazione real-time E.13 | Report in TS-5.1; scarico real-time generalizzato in TS-7.3 | |
-| F5 editor menu avanzato | Backlog TS-5.1; allergeni e varianti in TS-7.4 | |
-| F6 G.3 una lista per evento, G.8 storico ingressi del cliente | G.3 in TS-5.1; G.8 in TS-6.3 (su CRM) | |
+| F5 editor menu avanzato | Backlog TS-5.1; allergeni e varianti in TS-7.4 | Triage 29/09/2026: non bloccante. |
+| F6 G.3 una lista per evento, G.8 storico ingressi del cliente | G.3 in TS-5.1; G.8 in TS-6.3 (su CRM) | Triage 29/09/2026: non bloccanti. |
 | F8 I.6 E2E Playwright | TS-0.2 (base in CI), TS-4.4 (flussi su build di produzione), TS-6.1 (URL legacy) | |
 | F8 I.7 security review / pen-test | Fix bloccanti in TS-0.1; review in TS-4.3; RLS in TS-5.2 | |
 | F8 I.9 backup e DR, I.10 monitoring, A.12 telemetria errori | TS-4.3; DR enterprise in TS-10.3 | |

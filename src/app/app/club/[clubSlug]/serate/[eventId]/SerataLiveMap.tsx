@@ -13,13 +13,19 @@ import { isSerataStreamFresh } from "@/lib/serata-stream-status";
 import type { FloorplanObject } from "@/db/schema";
 import type { VenueTable } from "@/db/schema";
 
+/** TS-2.3 (F2): una stanza = una piantina attiva della sede, col suo canvas. */
+export type SerataRoom = {
+  floorplan: { id: string; name: string; width: number; height: number };
+  objects: FloorplanObject[];
+  tables: VenueTable[];
+};
+
 type Props = {
   clubSlug: string;
   eventId: string;
   eventLocationId: string | null;
-  floorplan: { id: string; width: number; height: number } | null;
-  floorplanObjects: FloorplanObject[];
-  floorplanTables: VenueTable[];
+  /** Stanze con canvas pronto; con più di una compare il selettore stanza. */
+  rooms: SerataRoom[];
   initialLiveRows: LiveRow[];
   liveEventVenueTables: VenueTable[];
   unplacedVenueTables: VenueTable[];
@@ -73,9 +79,7 @@ export function SerataLiveMap({
   clubSlug,
   eventId,
   eventLocationId,
-  floorplan,
-  floorplanObjects,
-  floorplanTables,
+  rooms,
   initialLiveRows,
   liveEventVenueTables,
   unplacedVenueTables,
@@ -88,6 +92,12 @@ export function SerataLiveMap({
   serataIsOpen,
 }: Props) {
   const router = useRouter();
+  // TS-2.3 (F2): stanza selezionata; con una sola stanza il selettore non compare.
+  const [activeRoomId, setActiveRoomId] = useState<string | null>(rooms[0]?.floorplan.id ?? null);
+  const activeRoom = rooms.find((r) => r.floorplan.id === activeRoomId) ?? rooms[0] ?? null;
+  const floorplan = activeRoom?.floorplan ?? null;
+  const floorplanObjects = activeRoom?.objects ?? [];
+  const floorplanTables = activeRoom?.tables ?? [];
   const [orderComposerReservationId, setOrderComposerReservationId] = useState<string | null>(null);
   const [liveRows, setLiveRows] = useState<LiveRow[]>(initialLiveRows);
   const [venueReservations, setVenueReservations] = useState<LiveMapReservation[]>(initialVenueReservations);
@@ -276,7 +286,7 @@ export function SerataLiveMap({
         {orderComposerReservationId ? (() => {
           const r = venueReservationsFull.find((x) => x.id === orderComposerReservationId);
           const tbl =
-            floorplanTables.find((t) => t.id === r?.venueTableId) ??
+            rooms.flatMap((room) => room.tables).find((t) => t.id === r?.venueTableId) ??
             liveEventVenueTables.find((t) => t.id === r?.venueTableId) ??
             unplacedVenueTables.find((t) => t.id === r?.venueTableId);
           const guest = r?.guestName?.trim();
@@ -323,6 +333,36 @@ export function SerataLiveMap({
               </button>
             ) : null}
           </div>
+          {rooms.length > 1 ? (
+            <div
+              role="tablist"
+              aria-label="Stanze della serata"
+              data-testid="serata-room-tabs"
+              style={{
+                display: "flex",
+                flexWrap: "wrap",
+                gap: "var(--space-2)",
+                marginBottom: "var(--space-4)",
+              }}
+            >
+              {rooms.map((room) => {
+                const selected = room.floorplan.id === (activeRoom?.floorplan.id ?? null);
+                return (
+                  <button
+                    key={room.floorplan.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={selected}
+                    data-testid="serata-room-tab"
+                    className={selected ? styles.pageCta : styles.btnGhost}
+                    onClick={() => setActiveRoomId(room.floorplan.id)}
+                  >
+                    {room.floorplan.name}
+                  </button>
+                );
+              })}
+            </div>
+          ) : null}
           {showAddExtra && canEditLive ? (
             <form
               onSubmit={handleCreateExtraTable}

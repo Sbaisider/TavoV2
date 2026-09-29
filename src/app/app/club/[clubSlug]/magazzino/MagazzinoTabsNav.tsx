@@ -20,7 +20,9 @@ type TabId =
 const TABS: Array<{ id: TabId; label: string; segment: string }> = [
   { id: "catalogo", label: "Catalogo", segment: "catalogo" },
   { id: "zone", label: "Zone", segment: "zone" },
-  { id: "stock", label: "Stock", segment: "stock" },
+  // Triage pilota 29/09/2026: "Stock" non diceva cosa contiene (i carichi bolla),
+  // il pilota cercava le bolle sotto "Ordini". Etichetta esplicita, segmento invariato.
+  { id: "stock", label: "Bolle e carichi", segment: "stock" },
   { id: "categorie", label: "Categorie", segment: "categorie" },
   { id: "litraggi", label: "Litraggi", segment: "litraggi" },
   { id: "movimenti", label: "Movimenti", segment: "movimenti" },

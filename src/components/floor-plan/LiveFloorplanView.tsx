@@ -1741,6 +1741,8 @@ export function LiveFloorplanView({
                   transform={`translate(${o.x}, ${o.y}) rotate(${o.rotation})`}
                   style={{ cursor: interactiveLive ? "pointer" : "default" }}
                   onClick={() => interactiveLive && setSelection({ venueTableId: vt.id })}
+                  data-testid={`live-table-${vt.code}`}
+                  data-live-status={structureOnly ? undefined : live.liveStatus}
                   role={interactiveLive ? "button" : undefined}
                   aria-label={
                     structureOnly
@@ -1803,6 +1805,8 @@ export function LiveFloorplanView({
                   key={`venue-runtime-${r.vid}`}
                   style={{ cursor: interactiveLive ? "grab" : "default" }}
                   role="group"
+                  data-testid={`live-table-${vt.code}`}
+                  data-live-status={live.liveStatus}
                   aria-label={`Tavolo ${vt.code}, ${formatLiveStatusForUi(live.liveStatus)}. Tasto destro per aprire il pannello.`}
                   onContextMenu={(e) => {
                     e.preventDefault();

@@ -15,6 +15,8 @@ export type StockWithProduct = WarehouseStock & {
   productDefaultPriceCents: number;
   /** Flag visibilità menù (Ondata 2B). Il composer ordini filtra menuVisible=true. */
   productMenuVisible: boolean;
+  /** Pezzi per cartone (TS-2.4: arrotondamento delta distinte, riepilogo conta). */
+  productPackSize: number | null;
 };
 
 /**
@@ -40,6 +42,7 @@ export async function listByZoneId(zoneId: string): Promise<StockWithProduct[]> 
       productActive: products.active,
       productDefaultPriceCents: products.defaultPriceCents,
       productMenuVisible: products.menuVisible,
+      productPackSize: products.packSize,
     })
     .from(warehouseStock)
     .innerJoin(products, eq(warehouseStock.productId, products.id))

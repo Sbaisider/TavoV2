@@ -195,6 +195,10 @@ const CONVERTED: ConvertedRoute[] = [
     rel: "warehouse-stock/transfer",
     load: () => import("@/app/api/club/[clubSlug]/warehouse-stock/transfer/route"),
   },
+  {
+    rel: "warehouse-stock/inventory-count",
+    load: () => import("@/app/api/club/[clubSlug]/warehouse-stock/inventory-count/route"),
+  },
   { rel: "warehouse-zones", load: () => import("@/app/api/club/[clubSlug]/warehouse-zones/route") },
   {
     rel: "warehouse-zones/[zoneId]",
@@ -208,6 +212,29 @@ const CONVERTED: ConvertedRoute[] = [
     rel: "warehouse-zones/[zoneId]/transfer",
     load: () => import("@/app/api/club/[clubSlug]/warehouse-zones/[zoneId]/transfer/route"),
   },
+  {
+    rel: "warehouse-zones/[zoneId]/standards",
+    load: () => import("@/app/api/club/[clubSlug]/warehouse-zones/[zoneId]/standards/route"),
+  },
+  {
+    rel: "warehouse-zones/[zoneId]/standards/suggest",
+    load: () =>
+      import("@/app/api/club/[clubSlug]/warehouse-zones/[zoneId]/standards/suggest/route"),
+  },
+  { rel: "pick-lists", load: () => import("@/app/api/club/[clubSlug]/pick-lists/route") },
+  {
+    rel: "pick-lists/[pickListId]",
+    load: () => import("@/app/api/club/[clubSlug]/pick-lists/[pickListId]/route"),
+  },
+  {
+    rel: "pick-lists/[pickListId]/items/[itemId]",
+    load: () => import("@/app/api/club/[clubSlug]/pick-lists/[pickListId]/items/[itemId]/route"),
+  },
+  {
+    rel: "pick-lists/[pickListId]/pdf",
+    load: () => import("@/app/api/club/[clubSlug]/pick-lists/[pickListId]/pdf/route"),
+  },
+  { rel: "order-proposals", load: () => import("@/app/api/club/[clubSlug]/order-proposals/route") },
   { rel: "stock-loads", load: () => import("@/app/api/club/[clubSlug]/stock-loads/route") },
   {
     rel: "stock-loads/[loadId]",

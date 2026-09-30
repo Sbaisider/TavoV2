@@ -29,6 +29,13 @@
       "when": 1790638360296,
       "tag": "0003_stock_loads_ai_request",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1790703857619,
+      "tag": "0004_magazzino_intelligente",
+      "breakpoints": true
     }
   ]
 }

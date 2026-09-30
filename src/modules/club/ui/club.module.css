@@ -3147,6 +3147,15 @@
   color: var(--text);
 }
 
+/* Riga secondaria muta: usata da Alert, Movimenti e Ordini fornitori.
+   (TS-2.4: la classe mancava e i riferimenti esistenti risolvevano a undefined.) */
+.cellMuted {
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.3;
+}
+
 .cellSecondary {
   margin-top: 2px;
   color: var(--muted);
@@ -3577,3 +3586,146 @@
   to { transform: rotate(360deg); }
 }
 
+
+/* === TS-2.4 Magazzino intelligente: flussi touch (inventario, distinte) ===
+   Classi pensate per l'uso da telefono a fine serata: target ≥48px,
+   font grandi, una riga per prodotto. Riusate da Inventario, Distinte e
+   Ordini fornitori. */
+
+.touchList {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.touchRow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  padding: 8px 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-m);
+}
+
+.touchRowDone {
+  opacity: 0.55;
+}
+
+.touchRowMain {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.touchRowTitle {
+  font-size: 15px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.touchRowMeta {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.touchQtyInput {
+  width: 84px;
+  min-height: 48px;
+  font-size: 20px;
+  font-weight: 700;
+  text-align: center;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: var(--r-m);
+}
+.touchQtyInput:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.touchBtn {
+  min-height: 48px;
+  min-width: 88px;
+  padding: 0 16px;
+  font-size: 15px;
+  font-weight: 700;
+  border-radius: var(--r-m);
+  border: 1px solid var(--line);
+  background: var(--bg-elev);
+  color: var(--text);
+  cursor: pointer;
+}
+.touchBtn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.touchBtnPrimary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #14100a;
+}
+
+.touchSticky {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  background: var(--bg);
+  border-bottom: 1px solid var(--line);
+}
+
+.touchStickyBottom {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  background: var(--bg);
+  border-top: 1px solid var(--line);
+}
+
+.touchSearchInput {
+  flex: 1 1 auto;
+  min-height: 44px;
+  font-size: 15px;
+  padding: 0 12px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-m);
+}
+
+.diffPositive {
+  color: var(--success, #5ee08b);
+  font-weight: 700;
+}
+
+.diffNegative {
+  color: var(--danger);
+  font-weight: 700;
+}
+
+@media (max-width: 560px) {
+  .touchRow {
+    padding: 8px 10px;
+    gap: 8px;
+  }
+  .touchQtyInput {
+    width: 72px;
+  }
+}

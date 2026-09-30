@@ -4,6 +4,7 @@ import { requireSession } from "@/lib/auth";
 import { requireMembership } from "@/lib/rbac";
 import * as tenantsRepo from "@/repos/tenants.repo";
 import * as warehouseService from "@/services/warehouse.service";
+import * as zoneStandardsService from "@/services/zone-standards.service";
 import { MagazzinoTabsNav } from "../../MagazzinoTabsNav";
 import { ZoneDetailClient } from "./ZoneDetailClient";
 
@@ -37,6 +38,9 @@ export default async function MagazzinoZoneDetailPage({ params }: Props) {
   const mainRes = await warehouseService.getMainWarehouseStock(tenant.id);
   const mainStock = mainRes.ok ? mainRes.data.stock : [];
 
+  // Standard di zona (TS-2.4 punto 1): quante bottiglie la zona deve avere a inizio serata.
+  const standardsRes = await zoneStandardsService.listZoneStandards(tenant.id, zoneId);
+
   return (
     <main className={styles.main}>
       <h1 className={styles.pageTitle}>Magazzino</h1>
@@ -48,6 +52,7 @@ export default async function MagazzinoZoneDetailPage({ params }: Props) {
           zone={zoneRes.data.zone}
           initialStock={zoneRes.data.stock}
           initialMainStock={mainStock}
+          initialStandards={standardsRes.ok ? standardsRes.data : []}
         />
       </div>
     </main>

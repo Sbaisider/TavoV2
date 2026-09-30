@@ -804,6 +804,152 @@ export const stockLoadItems = sqliteTable(
 
 export type StockLoadItem = typeof stockLoadItems.$inferSelect;
 
+// --- Magazzino intelligente (TS-2.4): standard per zona, distinte di prelievo ---
+
+/**
+ * Quantità standard di un prodotto per una zona bar (TS-2.4 punto 1).
+ * La distinta di prelievo si genera come standard − giacenza zona, arrotondato
+ * al pack. La cambusa resta esclusa dal rifornimento automatico (vedi
+ * pick-lists.service.ts). Soft delete: unique parziale su zona+prodotto.
+ */
+export const zoneProductStandards = sqliteTable(
+  "zone_product_standards",
+  {
+    id: text("id").primaryKey(),
+    tenantId: text("tenant_id")
+      .notNull()
+      .references(() => tenants.id, { onDelete: "cascade" }),
+    zoneId: text("zone_id")
+      .notNull()
+      .references(() => warehouseZones.id, { onDelete: "cascade" }),
+    productId: text("product_id")
+      .notNull()
+      .references(() => products.id, { onDelete: "restrict" }),
+    /** Pezzi che la zona deve avere a inizio serata (0 = standard azzerato). */
+    standardQty: integer("standard_qty").notNull(),
+    createdAt: text("created_at").notNull(),
+    updatedAt: text("updated_at").notNull(),
+    createdBy: text("created_by").references(() => users.id),
+    updatedBy: text("updated_by").references(() => users.id),
+    deletedAt: text("deleted_at"),
+  },
+  (table) => ({
+    zoneProductUdx: uniqueIndex("zone_product_standards_zone_product_uidx")
+      .on(table.zoneId, table.productId)
+      .where(sql`${table.deletedAt} IS NULL`),
+    tenantZoneIdx: index("zone_product_standards_tenant_zone_idx").on(
+      table.tenantId,
+      table.zoneId
+    ),
+    tenantProductIdx: index("zone_product_standards_tenant_product_idx").on(
+      table.tenantId,
+      table.productId
+    ),
+    qtyCheck: check("zone_product_standards_qty_check", sql`${table.standardQty} >= 0`),
+  })
+);
+
+export type ZoneProductStandard = typeof zoneProductStandards.$inferSelect;
+
+/**
+ * Distinta di prelievo magazzino centrale → zona (TS-2.4 punto 2).
+ * Generata dopo un carico o un inventario dai delta rispetto agli standard;
+ * il magazziniere spunta ogni riga e SOLO alla spunta si registra il
+ * trasferimento (le giacenze riflettono la realtà fisica, mai il piano).
+ */
+export const pickLists = sqliteTable(
+  "pick_lists",
+  {
+    id: text("id").primaryKey(),
+    tenantId: text("tenant_id")
+      .notNull()
+      .references(() => tenants.id, { onDelete: "cascade" }),
+    /** Zona di destinazione del rifornimento. */
+    zoneId: text("zone_id")
+      .notNull()
+      .references(() => warehouseZones.id, { onDelete: "cascade" }),
+    status: text("status", { enum: ["open", "completed", "cancelled"] })
+      .notNull()
+      .default("open"),
+    /** Cosa ha originato la distinta (carico bolla, inventario, generazione manuale). */
+    origin: text("origin", { enum: ["load", "inventory", "manual"] })
+      .notNull()
+      .default("manual"),
+    completedAt: text("completed_at"),
+    createdAt: text("created_at").notNull(),
+    updatedAt: text("updated_at").notNull(),
+    createdBy: text("created_by").references(() => users.id),
+    updatedBy: text("updated_by").references(() => users.id),
+    deletedAt: text("deleted_at"),
+  },
+  (table) => ({
+    tenantCreatedIdx: index("pick_lists_tenant_created_idx").on(table.tenantId, table.createdAt),
+    tenantZoneIdx: index("pick_lists_tenant_zone_idx").on(table.tenantId, table.zoneId),
+    tenantStatusIdx: index("pick_lists_tenant_status_idx").on(table.tenantId, table.status),
+    statusCheck: check(
+      "pick_lists_status_check",
+      sql`${table.status} IN ('open','completed','cancelled')`
+    ),
+    originCheck: check(
+      "pick_lists_origin_check",
+      sql`${table.origin} IN ('load','inventory','manual')`
+    ),
+  })
+);
+
+export type PickList = typeof pickLists.$inferSelect;
+
+/**
+ * Riga di distinta: un prodotto da portare alla zona. La spunta (status done)
+ * registra il TRANSFER centrale→zona nella stessa transazione e salva
+ * movement_id: la doppia spunta è idempotente (riga già done = no-op).
+ */
+export const pickListItems = sqliteTable(
+  "pick_list_items",
+  {
+    id: text("id").primaryKey(),
+    tenantId: text("tenant_id")
+      .notNull()
+      .references(() => tenants.id, { onDelete: "cascade" }),
+    pickListId: text("pick_list_id")
+      .notNull()
+      .references(() => pickLists.id, { onDelete: "cascade" }),
+    productId: text("product_id")
+      .notNull()
+      .references(() => products.id, { onDelete: "restrict" }),
+    /** Pezzi da portare (delta standard − giacenza, arrotondato al pack). */
+    requestedQty: integer("requested_qty").notNull(),
+    status: text("status", { enum: ["pending", "done", "skipped"] })
+      .notNull()
+      .default("pending"),
+    /** Pezzi effettivamente trasferiti alla spunta (può differire dal richiesto). */
+    transferredQty: integer("transferred_qty"),
+    /** Movimento TRANSFER registrato alla spunta (audit + idempotenza). */
+    movementId: text("movement_id").references(() => stockMovements.id),
+    doneAt: text("done_at"),
+    doneBy: text("done_by").references(() => users.id),
+    createdAt: text("created_at").notNull(),
+    updatedAt: text("updated_at").notNull(),
+    createdBy: text("created_by").references(() => users.id),
+    updatedBy: text("updated_by").references(() => users.id),
+    deletedAt: text("deleted_at"),
+  },
+  (table) => ({
+    listProductUdx: uniqueIndex("pick_list_items_list_product_uidx")
+      .on(table.pickListId, table.productId)
+      .where(sql`${table.deletedAt} IS NULL`),
+    tenantListIdx: index("pick_list_items_tenant_list_idx").on(table.tenantId, table.pickListId),
+    tenantStatusIdx: index("pick_list_items_tenant_status_idx").on(table.tenantId, table.status),
+    requestedQtyCheck: check("pick_list_items_requested_qty_check", sql`${table.requestedQty} >= 1`),
+    statusCheck: check(
+      "pick_list_items_status_check",
+      sql`${table.status} IN ('pending','done','skipped')`
+    ),
+  })
+);
+
+export type PickListItem = typeof pickListItems.$inferSelect;
+
 // --- Ordini serata: ciclo di vita completo (Step 15, 2026-05-17) ---
 
 /**

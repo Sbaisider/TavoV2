@@ -11,6 +11,9 @@ type TabId =
   | "catalogo"
   | "zone"
   | "stock"
+  | "inventario"
+  | "distinte"
+  | "ordini-fornitori"
   | "categorie"
   | "litraggi"
   | "movimenti"
@@ -23,11 +26,15 @@ const TABS: Array<{ id: TabId; label: string; segment: string }> = [
   // Triage pilota 29/09/2026: "Stock" non diceva cosa contiene (i carichi bolla),
   // il pilota cercava le bolle sotto "Ordini". Etichetta esplicita, segmento invariato.
   { id: "stock", label: "Bolle e carichi", segment: "stock" },
-  { id: "categorie", label: "Categorie", segment: "categorie" },
-  { id: "litraggi", label: "Litraggi", segment: "litraggi" },
+  // TS-2.4: i tre flussi operativi del magazzino intelligente.
+  { id: "inventario", label: "Inventario", segment: "inventario" },
+  { id: "distinte", label: "Distinte", segment: "distinte" },
+  { id: "ordini-fornitori", label: "Ordini fornitori", segment: "ordini-fornitori" },
   { id: "movimenti", label: "Movimenti", segment: "movimenti" },
   { id: "alert", label: "Alert", segment: "alert" },
   { id: "report", label: "Report", segment: "report" },
+  { id: "categorie", label: "Categorie", segment: "categorie" },
+  { id: "litraggi", label: "Litraggi", segment: "litraggi" },
 ];
 
 /**

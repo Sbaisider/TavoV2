@@ -130,6 +130,8 @@ export function ClubNav({ isPinOperator = false }: { isPinOperator?: boolean }) 
   const impostazioniAiHref = clubSlug ? `/app/club/${clubSlug}/impostazioni/ai` : "/app/club";
   // Team (RBAC R6): membri, inviti, ruoli. Gate approver lato pagina.
   const teamHref = clubSlug ? `/app/club/${clubSlug}/team` : "/app/club";
+  // Guida in una pagina (feedback pilota 02/10/2026): la serata tipo, con i link.
+  const guidaHref = clubSlug ? `/app/club/${clubSlug}/guida` : "/app/club";
 
   const struttura = [
     { href: sediHref, label: "Sedi", icon: <IconLocations /> },
@@ -137,6 +139,7 @@ export function ClubNav({ isPinOperator = false }: { isPinOperator?: boolean }) 
     { href: teamHref, label: "Team", icon: <IconTeam /> },
     { href: auditHref, label: "Audit", icon: <IconRoles /> },
     { href: impostazioniAiHref, label: "Impostazioni AI", icon: <IconRoles /> },
+    { href: guidaHref, label: "Guida", icon: <IconRoles /> },
   ] as const;
 
   const isActive = (href: string) =>

@@ -712,6 +712,127 @@
   letter-spacing: -0.01em;
 }
 
+/* --- Dashboard operativa (feedback pilota 02/10/2026): azioni, non solo numeri --- */
+
+.dashSectionTitle {
+  margin: var(--space-6) 0 var(--space-3);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+/* Card «adesso»: la serata aperta (o la prossima) con le azioni a un tap. */
+.dashNowCard {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: var(--space-5);
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--line));
+  border-radius: var(--r-l);
+  background: color-mix(in srgb, var(--accent) 7%, var(--bg-elev));
+  margin-bottom: var(--space-5);
+}
+
+.dashNowTitle {
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.dashNowMeta {
+  font-size: 13px;
+  color: var(--muted);
+  margin-top: 2px;
+}
+
+.dashNowActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.dashActionsGrid {
+  display: grid;
+  gap: var(--space-3);
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  margin-bottom: var(--space-5);
+}
+
+.dashActionCard {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: var(--space-4) var(--space-5);
+  border: 1px solid var(--line);
+  border-radius: var(--r-l);
+  background: var(--bg-elev);
+  text-decoration: none;
+  color: inherit;
+  transition: border-color 0.15s, background 0.15s, transform 0.05s;
+}
+.dashActionCard:hover {
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--line));
+  background: color-mix(in srgb, var(--accent) 6%, var(--bg-elev));
+}
+.dashActionCard:active {
+  transform: translateY(1px);
+}
+
+.dashActionTitle {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.dashActionHint {
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.35;
+}
+
+.dashActionBadge {
+  display: inline-block;
+  align-self: flex-start;
+  margin-top: 2px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--danger) 30%, var(--line));
+}
+
+/* --- Guida in una pagina («Come si usa Tavò») --- */
+
+.guidaList {
+  margin: 0 0 var(--space-5);
+  padding-left: var(--space-5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.guidaStep {
+  font-size: 14.5px;
+  line-height: 1.5;
+  color: var(--text);
+}
+
+.guidaStepLink {
+  color: var(--accent);
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.guidaStepLink:hover {
+  text-decoration: underline;
+}
+
 .kpiCardHint {
   margin-top: 2px;
   font-size: 12.5px;

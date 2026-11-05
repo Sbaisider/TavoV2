@@ -17,6 +17,12 @@ import type { AiRunArgs, AiRunResult } from "@/modules/core/ai/gateway";
 
 const now = () => new Date().toISOString();
 
+// Date relative a oggi: i movimenti devono cadere dentro la finestra di
+// osservazione del servizio (OBSERVATION_DAYS), altrimenti la guardia sui dati
+// minimi scatta e il test scade col passare del tempo.
+const daysAgo = (days: number) =>
+  new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
+
 async function seedUser(): Promise<string> {
   const id = crypto.randomUUID();
   await db.insert(schema.users).values({
@@ -103,7 +109,7 @@ describe("aggiustamento standard via AI (TS-2.4 punto 6)", () => {
         sourceType: null,
         sourceId: null,
         actorUserId: userId,
-        createdAt: `2026-09-0${day}T23:00:00.000Z`,
+        createdAt: daysAgo(day),
       });
     }
 
